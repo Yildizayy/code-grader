@@ -1,0 +1,25 @@
+<Application x:Class="ProgLab.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vi="clr-namespace:ProgLab.ViewModels.Instructor"
+             xmlns:vs="clr-namespace:ProgLab.ViewModels.Student"
+             xmlns:wi="clr-namespace:ProgLab.Views.Instructor"
+             xmlns:ws="clr-namespace:ProgLab.Views.Student">
+    <Application.Resources>
+        <!-- ViewModel -> View eşlemesi. Yeni ekran eklerken buraya bir satır ekleyin. -->
+        <DataTemplate DataType="{x:Type vi:QuestionBankViewModel}"><wi:QuestionBankView/></DataTemplate>
+        <DataTemplate DataType="{x:Type vi:ExamManagerViewModel}"><wi:ExamManagerView/></DataTemplate>
+        <DataTemplate DataType="{x:Type vi:ResultsViewModel}"><wi:ResultsView/></DataTemplate>
+        <DataTemplate DataType="{x:Type vs:StudentHomeViewModel}"><ws:StudentHomeView/></DataTemplate>
+        <DataTemplate DataType="{x:Type vs:ExamViewModel}"><ws:ExamView/></DataTemplate>
+
+        <Style TargetType="Button">
+            <Setter Property="Padding" Value="12,6"/>
+            <Setter Property="Margin" Value="0,4,6,4"/>
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Margin" Value="0,2,0,6"/>
+            <Setter Property="Padding" Value="4"/>
+        </Style>
+    </Application.Resources>
+</Application>
