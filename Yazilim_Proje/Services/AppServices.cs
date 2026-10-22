@@ -12,9 +12,9 @@ namespace ProgLab.Services;
 public static class AppServices
 {
     public static IAuthService Auth { get; } = new InMemoryAuthService();
-    public static IQuestionRepository Questions { get; } = new InMemoryQuestionRepository();
-    public static IExamRepository Exams { get; } = new InMemoryExamRepository();
-    public static ISubmissionRepository Submissions { get; } = new InMemorySubmissionRepository();
+    public static IQuestionRepository Questions { get; } = new SqliteQuestionRepository();
+    public static IExamRepository Exams { get; } = new SqliteExamRepository();
+    public static ISubmissionRepository Submissions { get; } = new SqliteSubmissionRepository();
     public static ILogService Logs { get; } = new InMemoryLogService();
 
     private static readonly StubNetworkServer _server = new();

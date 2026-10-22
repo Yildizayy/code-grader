@@ -1,0 +1,184 @@
+using Microsoft.Data.Sqlite;
+using ProgLab.Models;
+using ProgLab.Services;
+
+namespace ProgLab.Data;
+
+/// <summary>
+/// Soru bankası (SQLite). Question modeli birden çok tabloya dağılır:
+/// Questions + QuestionOptions (şıklar) + TestCases (kodlama testleri).
+/// </summary>
+public class SqliteQuestionRepository : IQuestionRepository
+{
+    private const string SelectQuestions =
+        "SELECT Id, Type, Category, Text, AnswerKey, ExpectedTime, ExpectedSpace FROM Questions";
+
+    public SqliteQuestionRepository() => DbConnectionFactory.EnsureInitialized();
+
+    public IReadOnlyList<Question> GetAll()
+    {
+        lock (DbConnectionFactory.SyncRoot)
+        {
+            using var conn = DbConnectionFactory.Open();
+            return Load(conn, "ORDER BY Id");
+        }
+    }
+
+    public Question? GetById(int id)
+    {
+        lock (DbConnectionFactory.SyncRoot)
+        {
+            using var conn = DbConnectionFactory.Open();
+            return Load(conn, "WHERE Id = $id", ("$id", id)).FirstOrDefault();
+        }
+    }
+
+    /// <summary>Soruyu, şıklarını ve test case'lerini ekler. q.Id doldurulur.</summary>
+    public void Add(Question q)
+    {
+        lock (DbConnectionFactory.SyncRoot)
+        {
+            using var conn = DbConnectionFactory.Open();
+            using var tx = conn.BeginTransaction();
+
+            Sql.Exec(conn, tx,
+                "INSERT INTO Questions (Type, Category, Text, AnswerKey, ExpectedTime, ExpectedSpace, CreatedBy) " +
+                "VALUES ($ty, $ca, $te, $ak, $et, $es, $cb)",
+                ("$ty", (int)q.Type), ("$ca", q.Category), ("$te", q.Text), ("$ak", q.AnswerKey),
+                ("$et", q.ExpectedTimeComplexity), ("$es", q.ExpectedSpaceComplexity),
+                ("$cb", CurrentUserIdOrNull(conn, tx)));
+            q.Id = Sql.LastId(conn, tx);
+
+            InsertOptions(conn, tx, q);
+            InsertTestCases(conn, tx, q);
+            tx.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Soruyu günceller. Şıklar değişmediyse şık satırlarına dokunulmaz (eski gönderimlerdeki
+    /// "seçilen şık" bağlantısı kaybolmasın diye). Şıklar değiştiyse yeniden yazılır.
+    /// </summary>
+    public void Update(Question q)
+    {
+        lock (DbConnectionFactory.SyncRoot)
+        {
+            using var conn = DbConnectionFactory.Open();
+            using var tx = conn.BeginTransaction();
+
+            Sql.Exec(conn, tx,
+                "UPDATE Questions SET Type=$ty, Category=$ca, Text=$te, AnswerKey=$ak, ExpectedTime=$et, ExpectedSpace=$es WHERE Id=$id",
+                ("$ty", (int)q.Type), ("$ca", q.Category), ("$te", q.Text), ("$ak", q.AnswerKey),
+                ("$et", q.ExpectedTimeComplexity), ("$es", q.ExpectedSpaceComplexity), ("$id", q.Id));
+
+            var (oldOptions, oldCorrect) = ReadOptions(conn, tx, q.Id);
+            bool sameOptions = oldCorrect == q.CorrectOptionIndex && oldOptions.SequenceEqual(q.Options);
+            if (!sameOptions)
+            {
+                Sql.Exec(conn, tx, "DELETE FROM QuestionOptions WHERE QuestionId=$id", ("$id", q.Id));
+                InsertOptions(conn, tx, q);
+            }
+
+            Sql.Exec(conn, tx, "DELETE FROM TestCases WHERE QuestionId=$id", ("$id", q.Id));
+            InsertTestCases(conn, tx, q);
+            tx.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Soruyu siler (şıkları ve test case'leri otomatik silinir).
+    /// Soru bir sınavda kullanılıyorsa veya cevaplanmışsa silinemez: InvalidOperationException fırlatır.
+    /// </summary>
+    public void Delete(int id)
+    {
+        lock (DbConnectionFactory.SyncRoot)
+        {
+            using var conn = DbConnectionFactory.Open();
+            try
+            {
+                Sql.Exec(conn, null, "DELETE FROM Questions WHERE Id=$id", ("$id", id));
+            }
+            catch (SqliteException ex) when (Sql.IsConstraintViolation(ex))
+            {
+                throw new InvalidOperationException("Bu soru bir sınavda kullanıldığı için silinemez. Önce sınavı silin.", ex);
+            }
+        }
+    }
+
+    // ---------------- yardımcılar ----------------
+
+    private static List<Question> Load(SqliteConnection conn, string tail, params (string, object?)[] ps)
+    {
+        var list = new List<Question>();
+        using (var cmd = Sql.Cmd(conn, null, $"{SelectQuestions} {tail}", ps))
+        using (var r = cmd.ExecuteReader())
+        {
+            while (r.Read())
+            {
+                list.Add(new Question
+                {
+                    Id = r.GetInt32(0),
+                    Type = (QuestionType)r.GetInt32(1),
+                    Category = r.GetString(2),
+                    Text = r.GetString(3),
+                    AnswerKey = r.GetString(4),
+                    ExpectedTimeComplexity = r.GetString(5),
+                    ExpectedSpaceComplexity = r.GetString(6)
+                });
+            }
+        }
+
+        foreach (var q in list)
+        {
+            (q.Options, q.CorrectOptionIndex) = ReadOptions(conn, null, q.Id);
+
+            using var cmd = Sql.Cmd(conn, null,
+                "SELECT Input, ExpectedOutput FROM TestCases WHERE QuestionId=$id ORDER BY Id", ("$id", q.Id));
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+                q.TestCases.Add(new TestCase { Input = r.GetString(0), ExpectedOutput = r.GetString(1) });
+        }
+        return list;
+    }
+
+    /// <summary>Şıkları Id sırasıyla okur; doğru şıkkın sıra numarasını (0'dan) döndürür.</summary>
+    private static (List<string> Options, int CorrectIndex) ReadOptions(SqliteConnection conn, SqliteTransaction? tx, int questionId)
+    {
+        var options = new List<string>();
+        int correct = 0;
+        using var cmd = Sql.Cmd(conn, tx,
+            "SELECT OptionText, IsCorrect FROM QuestionOptions WHERE QuestionId=$id ORDER BY Id", ("$id", questionId));
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            if (r.GetInt32(1) == 1) correct = options.Count;
+            options.Add(r.GetString(0));
+        }
+        return (options, correct);
+    }
+
+    private static void InsertOptions(SqliteConnection conn, SqliteTransaction tx, Question q)
+    {
+        if (q.Type != QuestionType.MultipleChoice) return;
+        for (int i = 0; i < q.Options.Count; i++)
+            Sql.Exec(conn, tx,
+                "INSERT INTO QuestionOptions (QuestionId, OptionText, IsCorrect) VALUES ($q, $t, $c)",
+                ("$q", q.Id), ("$t", q.Options[i]), ("$c", i == q.CorrectOptionIndex ? 1 : 0));
+    }
+
+    private static void InsertTestCases(SqliteConnection conn, SqliteTransaction tx, Question q)
+    {
+        foreach (var tc in q.TestCases)
+            Sql.Exec(conn, tx,
+                "INSERT INTO TestCases (QuestionId, Input, ExpectedOutput) VALUES ($q, $i, $o)",
+                ("$q", q.Id), ("$i", tc.Input), ("$o", tc.ExpectedOutput));
+    }
+
+    /// <summary>Giriş yapan kullanıcı Users tablosunda varsa Id'sini, yoksa NULL döndürür (FK hatası olmasın).</summary>
+    private static object? CurrentUserIdOrNull(SqliteConnection conn, SqliteTransaction tx)
+    {
+        var id = AppServices.CurrentUser?.Id;
+        if (id == null) return null;
+        return Sql.Scalar(conn, tx, "SELECT Id FROM Users WHERE Id=$id", ("$id", id.Value));
+    }
+}
