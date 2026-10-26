@@ -11,7 +11,7 @@ namespace ProgLab.Services;
 /// </summary>
 public static class AppServices
 {
-    public static IAuthService Auth { get; } = new InMemoryAuthService();
+    public static IAuthService Auth { get; } = new SqliteAuthService();
     public static IQuestionRepository Questions { get; } = new SqliteQuestionRepository();
     public static IExamRepository Exams { get; } = new SqliteExamRepository();
     public static ISubmissionRepository Submissions { get; } = new SqliteSubmissionRepository();

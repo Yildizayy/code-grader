@@ -10,6 +10,7 @@ namespace ProgLab.Services;
 public interface IAuthService
 {
     User? Login(string username, string password);
+    (bool Success, string Message) Register(string username, string password, string fullName, UserRole role = UserRole.Student, string? className = null);
 }
 
 /// <summary>Kişi 1: veritabanı erişim katmanı (Repository).</summary>

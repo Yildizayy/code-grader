@@ -27,6 +27,14 @@ public class InMemoryAuthService : IAuthService
         var hash = Hasher.Sha256(password);
         return _users.FirstOrDefault(u => u.Username == username && u.PasswordHash == hash);
     }
+
+    public (bool Success, string Message) Register(string username, string password, string fullName, UserRole role = UserRole.Student, string? className = null)
+    {
+        if (_users.Any(u => u.Username == username))
+            return (false, "Kullanıcı adı kullanımda.");
+        _users.Add(new User { Id = _users.Count + 1, Username = username, PasswordHash = Hasher.Sha256(password), FullName = fullName, Role = role });
+        return (true, "Kayıt başarılı.");
+    }
 }
 
 public class InMemoryQuestionRepository : IQuestionRepository
