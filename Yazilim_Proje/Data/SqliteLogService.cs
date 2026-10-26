@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Microsoft.Data.Sqlite;
 using ProgLab.Models;
 using ProgLab.Services;
@@ -7,22 +8,31 @@ using ProgLab.Services;
 namespace ProgLab.Data;
 
 /// <summary>
-/// Olay kayıtları servisi (SQLite - Kişi 1).
-/// Logs tablosuna kaydeder: Id, Time, UserId, Action, Detail.
+/// Olay kayıtları servisi (SQLite + Fiziksel Dosya - Kişi 1).
+/// 1. SQLite: Logs tablosuna kaydeder (Id, Time, UserId, Action, Detail).
+/// 2. Dosya: %LocalAppData%\ProgLab\logs\proglab.log dosyasına satır satır ekler.
+/// - Öğrenci sınav gönderimleri (tarih-saat, sınav, puan, durum)
 /// - Giriş / çıkış
 /// - Soru ekleme / silme
 /// - Sınav oluşturma / silme / dağıtma
-/// - Sınav gönderimleri (tarih-saat, öğrenci, sınav adı, puan)
 /// - Başarısız giriş denemeleri ve kilitlenmeler
 /// - Yetkisiz rol erişim denemeleri
 /// </summary>
 public class SqliteLogService : ILogService
 {
-    public SqliteLogService() => DbConnectionFactory.EnsureInitialized();
+    /// <summary>Fiziksel log dosyası yolu (öğrenci gönderimleri ve olaylar metin olarak da burada tutulur).</summary>
+    public static string LogFilePath { get; set; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ProgLab", "logs", "proglab.log");
+
+    public SqliteLogService()
+    {
+        DbConnectionFactory.EnsureInitialized();
+        EnsureLogFileExists();
+    }
 
     /// <summary>
     /// ILogService sözleşmesi: Gelen metni varsa ikiye ayırır (Action ve Detail),
-    /// sisteme o an giriş yapmış kullanıcının (AppServices.CurrentUser) Id'siyle Logs tablosuna yazar.
+    /// sisteme o an giriş yapmış kullanıcının (AppServices.CurrentUser) Id'siyle hem SQLite'a hem log dosyasına yazar.
     /// </summary>
     public void Log(string message)
     {
@@ -47,17 +57,18 @@ public class SqliteLogService : ILogService
     }
 
     /// <summary>
-    /// Yapılandırılmış doğrudan log kaydı.
+    /// Yapılandırılmış doğrudan log kaydı (hem veritabanına hem log dosyasına yazar).
     /// </summary>
     public void LogDirect(string action, string detail, int? userId = null, DateTime? time = null)
     {
+        var logTime = time ?? DateTime.Now;
+
+        // 1. SQLite Veritabanına Yaz
         lock (DbConnectionFactory.SyncRoot)
         {
             try
             {
                 using var conn = DbConnectionFactory.Open();
-                var logTime = time ?? DateTime.Now;
-
                 Sql.Exec(conn, null,
                     "INSERT INTO Logs (Time, UserId, Action, Detail) VALUES ($t, $u, $a, $d)",
                     ("$t", DbConnectionFactory.ToDb(logTime)),
@@ -67,13 +78,54 @@ public class SqliteLogService : ILogService
             }
             catch
             {
-                // Loglama hatası sistemin ana akışını engellememeli
+                // DB loglama hatası ana akışı engellememeli
             }
+        }
+
+        // 2. Fiziksel Metin Log Dosyasına Yaz (Vize gereksinimi: log dosyalarında tutulması)
+        AppendToFile(logTime, userId, action, detail);
+    }
+
+    private static void AppendToFile(DateTime logTime, int? userId, string action, string detail)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(LogFilePath);
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+
+            string userStr = userId.HasValue ? $"[User: {userId.Value}]" : "[User: -]";
+            string detailStr = string.IsNullOrWhiteSpace(detail) ? "" : $" -> {detail}";
+            string line = $"[{logTime:yyyy-MM-dd HH:mm:ss}] {userStr} [{action}]{detailStr}";
+            File.AppendAllText(LogFilePath, line + Environment.NewLine);
+        }
+        catch
+        {
+            // Dosyaya yazma hatası ana akışı engellememeli
         }
     }
 
+    private static void EnsureLogFileExists()
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(LogFilePath);
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+            if (!File.Exists(LogFilePath))
+            {
+                File.WriteAllText(LogFilePath, $"# ProgLab Sistem Olay Günlüğü ({DateTime.Now:yyyy-MM-dd HH:mm:ss}){Environment.NewLine}");
+            }
+        }
+        catch { }
+    }
+
     /// <summary>
-    /// Veritabanındaki tüm logları kronolojik sırayla (eskiden yeniye) getirir.
+    /// Veritabanındaki tüm logları yeniden eskiye (en son olaylar üstte) getirir.
     /// </summary>
     public IReadOnlyList<LogEntry> GetAll()
     {
@@ -83,13 +135,14 @@ public class SqliteLogService : ILogService
             var list = new List<LogEntry>();
 
             using var cmd = Sql.Cmd(conn, null,
-                "SELECT Time, Action, Detail FROM Logs ORDER BY Time ASC, Id ASC");
+                "SELECT Id, Time, Action, Detail FROM Logs ORDER BY Time DESC, Id DESC");
             using var r = cmd.ExecuteReader();
             while (r.Read())
             {
-                var time = DbConnectionFactory.FromDb(r.GetString(0));
-                var action = r.GetString(1);
-                var detail = r.IsDBNull(2) ? "" : r.GetString(2);
+                var id = r.GetInt32(0);
+                var time = DbConnectionFactory.FromDb(r.GetString(1));
+                var action = r.GetString(2);
+                var detail = r.IsDBNull(3) ? "" : r.GetString(3);
 
                 string formatted = string.IsNullOrEmpty(detail)
                     ? action
@@ -97,7 +150,10 @@ public class SqliteLogService : ILogService
 
                 list.Add(new LogEntry
                 {
+                    Id = id,
                     Time = time,
+                    Action = action,
+                    Detail = detail,
                     Message = formatted
                 });
             }
@@ -116,22 +172,39 @@ public class SqliteLogService : ILogService
             var list = new List<LogEntry>();
 
             using var cmd = Sql.Cmd(conn, null,
-                "SELECT Time, Action, Detail FROM Logs ORDER BY Id DESC LIMIT $l",
+                "SELECT Id, Time, Action, Detail FROM Logs ORDER BY Time DESC, Id DESC LIMIT $l",
                 ("$l", limit));
             using var r = cmd.ExecuteReader();
             while (r.Read())
             {
-                var time = DbConnectionFactory.FromDb(r.GetString(0));
-                var action = r.GetString(1);
-                var detail = r.IsDBNull(2) ? "" : r.GetString(2);
+                var id = r.GetInt32(0);
+                var time = DbConnectionFactory.FromDb(r.GetString(1));
+                var action = r.GetString(2);
+                var detail = r.IsDBNull(3) ? "" : r.GetString(3);
 
                 list.Add(new LogEntry
                 {
+                    Id = id,
                     Time = time,
+                    Action = action,
+                    Detail = detail,
                     Message = string.IsNullOrEmpty(detail) ? action : $"{action}: {detail}"
                 });
             }
             return list;
+        }
+    }
+
+    /// <summary>Fiziksel log dosyasının metin içeriğini okur.</summary>
+    public static string ReadLogFileContent()
+    {
+        try
+        {
+            return File.Exists(LogFilePath) ? File.ReadAllText(LogFilePath) : "Log dosyası henüz oluşmadı.";
+        }
+        catch (Exception ex)
+        {
+            return $"Log dosyası okunamadı: {ex.Message}";
         }
     }
 }

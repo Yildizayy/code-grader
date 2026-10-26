@@ -40,7 +40,7 @@ public class MainViewModel : ObservableObject
             AddMenu("Soru Bankası", () => new QuestionBankViewModel());
             AddMenu("Sınavlar", () => new ExamManagerViewModel());
             AddMenu("Sonuçlar", () => new ResultsViewModel());
-            // TODO(Kişi 1): "Loglar" ekranı (final)
+            AddMenu("Sistem Logları", () => new LogsViewModel());
         }
         else
         {
@@ -70,7 +70,7 @@ public class MainViewModel : ObservableObject
         if (User.Role == UserRole.Student)
         {
             // Öğrenci eğitmen ekranlarına erişemez
-            if (vm is QuestionBankViewModel or ExamManagerViewModel or ResultsViewModel)
+            if (vm is QuestionBankViewModel or ExamManagerViewModel or ResultsViewModel or LogsViewModel)
                 return false;
         }
         else if (User.Role == UserRole.Instructor)

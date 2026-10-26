@@ -95,6 +95,9 @@ public class ScoreWeights
 
 public class LogEntry
 {
+    public int Id { get; set; }
     public DateTime Time { get; set; } = DateTime.Now;
+    public string Action { get; set; } = "";
+    public string Detail { get; set; } = "";
     public string Message { get; set; } = "";
 }
