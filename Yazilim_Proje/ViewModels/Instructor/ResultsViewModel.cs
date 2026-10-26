@@ -14,6 +14,12 @@ public class ResultsViewModel : ObservableObject
 
     public ResultsViewModel()
     {
+        if (AppServices.CurrentUser != null && AppServices.CurrentUser.Role != UserRole.Instructor)
+        {
+            AppServices.Logs.Log($"Yetkisiz erişim engellendi: '{AppServices.CurrentUser.Username}' Sonuçlar ekranına erişmeye çalıştı!");
+            throw new UnauthorizedAccessException("Bu ekrana yalnızca eğitmenler erişebilir.");
+        }
+
         RefreshCommand = new RelayCommand(Reload);
         Reload();
     }

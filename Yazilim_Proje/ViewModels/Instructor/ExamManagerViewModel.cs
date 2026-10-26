@@ -36,6 +36,12 @@ public class ExamManagerViewModel : ObservableObject
 
     public ExamManagerViewModel()
     {
+        if (AppServices.CurrentUser != null && AppServices.CurrentUser.Role != UserRole.Instructor)
+        {
+            AppServices.Logs.Log($"Yetkisiz erişim engellendi: '{AppServices.CurrentUser.Username}' Sınav Yöneticisine erişmeye çalıştı!");
+            throw new UnauthorizedAccessException("Bu ekrana yalnızca eğitmenler erişebilir.");
+        }
+
         CreateCommand = new RelayCommand(Create);
         DeleteCommand = new RelayCommand(Delete);
         BroadcastCommand = new RelayCommand(async () => await BroadcastAsync());
@@ -57,8 +63,9 @@ public class ExamManagerViewModel : ObservableObject
             Status = "Başlık girin ve en az bir soru seçin.";
             return;
         }
-        AppServices.Exams.Add(new Exam { Title = NewTitle, DurationMinutes = Math.Max(1, NewDuration), QuestionIds = ids });
-        AppServices.Logs.Log($"Sınav oluşturuldu: {NewTitle}");
+        var exam = new Exam { Title = NewTitle, DurationMinutes = Math.Max(1, NewDuration), QuestionIds = ids };
+        AppServices.Exams.Add(exam);
+        AppServices.Logs.Log($"Sınav oluşturuldu: [ID: {exam.Id}] '{exam.Title}' (Süre: {exam.DurationMinutes} dk, Soru sayısı: {ids.Count})");
         Reload();
         Status = "Sınav oluşturuldu.";
     }
@@ -66,7 +73,10 @@ public class ExamManagerViewModel : ObservableObject
     private void Delete()
     {
         if (Selected == null) { Status = "Önce bir sınav seçin."; return; }
-        AppServices.Exams.Delete(Selected.Id);
+        var id = Selected.Id;
+        var title = Selected.Title;
+        AppServices.Exams.Delete(id);
+        AppServices.Logs.Log($"Sınav silindi: [ID: {id}] '{title}'");
         Reload();
         Status = "Sınav silindi.";
     }
@@ -75,7 +85,7 @@ public class ExamManagerViewModel : ObservableObject
     {
         if (Selected == null) { Status = "Önce bir sınav seçin."; return; }
         await AppServices.Server.BroadcastExamAsync(Selected);
-        AppServices.Logs.Log($"Sınav dağıtıldı: {Selected.Title}");
+        AppServices.Logs.Log($"Sınav dağıtıldı: [ID: {Selected.Id}] '{Selected.Title}' ({Selected.QuestionIds.Count} soru, {Selected.DurationMinutes} dk)");
         Status = $"'{Selected.Title}' öğrencilere gönderildi (prototipte sahte).";
     }
 }

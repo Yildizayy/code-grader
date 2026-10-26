@@ -15,7 +15,7 @@ public static class AppServices
     public static IQuestionRepository Questions { get; } = new SqliteQuestionRepository();
     public static IExamRepository Exams { get; } = new SqliteExamRepository();
     public static ISubmissionRepository Submissions { get; } = new SqliteSubmissionRepository();
-    public static ILogService Logs { get; } = new InMemoryLogService();
+    public static ILogService Logs { get; } = new SqliteLogService();
 
     private static readonly StubNetworkServer _server = new();
     public static INetworkServer Server => _server;

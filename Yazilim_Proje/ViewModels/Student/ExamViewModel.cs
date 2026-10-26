@@ -73,6 +73,12 @@ public class ExamViewModel : ObservableObject
 
     public ExamViewModel(Exam exam, Action onFinished)
     {
+        if (AppServices.CurrentUser != null && AppServices.CurrentUser.Role != UserRole.Student)
+        {
+            AppServices.Logs.Log($"Yetkisiz erişim engellendi: '{AppServices.CurrentUser.Username}' Sınav çözme ekranına erişmeye çalıştı!");
+            throw new UnauthorizedAccessException("Sınav çözme ekranına yalnızca öğrenciler erişebilir.");
+        }
+
         _exam = exam;
         _onFinished = onFinished;
         SubmitCommand = new RelayCommand(() => Submit(auto: false));
@@ -106,17 +112,19 @@ public class ExamViewModel : ObservableObject
         var answers = Items.Select(i => i.ToAnswer()).ToList();
         var questions = Items.Select(i => i.Question).ToList();
         var score = AppServices.Scoring.Score(_exam, questions, answers, AppServices.Weights);
+        var now = DateTime.Now;
 
         var submission = new Submission
         {
             ExamId = _exam.Id,
             StudentId = user.Id,
             StudentName = user.FullName,
+            SubmittedAt = now,
             Answers = answers,
             Score = score
         };
         _ = AppServices.Client.SubmitAsync(submission);
-        AppServices.Logs.Log($"Gönderim: {user.Username} -> {_exam.Title} (otomatik: {auto})");
+        AppServices.Logs.Log($"Sınav gönderimi: [Öğrenci: {user.Username} - {user.FullName}] [Sınav: {_exam.Title}] [Tarih-Saat: {now:yyyy-MM-dd HH:mm:ss}] [Puan: {score:F1}] (Otomatik: {auto})");
 
         MessageBox.Show(
             auto ? "Süre doldu, cevaplarınız otomatik gönderildi." : "Cevaplarınız gönderildi.",

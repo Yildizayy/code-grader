@@ -17,6 +17,12 @@ public class StudentHomeViewModel : ObservableObject
 
     public StudentHomeViewModel(Action<ObservableObject> navigate)
     {
+        if (AppServices.CurrentUser != null && AppServices.CurrentUser.Role != UserRole.Student)
+        {
+            AppServices.Logs.Log($"Yetkisiz erişim engellendi: '{AppServices.CurrentUser.Username}' Öğrenci ekranına erişmeye çalıştı!");
+            throw new UnauthorizedAccessException("Bu ekrana yalnızca öğrenciler erişebilir.");
+        }
+
         _navigate = navigate;
         foreach (var e in AppServices.Exams.GetAll()) Exams.Add(e);
         StartCommand = new RelayCommand(p =>

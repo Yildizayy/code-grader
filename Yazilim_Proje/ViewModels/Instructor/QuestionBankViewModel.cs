@@ -34,6 +34,12 @@ public class QuestionBankViewModel : ObservableObject
 
     public QuestionBankViewModel()
     {
+        if (AppServices.CurrentUser != null && AppServices.CurrentUser.Role != UserRole.Instructor)
+        {
+            AppServices.Logs.Log($"Yetkisiz erişim engellendi: '{AppServices.CurrentUser.Username}' Soru Bankasına erişmeye çalıştı!");
+            throw new UnauthorizedAccessException("Bu ekrana yalnızca eğitmenler erişebilir.");
+        }
+
         AddCommand = new RelayCommand(Add);
         DeleteCommand = new RelayCommand(Delete);
         Reload();
@@ -64,7 +70,7 @@ public class QuestionBankViewModel : ObservableObject
             q.CorrectOptionIndex = Math.Clamp(NewCorrectNumber - 1, 0, q.Options.Count - 1);
         }
         _repo.Add(q);
-        AppServices.Logs.Log($"Soru eklendi: {q.Text}");
+        AppServices.Logs.Log($"Soru eklendi: [ID: {q.Id}, Tip: {q.Type}, Kategori: {q.Category}] {q.Text}");
         Reload();
         Status = "Soru eklendi.";
     }
@@ -72,7 +78,10 @@ public class QuestionBankViewModel : ObservableObject
     private void Delete()
     {
         if (Selected == null) { Status = "Önce listeden bir soru seçin."; return; }
-        _repo.Delete(Selected.Id);
+        var id = Selected.Id;
+        var text = Selected.Text;
+        _repo.Delete(id);
+        AppServices.Logs.Log($"Soru silindi: [ID: {id}] {text}");
         Reload();
         Status = "Soru silindi.";
     }

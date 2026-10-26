@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Windows.Input;
 using ProgLab.Core;
 using ProgLab.Models;
+using ProgLab.Services;
 using ProgLab.ViewModels.Instructor;
 using ProgLab.ViewModels.Student;
 
@@ -27,7 +28,12 @@ public class MainViewModel : ObservableObject
     public MainViewModel(User user, Action logout)
     {
         User = user;
-        LogoutCommand = new RelayCommand(logout);
+        LogoutCommand = new RelayCommand(() =>
+        {
+            AppServices.Logs.Log($"Kullanıcı çıkış yaptı: {User.Username} ({User.FullName})");
+            AppServices.CurrentUser = null;
+            logout();
+        });
 
         if (user.Role == UserRole.Instructor)
         {
@@ -41,10 +47,40 @@ public class MainViewModel : ObservableObject
             AddMenu("Sınavlarım", () => new StudentHomeViewModel(Navigate));
         }
 
-        Menu[0].Command.Execute(null);
+        if (Menu.Count > 0)
+        {
+            Menu[0].Command.Execute(null);
+        }
     }
 
-    public void Navigate(ObservableObject vm) => Current = vm;
+    public void Navigate(ObservableObject vm)
+    {
+        // ROL KONTROLÜ: Öğrenci eğitmen ekranlarına, eğitmen öğrenci ekranlarına erişemez
+        if (!IsAuthorized(vm))
+        {
+            AppServices.Logs.Log($"Yetkisiz ekran geçişi engellendi: '{User.Username}' (Rol: {User.Role}) -> '{vm.GetType().Name}'");
+            return;
+        }
+
+        Current = vm;
+    }
+
+    public bool IsAuthorized(ObservableObject vm)
+    {
+        if (User.Role == UserRole.Student)
+        {
+            // Öğrenci eğitmen ekranlarına erişemez
+            if (vm is QuestionBankViewModel or ExamManagerViewModel or ResultsViewModel)
+                return false;
+        }
+        else if (User.Role == UserRole.Instructor)
+        {
+            // Eğitmen öğrenci sınav ekranlarına doğrudan erişemez
+            if (vm is StudentHomeViewModel or ExamViewModel)
+                return false;
+        }
+        return true;
+    }
 
     private void AddMenu(string title, Func<ObservableObject> factory)
         => Menu.Add(new NavItem { Title = title, Command = new RelayCommand(() => Navigate(factory())) });
