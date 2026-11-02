@@ -84,6 +84,11 @@ public class InMemoryExamRepository : IExamRepository
 
     public IReadOnlyList<Exam> GetAll() => _items.ToList();
     public void Add(Exam e) { e.Id = _nextId++; _items.Add(e); }
+    public void Update(Exam e)
+    {
+        var idx = _items.FindIndex(x => x.Id == e.Id);
+        if (idx >= 0) _items[idx] = e;
+    }
     public void Delete(int id) => _items.RemoveAll(e => e.Id == id);
 }
 

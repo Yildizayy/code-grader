@@ -62,6 +62,30 @@ public class SqliteExamRepository : IExamRepository
         }
     }
 
+    /// <summary>Sınavı ve seçili soru listesini günceller.</summary>
+    public void Update(Exam e)
+    {
+        lock (DbConnectionFactory.SyncRoot)
+        {
+            using var conn = DbConnectionFactory.Open();
+            using var tx = conn.BeginTransaction();
+
+            Sql.Exec(conn, tx,
+                "UPDATE Exams SET Title=$t, DurationMinutes=$d WHERE Id=$id",
+                ("$t", e.Title), ("$d", e.DurationMinutes), ("$id", e.Id));
+
+            Sql.Exec(conn, tx, "DELETE FROM ExamQuestions WHERE ExamId=$id", ("$id", e.Id));
+
+            int order = 0;
+            foreach (var qid in e.QuestionIds.Distinct())
+                Sql.Exec(conn, tx,
+                    "INSERT INTO ExamQuestions (ExamId, QuestionId, OrderNo, Points) VALUES ($e, $q, $o, $p)",
+                    ("$e", e.Id), ("$q", qid), ("$o", order++), ("$p", DefaultPoints));
+
+            tx.Commit();
+        }
+    }
+
     /// <summary>Sınavı siler. Dikkat: sınavın soru bağlantıları ve öğrenci gönderimleri de silinir.</summary>
     public void Delete(int id)
     {

@@ -9,26 +9,83 @@ namespace ProgLab.ViewModels.Instructor;
 
 /// <summary>
 /// KİŞİ 3: Soru Bankası Yönetimi (Hafta 1 & Hafta 2).
-/// - Çoktan seçmeli, Klasik ve Kodlama soruları ekleme
-/// - Klasik sorular için cevap anahtarı metni belirleme
-/// - Kategori listeleme ve serbest kategori tanımlama
-/// - Eksiksiz doğrulama (boş metin, şık sayısı, doğru şık kontrolü vb.)
-/// - Onay pencereli ve ilişkisel veri korumalı soru silme
+/// - Soru ekleme ve DÜZENLEME (Update modu)
+/// - Soru metninde canlı ARAMA
+/// - Kategoriye göre FİLTRELEME
+/// - Çoktan seçmeli, Klasik ve Kodlama tipleri
+/// - Onay pencereli güvenli silme
 /// </summary>
 public class QuestionBankViewModel : ObservableObject
 {
     private readonly IQuestionRepository _repo = AppServices.Questions;
+    private readonly List<Question> _allQuestions = new();
 
     public ObservableCollection<Question> Questions { get; } = new();
     public ObservableCollection<string> ExistingCategories { get; } = new();
+    public ObservableCollection<string> FilterCategories { get; } = new();
     public QuestionType[] Types { get; } = Enum.GetValues<QuestionType>();
 
     private Question? _selected;
     public Question? Selected
     {
         get => _selected;
-        set => Set(ref _selected, value);
+        set
+        {
+            if (Set(ref _selected, value))
+            {
+                OnPropertyChanged(nameof(HasSelectedQuestion));
+                if (value != null && !IsEditMode)
+                {
+                    // Seçilen soruyu incelemek veya düzenlemek için hazır tut
+                }
+            }
+        }
     }
+
+    public bool HasSelectedQuestion => Selected != null;
+
+    // Arama ve Filtreleme
+    private string _searchText = "";
+    public string SearchText
+    {
+        get => _searchText;
+        set
+        {
+            if (Set(ref _searchText, value))
+                ApplyFilter();
+        }
+    }
+
+    private string _selectedFilterCategory = "Tümü";
+    public string SelectedFilterCategory
+    {
+        get => _selectedFilterCategory;
+        set
+        {
+            if (Set(ref _selectedFilterCategory, value))
+                ApplyFilter();
+        }
+    }
+
+    // Düzenleme (Edit) Durumu
+    private bool _isEditMode;
+    public bool IsEditMode
+    {
+        get => _isEditMode;
+        set
+        {
+            if (Set(ref _isEditMode, value))
+            {
+                OnPropertyChanged(nameof(FormTitle));
+                OnPropertyChanged(nameof(SaveButtonText));
+            }
+        }
+    }
+
+    public string FormTitle => IsEditMode ? "Soruyu Düzenle" : "Yeni Soru Ekle";
+    public string SaveButtonText => IsEditMode ? "Değişiklikleri Güncelle" : "Soruyu Kaydet";
+
+    private int _editingQuestionId;
 
     // Form Alanları
     private QuestionType _newType = QuestionType.MultipleChoice;
@@ -56,18 +113,15 @@ public class QuestionBankViewModel : ObservableObject
     private string _newText = "";
     public string NewText { get => _newText; set => Set(ref _newText, value); }
 
-    // Çoktan seçmeli alanları
     private string _newOptions = "";
     public string NewOptions { get => _newOptions; set => Set(ref _newOptions, value); }
 
     private int _newCorrectNumber = 1;
     public int NewCorrectNumber { get => _newCorrectNumber; set => Set(ref _newCorrectNumber, value); }
 
-    // Klasik soru cevap anahtarı
     private string _newAnswerKey = "";
     public string NewAnswerKey { get => _newAnswerKey; set => Set(ref _newAnswerKey, value); }
 
-    // Kodlama sorusu karmaşıklıkları
     private string _newTimeComplexity = "";
     public string NewTimeComplexity { get => _newTimeComplexity; set => Set(ref _newTimeComplexity, value); }
 
@@ -81,8 +135,11 @@ public class QuestionBankViewModel : ObservableObject
     public bool IsErrorStatus { get => _isErrorStatus; set => Set(ref _isErrorStatus, value); }
 
     public ICommand AddCommand { get; }
+    public ICommand EditSelectedCommand { get; }
+    public ICommand CancelEditCommand { get; }
     public ICommand DeleteCommand { get; }
     public ICommand ClearFormCommand { get; }
+    public ICommand ClearFilterCommand { get; }
 
     public QuestionBankViewModel()
     {
@@ -92,23 +149,28 @@ public class QuestionBankViewModel : ObservableObject
             throw new UnauthorizedAccessException("Bu ekrana yalnızca eğitmenler erişebilir.");
         }
 
-        AddCommand = new RelayCommand(Add);
+        AddCommand = new RelayCommand(SaveQuestion);
+        EditSelectedCommand = new RelayCommand(LoadSelectedForEdit);
+        CancelEditCommand = new RelayCommand(CancelEdit);
         DeleteCommand = new RelayCommand(Delete);
         ClearFormCommand = new RelayCommand(ClearForm);
+        ClearFilterCommand = new RelayCommand(ClearFilter);
 
         Reload();
     }
 
     private void Reload()
     {
-        Questions.Clear();
+        _allQuestions.Clear();
         ExistingCategories.Clear();
+        FilterCategories.Clear();
 
+        FilterCategories.Add("Tümü");
         var categories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var q in _repo.GetAll())
         {
-            Questions.Add(q);
+            _allQuestions.Add(q);
             if (!string.IsNullOrWhiteSpace(q.Category))
                 categories.Add(q.Category.Trim());
         }
@@ -116,14 +178,81 @@ public class QuestionBankViewModel : ObservableObject
         foreach (var cat in categories.OrderBy(c => c))
         {
             ExistingCategories.Add(cat);
+            FilterCategories.Add(cat);
         }
+
+        ApplyFilter();
     }
 
-    private void Add()
+    private void ApplyFilter()
+    {
+        IEnumerable<Question> query = _allQuestions;
+
+        if (!string.IsNullOrWhiteSpace(SelectedFilterCategory) && SelectedFilterCategory != "Tümü")
+        {
+            query = query.Where(q => string.Equals(q.Category, SelectedFilterCategory, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (!string.IsNullOrWhiteSpace(SearchText))
+        {
+            var search = SearchText.Trim();
+            query = query.Where(q =>
+                q.Text.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                q.Category.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                q.Type.ToString().Contains(search, StringComparison.OrdinalIgnoreCase));
+        }
+
+        Questions.Clear();
+        foreach (var q in query)
+            Questions.Add(q);
+    }
+
+    private void ClearFilter()
+    {
+        SearchText = "";
+        SelectedFilterCategory = "Tümü";
+    }
+
+    private void LoadSelectedForEdit()
+    {
+        if (Selected == null) return;
+
+        IsEditMode = true;
+        _editingQuestionId = Selected.Id;
+
+        NewType = Selected.Type;
+        NewCategory = Selected.Category;
+        NewText = Selected.Text;
+        NewAnswerKey = Selected.AnswerKey;
+        NewTimeComplexity = Selected.ExpectedTimeComplexity;
+        NewSpaceComplexity = Selected.ExpectedSpaceComplexity;
+
+        if (Selected.Type == QuestionType.MultipleChoice)
+        {
+            NewOptions = string.Join(Environment.NewLine, Selected.Options);
+            NewCorrectNumber = Selected.CorrectOptionIndex + 1;
+        }
+        else
+        {
+            NewOptions = "";
+            NewCorrectNumber = 1;
+        }
+
+        SetStatus($"Soru #{_editingQuestionId} düzenleme moduna alındı.", false);
+    }
+
+    private void CancelEdit()
+    {
+        IsEditMode = false;
+        _editingQuestionId = 0;
+        ClearForm();
+        SetStatus("Düzenleme iptal edildi.", false);
+    }
+
+    private void SaveQuestion()
     {
         SetStatus("", false);
 
-        // 1. Soru metni kontrolü
         if (string.IsNullOrWhiteSpace(NewText))
         {
             SetStatus("Lütfen soru metnini yazın.", true);
@@ -132,6 +261,7 @@ public class QuestionBankViewModel : ObservableObject
 
         var q = new Question
         {
+            Id = IsEditMode ? _editingQuestionId : 0,
             Type = NewType,
             Category = string.IsNullOrWhiteSpace(NewCategory) ? "Genel" : NewCategory.Trim(),
             Text = NewText.Trim(),
@@ -140,7 +270,6 @@ public class QuestionBankViewModel : ObservableObject
             ExpectedSpaceComplexity = NewSpaceComplexity.Trim(),
         };
 
-        // 2. Çoktan seçmeli soru doğrulamaları
         if (NewType == QuestionType.MultipleChoice)
         {
             var options = NewOptions
@@ -151,7 +280,7 @@ public class QuestionBankViewModel : ObservableObject
 
             if (options.Count < 2)
             {
-                SetStatus("Çoktan seçmeli soru için en az 2 şık girmelisiniz (her satıra bir şık).", true);
+                SetStatus("Çoktan seçmeli soru için en az 2 şık girmelisiniz.", true);
                 return;
             }
 
@@ -166,26 +295,36 @@ public class QuestionBankViewModel : ObservableObject
         }
         else if (NewType == QuestionType.Classic)
         {
-            // 3. Klasik soru doğrulama
             if (string.IsNullOrWhiteSpace(NewAnswerKey))
             {
-                SetStatus("Klasik soru için puanlamada kullanılacak cevap anahtarı metnini girmelisiniz.", true);
+                SetStatus("Klasik soru için cevap anahtarı metnini girmelisiniz.", true);
                 return;
             }
         }
 
         try
         {
-            _repo.Add(q);
-            AppServices.Logs.Log($"Soru eklendi: [ID: {q.Id}, Tip: {q.Type}, Kategori: {q.Category}] {q.Text}");
+            if (IsEditMode)
+            {
+                _repo.Update(q);
+                AppServices.Logs.Log($"Soru güncellendi: [ID: {q.Id}, Tip: {q.Type}] {q.Text}");
+                SetStatus("Soru başarıyla güncellendi.", false);
+            }
+            else
+            {
+                _repo.Add(q);
+                AppServices.Logs.Log($"Soru eklendi: [ID: {q.Id}, Tip: {q.Type}, Kategori: {q.Category}] {q.Text}");
+                SetStatus("Soru başarıyla kaydedildi.", false);
+            }
 
+            IsEditMode = false;
+            _editingQuestionId = 0;
             Reload();
             ClearForm();
-            SetStatus("Soru başarıyla kaydedildi.", false);
         }
         catch (Exception ex)
         {
-            SetStatus($"Soru kaydedilirken hata oluştu: {ex.Message}", true);
+            SetStatus($"İşlem sırasında hata oluştu: {ex.Message}", true);
         }
     }
 
@@ -199,34 +338,28 @@ public class QuestionBankViewModel : ObservableObject
 
         var questionToDelete = Selected;
 
-        // Onay Penceresi (Hafta 1 gereksinimi)
         var result = MessageBox.Show(
             $"Seçilen soru silinecektir:\n\n\"{questionToDelete.Text}\"\n\nOnaylıyor musunuz?",
             "Soru Silme Onayı",
             MessageBoxButton.YesNo,
             MessageBoxImage.Question);
 
-        if (result != MessageBoxResult.Yes)
-        {
-            return;
-        }
+        if (result != MessageBoxResult.Yes) return;
 
         try
         {
             _repo.Delete(questionToDelete.Id);
             AppServices.Logs.Log($"Soru silindi: [ID: {questionToDelete.Id}] {questionToDelete.Text}");
 
+            if (IsEditMode && _editingQuestionId == questionToDelete.Id)
+                CancelEdit();
+
             Reload();
             SetStatus("Soru başarıyla silindi.", false);
         }
         catch (InvalidOperationException ex)
         {
-            // Sınavda kullanılan soru kısıtı
-            MessageBox.Show(
-                ex.Message,
-                "Silme Engellendi",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
+            MessageBox.Show(ex.Message, "Silme Engellendi", MessageBoxButton.OK, MessageBoxImage.Warning);
             SetStatus(ex.Message, true);
         }
         catch (Exception ex)

@@ -27,6 +27,7 @@ public interface IExamRepository
 {
     IReadOnlyList<Exam> GetAll();
     void Add(Exam e);
+    void Update(Exam e);
     void Delete(int id);
 }
 

@@ -11,18 +11,38 @@
             <ColumnDefinition Width="380"/>
         </Grid.ColumnDefinitions>
 
-        <!-- Sol Taraf: Soru Listesi ve Yönetim -->
+        <!-- Sol Taraf: Soru Listesi, Arama, Filtre ve Yönetim -->
         <DockPanel Margin="0,0,16,0">
-            <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+            <!-- Başlık -->
+            <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
                 <TextBlock Text="Soru Bankası" FontSize="20" FontWeight="SemiBold" Foreground="#FF2B2F3A"/>
-                <TextBlock Text="Sistemde kayıtlı çoktan seçmeli, klasik ve kodlama soruları." Foreground="#FF666666" FontSize="12" Margin="0,2,0,0"/>
+                <TextBlock Text="Soru arama, kategoriye göre filtreleme, düzenleme ve silme işlemleri." Foreground="#FF666666" FontSize="12" Margin="0,2,0,0"/>
             </StackPanel>
 
-            <!-- Alt Durum ve Silme Çubuğu -->
+            <!-- Arama ve Filtreleme Çubuğu (Hafta 2) -->
+            <Border DockPanel.Dock="Top" Background="#FFF5F6F8" CornerRadius="4" Padding="8" Margin="0,0,0,10" BorderBrush="#FFE0E0E0" BorderThickness="1">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="130"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <TextBox Grid.Column="0" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,6,0" Padding="6,4" ToolTip="Metinde, kategoride veya türde ara..."/>
+                    <ComboBox Grid.Column="1" ItemsSource="{Binding FilterCategories}" SelectedItem="{Binding SelectedFilterCategory}" Margin="0,0,6,0" ToolTip="Kategori Filtresi"/>
+                    <Button Grid.Column="2" Content="Temizle" Command="{Binding ClearFilterCommand}" Padding="8,4"/>
+                </Grid>
+            </Border>
+
+            <!-- Alt Durum ve Butonlar Çubuğu -->
             <Border DockPanel.Dock="Bottom" Background="#FFF9F9F9" Padding="8,6" Margin="0,8,0,0" BorderBrush="#FFE5E5E5" BorderThickness="1" CornerRadius="4">
                 <DockPanel>
-                    <Button DockPanel.Dock="Left" Content="Seçili Soruyu Sil" Command="{Binding DeleteCommand}"
-                            Background="#FFFBEBEB" BorderBrush="#FFDC3545" Foreground="#FFDC3545" FontWeight="SemiBold" Margin="0,0,12,0"/>
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                        <Button Content="Düzenle" Command="{Binding EditSelectedCommand}" IsEnabled="{Binding HasSelectedQuestion}"
+                                Background="#FFEBF5FF" BorderBrush="#FF0066CC" Foreground="#FF0066CC" FontWeight="SemiBold" Margin="0,0,8,0"/>
+                        <Button Content="Sil" Command="{Binding DeleteCommand}" IsEnabled="{Binding HasSelectedQuestion}"
+                                Background="#FFFBEBEB" BorderBrush="#FFDC3545" Foreground="#FFDC3545" FontWeight="SemiBold" Margin="0,0,12,0"/>
+                    </StackPanel>
                     <TextBlock Text="{Binding Status}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontWeight="SemiBold">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
@@ -92,11 +112,15 @@
             </Border>
         </DockPanel>
 
-        <!-- Sağ Taraf: Soru Ekleme Formu -->
+        <!-- Sağ Taraf: Soru Ekleme / Düzenleme Formu -->
         <Border Grid.Column="1" Background="#FFFAFAFA" BorderBrush="#FFE0E0E0" BorderThickness="1" CornerRadius="6" Padding="14">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel>
-                    <TextBlock Text="Yeni Soru Ekle" FontSize="16" FontWeight="Bold" Foreground="#FF2B2F3A" Margin="0,0,0,10"/>
+                    <DockPanel Margin="0,0,0,10">
+                        <TextBlock Text="{Binding FormTitle}" FontSize="16" FontWeight="Bold" Foreground="#FF2B2F3A" VerticalAlignment="Center"/>
+                        <Button DockPanel.Dock="Right" Content="İptal" Command="{Binding CancelEditCommand}" Visibility="{Binding IsEditMode, Converter={StaticResource BoolToVis}}"
+                                Padding="8,2" HorizontalAlignment="Right"/>
+                    </DockPanel>
 
                     <TextBlock Text="Soru Türü:" FontWeight="SemiBold" Margin="0,0,0,3"/>
                     <ComboBox ItemsSource="{Binding Types}" SelectedItem="{Binding NewType}" Margin="0,0,0,8"/>
@@ -132,7 +156,7 @@
                         <TextBox Text="{Binding NewSpaceComplexity, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" ToolTip="Örn: O(1) veya O(n)"/>
                     </StackPanel>
 
-                    <Button Content="Soruyu Kaydet" Command="{Binding AddCommand}" Background="#FF0066CC" Foreground="White" FontWeight="Bold" Padding="0,8" Margin="0,6,0,0"/>
+                    <Button Content="{Binding SaveButtonText}" Command="{Binding AddCommand}" Background="#FF0066CC" Foreground="White" FontWeight="Bold" Padding="0,8" Margin="0,6,0,0"/>
                 </StackPanel>
             </ScrollViewer>
         </Border>
