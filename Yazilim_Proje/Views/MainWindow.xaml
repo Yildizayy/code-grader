@@ -1,0 +1,23 @@
+<Window x:Class="ProgLab.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Programlama Laboratuvarı" Width="1000" Height="650" WindowStartupLocation="CenterScreen">
+    <DockPanel>
+        <Border DockPanel.Dock="Left" Width="180" Background="#FF2B2F3A">
+            <DockPanel Margin="10">
+                <Button DockPanel.Dock="Bottom" Content="Çıkış" Command="{Binding LogoutCommand}"/>
+                <StackPanel>
+                    <TextBlock Text="{Binding Header}" Foreground="White" TextWrapping="Wrap" Margin="0,0,0,16"/>
+                    <ItemsControl ItemsSource="{Binding Menu}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Content="{Binding Title}" Command="{Binding Command}" HorizontalContentAlignment="Left" Margin="0,0,0,6"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <ContentControl Content="{Binding Current}" Margin="16"/>
+    </DockPanel>
+</Window>

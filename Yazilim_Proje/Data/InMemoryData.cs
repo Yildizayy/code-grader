@@ -1,0 +1,97 @@
+using System.Security.Cryptography;
+using System.Text;
+using ProgLab.Models;
+using ProgLab.Services;
+
+namespace ProgLab.Data;
+
+// KİŞİ 1: Bu dosyadaki InMemory sınıfları PROTOTİP içindir.
+// TODO(Kişi 1): SQLite/SQL Server tabanlı Repository sınıflarıyla değiştir (arayüzler aynı kalacak).
+
+public static class Hasher
+{
+    public static string Sha256(string text)
+        => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+}
+
+public class InMemoryAuthService : IAuthService
+{
+    private readonly List<User> _users = new()
+    {
+        new User { Id = 1, Username = "hoca",    PasswordHash = Hasher.Sha256("123"), FullName = "Örnek Eğitmen", Role = UserRole.Instructor },
+        new User { Id = 2, Username = "ogrenci", PasswordHash = Hasher.Sha256("123"), FullName = "Örnek Öğrenci", Role = UserRole.Student },
+    };
+
+    public User? Login(string username, string password)
+    {
+        var hash = Hasher.Sha256(password);
+        return _users.FirstOrDefault(u => u.Username == username && u.PasswordHash == hash);
+    }
+}
+
+public class InMemoryQuestionRepository : IQuestionRepository
+{
+    private readonly List<Question> _items = new()
+    {
+        new Question
+        {
+            Id = 1, Type = QuestionType.MultipleChoice, Category = "Genel",
+            Text = "C dilinde int türü genellikle kaç bayttır?",
+            Options = new() { "1", "2", "4", "16" }, CorrectOptionIndex = 2
+        },
+        new Question
+        {
+            Id = 2, Type = QuestionType.MultipleChoice, Category = "Algoritma",
+            Text = "İkili aramanın (binary search) zaman karmaşıklığı nedir?",
+            Options = new() { "O(1)", "O(log n)", "O(n)", "O(n²)" }, CorrectOptionIndex = 1
+        },
+        new Question
+        {
+            Id = 3, Type = QuestionType.Coding, Category = "Diziler",
+            Text = "Girdi olarak verilen n sayının toplamını yazdıran C programını yazın.",
+            TestCases = new() { new TestCase { Input = "3\n1 2 3", ExpectedOutput = "6" } },
+            ExpectedTimeComplexity = "O(n)", ExpectedSpaceComplexity = "O(1)"
+        },
+    };
+    private int _nextId = 4;
+
+    public IReadOnlyList<Question> GetAll() => _items.ToList();
+    public Question? GetById(int id) => _items.FirstOrDefault(q => q.Id == id);
+    public void Add(Question q) { q.Id = _nextId++; _items.Add(q); }
+    public void Update(Question q)
+    {
+        var i = _items.FindIndex(x => x.Id == q.Id);
+        if (i >= 0) _items[i] = q;
+    }
+    public void Delete(int id) => _items.RemoveAll(q => q.Id == id);
+}
+
+public class InMemoryExamRepository : IExamRepository
+{
+    private readonly List<Exam> _items = new()
+    {
+        new Exam { Id = 1, Title = "Örnek Vize", DurationMinutes = 20, QuestionIds = new() { 1, 2, 3 } }
+    };
+    private int _nextId = 2;
+
+    public IReadOnlyList<Exam> GetAll() => _items.ToList();
+    public void Add(Exam e) { e.Id = _nextId++; _items.Add(e); }
+    public void Delete(int id) => _items.RemoveAll(e => e.Id == id);
+}
+
+public class InMemorySubmissionRepository : ISubmissionRepository
+{
+    private readonly List<Submission> _items = new();
+    private int _nextId = 1;
+
+    public IReadOnlyList<Submission> GetAll() => _items.ToList();
+    public IReadOnlyList<Submission> GetByExam(int examId) => _items.Where(s => s.ExamId == examId).ToList();
+    public void Add(Submission s) { s.Id = _nextId++; _items.Add(s); }
+}
+
+public class InMemoryLogService : ILogService
+{
+    private readonly List<LogEntry> _items = new();
+    public void Log(string message) => _items.Add(new LogEntry { Message = message });
+    public IReadOnlyList<LogEntry> GetAll() => _items.ToList();
+}

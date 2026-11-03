@@ -1,0 +1,378 @@
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Text.Json;
+using ProgLab.Models;
+using ProgLab.Services;
+
+namespace ProgLab.Network;
+
+/// <summary>
+/// Bağlı bir öğrenciyi temsil eder. Her istemci için tek bir writer tutulur
+/// ve yazma işlemleri kilitle korunur (aynı anda iki mesaj iç içe girmesin).
+/// </summary>
+internal sealed class ClientConnection
+{
+    private readonly SemaphoreSlim _writeLock = new(1, 1);
+    private long _lastSeenTick = Environment.TickCount64;
+
+    public TcpClient Client { get; }
+    public StreamWriter Writer { get; }
+    public string Endpoint { get; }
+
+    public ClientConnection(TcpClient client)
+    {
+        Client = client;
+        Writer = new StreamWriter(client.GetStream()) { AutoFlush = true };
+
+        try { Endpoint = client.Client.RemoteEndPoint?.ToString() ?? "?"; }
+        catch { Endpoint = "?"; }
+    }
+
+    public long LastSeenTick => Volatile.Read(ref _lastSeenTick);
+
+    public void Touch() => Volatile.Write(ref _lastSeenTick, Environment.TickCount64);
+
+    public async Task SendAsync(string jsonLine)
+    {
+        await _writeLock.WaitAsync();
+        try
+        {
+            await Writer.WriteLineAsync(jsonLine);
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
+    }
+
+    public void Close()
+    {
+        try { Client.Close(); } catch { /* zaten kapalı */ }
+    }
+}
+
+public class TcpNetworkServer : INetworkServer, IDisposable
+{
+    private const int ToleranceMinutes = 1;      // Ağ gecikmesi toleransı
+    private const int ClientTimeoutMs = 20000;   // Bu süre sessiz kalan istemci kopmuş sayılır
+    private const int MonitorIntervalMs = 5000;
+
+    private TcpListener? _listener;
+    private CancellationTokenSource? _cts;
+    private readonly List<ClientConnection> _clients = new();
+    private readonly object _lock = new();
+    private volatile bool _isRunning;
+
+    // Sunucu tarafı süre kontrolü (UTC ticks, 0 = aktif sınav yok)
+    private long _examEndTicks;
+
+    // Sınavdan sonra bağlanan / yeniden bağlanan öğrencilere göndermek için
+    private string? _currentExamLine;
+
+    public event Action<Submission>? SubmissionReceived;
+    public event Action<int>? ClientCountChanged;
+
+    public int ClientCount
+    {
+        get { lock (_lock) { return _clients.Count; } }
+    }
+
+    // ------------------------------------------------------------------
+    // Başlatma / Durdurma
+    // ------------------------------------------------------------------
+
+    public Task StartAsync(int port)
+    {
+        if (_isRunning) return Task.CompletedTask;
+
+        _listener = new TcpListener(IPAddress.Any, port);
+        _listener.Start();
+        _cts = new CancellationTokenSource();
+        _isRunning = true;
+
+        _ = AcceptClientsAsync(_cts.Token);
+        _ = MonitorClientsAsync(_cts.Token);
+        return Task.CompletedTask;
+    }
+
+    public void Stop()
+    {
+        if (!_isRunning) return;
+        _isRunning = false;
+
+        try { _cts?.Cancel(); } catch { }
+        try { _listener?.Stop(); } catch { }
+
+        List<ClientConnection> snapshot;
+        lock (_lock)
+        {
+            snapshot = _clients.ToList();
+            _clients.Clear();
+        }
+
+        foreach (var c in snapshot) c.Close();
+        ClientCountChanged?.Invoke(0);
+    }
+
+    public void Dispose() => Stop();
+
+    // ------------------------------------------------------------------
+    // Bağlantı kabul
+    // ------------------------------------------------------------------
+
+    private async Task AcceptClientsAsync(CancellationToken ct)
+    {
+        while (_isRunning && !ct.IsCancellationRequested && _listener != null)
+        {
+            try
+            {
+                var tcp = await _listener.AcceptTcpClientAsync();
+                tcp.NoDelay = true;
+
+                var conn = new ClientConnection(tcp);
+                int count;
+                lock (_lock)
+                {
+                    _clients.Add(conn);
+                    count = _clients.Count;
+                }
+
+                AppServices.Logs.Log($"Öğrenci bağlandı: {conn.Endpoint}");
+                ClientCountChanged?.Invoke(count);
+
+                // Her öğrenci için ayrı dinleme görevi (çoklu istemci)
+                _ = HandleClientAsync(conn);
+            }
+            catch (ObjectDisposedException) { break; }
+            catch (SocketException) when (!_isRunning) { break; }
+            catch (Exception ex)
+            {
+                if (!_isRunning) break;
+                AppServices.Logs.Log($"Bağlantı kabul hatası: {ex.Message}");
+                await Task.Delay(500);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // İstemci dinleme
+    // ------------------------------------------------------------------
+
+    private async Task HandleClientAsync(ClientConnection conn)
+    {
+        try
+        {
+            using var reader = new StreamReader(conn.Client.GetStream());
+
+            // Sınav zaten başladıysa geç bağlanan / yeniden bağlanan öğrenciye hemen gönder
+            await SendCurrentExamIfActiveAsync(conn);
+
+            while (_isRunning && conn.Client.Connected)
+            {
+                string? line = await reader.ReadLineAsync();
+                if (line == null) break;       // Karşı taraf bağlantıyı kapattı
+                conn.Touch();
+                if (line.Length == 0) continue; // Boş satır bağlantıyı kapatmasın
+
+                try
+                {
+                    await ProcessMessageAsync(conn, line);
+                }
+                catch (JsonException)
+                {
+                    AppServices.Logs.Log($"Bozuk mesaj yok sayıldı ({conn.Endpoint}).");
+                }
+                catch (Exception ex) when (ex is not IOException and not ObjectDisposedException)
+                {
+                    AppServices.Logs.Log($"Mesaj işlenirken hata ({conn.Endpoint}): {ex.Message}");
+                }
+            }
+        }
+        catch (IOException) { /* Öğrenci bağlantıyı aniden kapattı */ }
+        catch (ObjectDisposedException) { /* Soket kapatıldı */ }
+        catch (SocketException) { }
+        finally
+        {
+            RemoveClient(conn);
+        }
+    }
+
+    private async Task ProcessMessageAsync(ClientConnection conn, string line)
+    {
+        var message = JsonSerializer.Deserialize<NetworkMessage>(line);
+        if (message == null) return;
+
+        switch (message.Type)
+        {
+            case NetworkMessageType.BaglantiKontrol:
+                // Ping geldi -> Pong dön
+                await SendAsync(conn, NetworkMessageType.BaglantiKontrol, "pong");
+                break;
+
+            case NetworkMessageType.CevapGonder:
+                await HandleSubmissionAsync(conn, message.Payload);
+                break;
+        }
+    }
+
+    private async Task HandleSubmissionAsync(ClientConnection conn, string payload)
+    {
+        // SUNUCU TARAFI SÜRE KONTROLÜ
+        long endTicks = Interlocked.Read(ref _examEndTicks);
+
+        if (endTicks == 0)
+        {
+            AppServices.Logs.Log($"Aktif sınav olmadığı için cevap reddedildi ({conn.Endpoint}).");
+            await SendAsync(conn, NetworkMessageType.CevapReddedildi, "Aktif bir sınav bulunmuyor.");
+            return;
+        }
+
+        if (DateTime.UtcNow.Ticks > endTicks)
+        {
+            AppServices.Logs.Log($"Süre dolduğu için cevap reddedildi ({conn.Endpoint}). Tolerans: {ToleranceMinutes} dk.");
+            await SendAsync(conn, NetworkMessageType.CevapReddedildi, "Sınav süresi dolduğu için cevabınız kabul edilmedi.");
+            return;
+        }
+
+        var submission = JsonSerializer.Deserialize<Submission>(payload);
+        if (submission == null)
+        {
+            await SendAsync(conn, NetworkMessageType.CevapReddedildi, "Cevap verisi okunamadı.");
+            return;
+        }
+
+        try
+        {
+            // AppServices veritabanına kaydeder. Abone hata verirse bağlantı etkilenmesin.
+            SubmissionReceived?.Invoke(submission);
+        }
+        catch (Exception ex)
+        {
+            AppServices.Logs.Log($"SubmissionReceived işlenirken hata: {ex.Message}");
+            await SendAsync(conn, NetworkMessageType.CevapReddedildi, "Cevap sunucuda işlenemedi.");
+            return;
+        }
+
+        await SendAsync(conn, NetworkMessageType.CevapAlindi, "");
+    }
+
+    // ------------------------------------------------------------------
+    // Sınav dağıtımı
+    // ------------------------------------------------------------------
+
+    public async Task BroadcastExamAsync(Exam exam)
+    {
+        var msg = new NetworkMessage
+        {
+            Type = NetworkMessageType.SinavGonder,
+            Payload = JsonSerializer.Serialize(exam)
+        };
+        string jsonLine = JsonSerializer.Serialize(msg);
+
+        // Süreyi sunucu tarafında kaydet (+tolerans) ve sınavı geç bağlananlar için sakla
+        long endTicks = DateTime.UtcNow.AddMinutes(exam.DurationMinutes + ToleranceMinutes).Ticks;
+        lock (_lock)
+        {
+            _currentExamLine = jsonLine;
+        }
+        Interlocked.Exchange(ref _examEndTicks, endTicks);
+
+        List<ClientConnection> snapshot;
+        lock (_lock)
+        {
+            snapshot = _clients.ToList();
+        }
+
+        // Tüm öğrencilere AYNI ANDA gönder (sıralı await yerine paralel)
+        await Task.WhenAll(snapshot.Select(c => SendToClientSafeAsync(c, jsonLine)));
+    }
+
+    private async Task SendCurrentExamIfActiveAsync(ClientConnection conn)
+    {
+        string? line;
+        lock (_lock)
+        {
+            line = _currentExamLine;
+        }
+
+        long endTicks = Interlocked.Read(ref _examEndTicks);
+        if (line == null || endTicks == 0 || DateTime.UtcNow.Ticks > endTicks) return;
+
+        await conn.SendAsync(line);
+    }
+
+    // ------------------------------------------------------------------
+    // Yardımcılar
+    // ------------------------------------------------------------------
+
+    private async Task SendToClientSafeAsync(ClientConnection conn, string jsonLine)
+    {
+        try
+        {
+            await conn.SendAsync(jsonLine);
+        }
+        catch
+        {
+            // Kopmuş soket: listeden çıkar, diğer öğrencileri etkileme
+            RemoveClient(conn);
+        }
+    }
+
+    private Task SendAsync(ClientConnection conn, NetworkMessageType type, string payload)
+    {
+        var msg = new NetworkMessage { Type = type, Payload = payload };
+        return SendToClientSafeAsync(conn, JsonSerializer.Serialize(msg));
+    }
+
+    private void RemoveClient(ClientConnection conn)
+    {
+        bool removed;
+        int count;
+        lock (_lock)
+        {
+            removed = _clients.Remove(conn);
+            count = _clients.Count;
+        }
+
+        conn.Close();
+
+        if (removed)
+        {
+            AppServices.Logs.Log($"Öğrenci bağlantısı koptu: {conn.Endpoint}");
+            ClientCountChanged?.Invoke(count);
+        }
+    }
+
+    /// <summary>
+    /// Ping göndermeyen (yarı açık / ağı kopmuş) istemcileri tespit edip kapatır.
+    /// Kapatılan istemcinin dinleme döngüsü sonlanır ve finally içinde listeden çıkarılır.
+    /// </summary>
+    private async Task MonitorClientsAsync(CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(MonitorIntervalMs, ct);
+
+                List<ClientConnection> snapshot;
+                lock (_lock)
+                {
+                    snapshot = _clients.ToList();
+                }
+
+                long now = Environment.TickCount64;
+                foreach (var c in snapshot)
+                {
+                    if (now - c.LastSeenTick > ClientTimeoutMs)
+                    {
+                        AppServices.Logs.Log($"Öğrenci yanıt vermiyor, bağlantı kapatılıyor: {c.Endpoint}");
+                        c.Close();
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+}
