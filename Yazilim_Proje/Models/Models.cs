@@ -41,7 +41,23 @@ public class Question
     public string ExpectedTimeComplexity { get; set; } = "";   // örn. "O(n log n)"
     public string ExpectedSpaceComplexity { get; set; } = "";  // örn. "O(n)"
 
-    public override string ToString() => $"[{Type}] {Text}";
+    public string TypeDisplayName => Type switch
+    {
+        QuestionType.MultipleChoice => "Çoktan Seçmeli",
+        QuestionType.Classic => "Klasik",
+        QuestionType.Coding => "Kodlama",
+        _ => Type.ToString()
+    };
+
+    public string DetailsSummary => Type switch
+    {
+        QuestionType.MultipleChoice => $"{Options.Count} şık · Doğru: {(CorrectOptionIndex >= 0 && CorrectOptionIndex < Options.Count ? $"{CorrectOptionIndex + 1}. şık ({Options[CorrectOptionIndex]})" : "-")}",
+        QuestionType.Classic => $"Cevap Anahtarı: {(string.IsNullOrWhiteSpace(AnswerKey) ? "-" : AnswerKey)}",
+        QuestionType.Coding => $"Beklenen: Zaman {ExpectedTimeComplexity}, Bellek {ExpectedSpaceComplexity}",
+        _ => ""
+    };
+
+    public override string ToString() => $"[{TypeDisplayName}] {Text}";
 }
 
 public class Exam
@@ -55,6 +71,7 @@ public class Exam
     public bool IsStarted { get; set; }
     public bool IsInstructorStarted { get; set; }
     public List<int> QuestionIds { get; set; } = new();
+    public Dictionary<int, double> QuestionPoints { get; set; } = new();
 
     public string StartModeText => IsInstructorStarted ? "Hoca Başlatır" : "Öğrenciler Başlatır";
     public string PublishStatusText => !IsPublished ? "Yayınlanmadı" : (IsStarted ? "Yayında (Başlatıldı)" : "Yayında");

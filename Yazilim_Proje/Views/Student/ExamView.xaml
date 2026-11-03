@@ -4,37 +4,75 @@
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="B2V"/>
     </UserControl.Resources>
-    <DockPanel>
-        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-            <TextBlock DockPanel.Dock="Right" Text="{Binding RemainingText}" FontSize="16" FontWeight="SemiBold" Foreground="Firebrick"/>
-            <TextBlock Text="{Binding Title}" FontSize="20" FontWeight="SemiBold"/>
-        </DockPanel>
-        <Button DockPanel.Dock="Bottom" Content="Cevapları Gönder" Command="{Binding SubmitCommand}" HorizontalAlignment="Right"/>
 
+    <DockPanel>
+        <!-- Üst Sınav Başlığı ve Kalan Süre Sayacı -->
+        <Border DockPanel.Dock="Top" Background="#FFF8FAFC" BorderBrush="#FFE2E8F0" BorderThickness="1" CornerRadius="10" Padding="18,12" Margin="0,0,0,14">
+            <DockPanel>
+                <Border DockPanel.Dock="Right" Background="#FFFEF2F2" BorderBrush="#FFFECACA" BorderThickness="1" CornerRadius="8" Padding="14,6" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding RemainingText}" FontSize="16" FontWeight="Bold" Foreground="#FFDC2626"/>
+                </Border>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Title}" FontSize="20" FontWeight="Bold" Foreground="#FF0F172A"/>
+                    <TextBlock Text="Soruları dikkatlice yanıtlayın. Süre dolduğunda cevaplarınız otomatik olarak gönderilir." FontSize="12.5" Foreground="#FF64748B" Margin="0,2,0,0"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Alt Gönderim Çubuğu -->
+        <Border DockPanel.Dock="Bottom" Background="#FFF8FAFC" BorderBrush="#FFE2E8F0" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,12,0,0">
+            <DockPanel>
+                <TextBlock Text="Tüm cevaplarınızı kontrol ettikten sonra sınavı tamamlayabilirsiniz." VerticalAlignment="Center" Foreground="#FF64748B" FontSize="12.5"/>
+                <Button DockPanel.Dock="Right" Content="Cevapları Gönder ve Sınavı Bitir" Command="{Binding SubmitCommand}"
+                        HorizontalAlignment="Right" Background="#FF16A34A" BorderBrush="#FF15803D" Foreground="White"
+                        FontWeight="Bold" FontSize="14" Padding="20,9" Margin="0"/>
+            </DockPanel>
+        </Border>
+
+        <!-- Sorular Listesi -->
         <ScrollViewer VerticalScrollBarVisibility="Auto">
             <ItemsControl ItemsSource="{Binding Items}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Border BorderBrush="LightGray" BorderThickness="1" Padding="12" Margin="0,0,0,10" CornerRadius="4">
+                        <Border BorderBrush="#FFE2E8F0" BorderThickness="1" Padding="18" Margin="0,0,0,14" CornerRadius="10" Background="White">
                             <StackPanel>
-                                <TextBlock Text="{Binding Question.Text}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                                <DockPanel Margin="0,0,0,10">
+                                    <Border Background="#FFEFF6FF" CornerRadius="4" Padding="8,3" Margin="0,0,10,0" VerticalAlignment="Top">
+                                        <TextBlock Text="{Binding Question.TypeDisplayName}" FontSize="11" FontWeight="Bold" Foreground="#FF1D4ED8"/>
+                                    </Border>
+                                    <TextBlock Text="{Binding Question.Text}" TextWrapping="Wrap" FontWeight="Bold" FontSize="15" Foreground="#FF0F172A"/>
+                                </DockPanel>
 
-                                <!-- Çoktan seçmeli -->
+                                <!-- Çoktan Seçmeli -->
                                 <ListBox ItemsSource="{Binding Question.Options}" SelectedIndex="{Binding SelectedOptionIndex}"
-                                         Visibility="{Binding IsMultipleChoice, Converter={StaticResource B2V}}"/>
+                                         Visibility="{Binding IsMultipleChoice, Converter={StaticResource B2V}}"
+                                         BorderBrush="#FFE2E8F0" BorderThickness="1" Background="#FFF8FAFC" Padding="6">
+                                    <ListBox.ItemContainerStyle>
+                                        <Style TargetType="ListBoxItem">
+                                            <Setter Property="Padding" Value="10,7"/>
+                                            <Setter Property="Margin" Value="0,2"/>
+                                            <Setter Property="FontSize" Value="13.5"/>
+                                            <Setter Property="Cursor" Value="Hand"/>
+                                        </Style>
+                                    </ListBox.ItemContainerStyle>
+                                </ListBox>
 
-                                <!-- Klasik -->
-                                <TextBox Text="{Binding Text}" AcceptsReturn="True" MinHeight="80" TextWrapping="Wrap"
-                                         Visibility="{Binding IsClassic, Converter={StaticResource B2V}}"/>
+                                <!-- Klasik Soru -->
+                                <StackPanel Visibility="{Binding IsClassic, Converter={StaticResource B2V}}">
+                                    <TextBlock Text="Cevabınız:" FontSize="12" FontWeight="SemiBold" Foreground="#FF475569" Margin="0,0,0,4"/>
+                                    <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" MinHeight="100" TextWrapping="Wrap" Margin="0"/>
+                                </StackPanel>
 
-                                <!-- Kodlama (TODO Kişi 4: gerçek editör, satır numarası) -->
+                                <!-- Kodlama Sorusu -->
                                 <StackPanel Visibility="{Binding IsCoding, Converter={StaticResource B2V}}">
+                                    <TextBlock Text="C Kodu Çözümünüz:" FontSize="12" FontWeight="SemiBold" Foreground="#FF475569" Margin="0,0,0,4"/>
                                     <TextBox Text="{Binding Code, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" AcceptsTab="True"
-                                             FontFamily="Consolas" FontSize="13" MinHeight="180"
-                                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
-                                    <Button Content="Derle ve Test Et" Command="{Binding RunCommand}" HorizontalAlignment="Left"/>
-                                    <TextBox Text="{Binding Output, Mode=OneWay}" IsReadOnly="True" FontFamily="Consolas"
-                                             Background="#FFF5F5F5" MinHeight="60" TextWrapping="Wrap"/>
+                                             FontFamily="Consolas" FontSize="13.5" MinHeight="200" Background="#FFF8FAFC"
+                                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Margin="0,0,0,8"/>
+                                    <Button Content="Derle ve Test Et" Command="{Binding RunCommand}" HorizontalAlignment="Left"
+                                            Background="#FF2563EB" BorderBrush="#FF1D4ED8" Foreground="White" FontWeight="Bold" Padding="14,7" Margin="0,0,0,8"/>
+                                    <TextBox Text="{Binding Output, Mode=OneWay}" IsReadOnly="True" FontFamily="Consolas" FontSize="12.5"
+                                             Background="#FFF1F5F9" Foreground="#FF1E293B" MinHeight="70" TextWrapping="Wrap" Margin="0"/>
                                 </StackPanel>
                             </StackPanel>
                         </Border>

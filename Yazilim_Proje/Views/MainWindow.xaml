@@ -1,23 +1,58 @@
 <Window x:Class="ProgLab.Views.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Programlama Laboratuvarı" Width="1000" Height="650" WindowStartupLocation="CenterScreen">
+        Title="ProgLab - Programlama Laboratuvarı Sınav ve Değerlendirme Sistemi" Width="1280" Height="800"
+        WindowStartupLocation="CenterScreen" WindowState="Maximized"
+        Background="#FFF1F5F9">
     <DockPanel>
-        <Border DockPanel.Dock="Left" Width="180" Background="#FF2B2F3A">
-            <DockPanel Margin="10">
-                <Button DockPanel.Dock="Bottom" Content="Çıkış" Command="{Binding LogoutCommand}"/>
+        <!-- Sol Yan Menü (Açık, Ferah ve Modern Görünüm) -->
+        <Border DockPanel.Dock="Left" Width="245" Background="White" BorderBrush="#FFE2E8F0" BorderThickness="0,0,1,0">
+            <DockPanel Margin="16">
+                <!-- Alt Çıkış Butonu -->
+                <Button DockPanel.Dock="Bottom" Content="Oturumu Kapat (Çıkış)" Command="{Binding LogoutCommand}"
+                        Background="#FFFEF2F2" BorderBrush="#FFFECACA" Foreground="#FFDC2626"
+                        FontWeight="Bold" Padding="12,9" Margin="0,12,0,0"/>
+
+                <!-- Üst Marka ve Kullanıcı Kartı -->
                 <StackPanel>
-                    <TextBlock Text="{Binding Header}" Foreground="White" TextWrapping="Wrap" Margin="0,0,0,16"/>
+                    <StackPanel Orientation="Horizontal" Margin="2,4,0,16">
+                        <Border Background="#FF2563EB" CornerRadius="8" Width="36" Height="36" Margin="0,0,10,0">
+                            <TextBlock Text="C#" Foreground="White" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="ProgLab" FontSize="18" FontWeight="Bold" Foreground="#FF0F172A"/>
+                            <TextBlock Text="Laboratuvar Sistemi" FontSize="11" Foreground="#FF64748B"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- Aktif Kullanıcı Bilgi Kartı -->
+                    <Border Background="#FFF8FAFC" BorderBrush="#FFE2E8F0" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,18">
+                        <StackPanel>
+                            <TextBlock Text="AKTİF OTURUM" FontSize="10" FontWeight="Bold" Foreground="#FF64748B" Margin="0,0,0,3"/>
+                            <TextBlock Text="{Binding Header}" Foreground="#FF0F172A" FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="MENÜ" FontSize="11" FontWeight="Bold" Foreground="#FF94A3B8" Margin="4,0,0,8"/>
+
+                    <!-- Menü Butonları -->
                     <ItemsControl ItemsSource="{Binding Menu}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Button Content="{Binding Title}" Command="{Binding Command}" HorizontalContentAlignment="Left" Margin="0,0,0,6"/>
+                                <Button Content="{Binding Title}" Command="{Binding Command}"
+                                        HorizontalContentAlignment="Left" Padding="14,10" Margin="0,0,0,8"
+                                        Background="#FFF8FAFC" BorderBrush="#FFE2E8F0" Foreground="#FF1E293B"
+                                        FontSize="13.5" FontWeight="SemiBold"/>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </StackPanel>
             </DockPanel>
         </Border>
-        <ContentControl Content="{Binding Current}" Margin="16"/>
+
+        <!-- Ana İçerik Alanı -->
+        <Border Margin="20" Background="White" BorderBrush="#FFE2E8F0" BorderThickness="1" CornerRadius="12" Padding="20">
+            <ContentControl Content="{Binding Current}"/>
+        </Border>
     </DockPanel>
 </Window>

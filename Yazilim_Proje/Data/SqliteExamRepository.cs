@@ -3,7 +3,7 @@ using ProgLab.Services;
 
 namespace ProgLab.Data;
 
-/// <summary>Sınavlar (SQLite). Exam.QuestionIds, ExamQuestions tablosundan sıraya göre okunur.</summary>
+/// <summary>Sınavlar (SQLite). Exam.QuestionIds ve QuestionPoints, ExamQuestions tablosundan sıraya göre okunur.</summary>
 public class SqliteExamRepository : IExamRepository
 {
     private const double DefaultPoints = 10;
@@ -40,9 +40,15 @@ public class SqliteExamRepository : IExamRepository
             foreach (var e in list)
             {
                 using var cmd = Sql.Cmd(conn, null,
-                    "SELECT QuestionId FROM ExamQuestions WHERE ExamId=$id ORDER BY OrderNo", ("$id", e.Id));
+                    "SELECT QuestionId, Points FROM ExamQuestions WHERE ExamId=$id ORDER BY OrderNo", ("$id", e.Id));
                 using var r = cmd.ExecuteReader();
-                while (r.Read()) e.QuestionIds.Add(r.GetInt32(0));
+                while (r.Read())
+                {
+                    int qid = r.GetInt32(0);
+                    double pts = r.IsDBNull(1) ? DefaultPoints : r.GetDouble(1);
+                    e.QuestionIds.Add(qid);
+                    e.QuestionPoints[qid] = pts;
+                }
             }
             return list;
         }
@@ -74,11 +80,19 @@ public class SqliteExamRepository : IExamRepository
 
             e.Id = Sql.LastId(conn, tx);
 
+            var distinctIds = e.QuestionIds.Distinct().ToList();
+            double defaultEqualPoint = distinctIds.Count > 0 ? Math.Round(100.0 / distinctIds.Count, 2) : DefaultPoints;
+
             int order = 0;
-            foreach (var qid in e.QuestionIds.Distinct())
+            foreach (var qid in distinctIds)
+            {
+                double pts = e.QuestionPoints.TryGetValue(qid, out var customPts) && customPts > 0
+                    ? customPts
+                    : defaultEqualPoint;
                 Sql.Exec(conn, tx,
                     "INSERT INTO ExamQuestions (ExamId, QuestionId, OrderNo, Points) VALUES ($e, $q, $o, $p)",
-                    ("$e", e.Id), ("$q", qid), ("$o", order++), ("$p", DefaultPoints));
+                    ("$e", e.Id), ("$q", qid), ("$o", order++), ("$p", pts));
+            }
 
             tx.Commit();
         }
@@ -106,11 +120,19 @@ public class SqliteExamRepository : IExamRepository
 
             Sql.Exec(conn, tx, "DELETE FROM ExamQuestions WHERE ExamId=$id", ("$id", e.Id));
 
+            var distinctIds = e.QuestionIds.Distinct().ToList();
+            double defaultEqualPoint = distinctIds.Count > 0 ? Math.Round(100.0 / distinctIds.Count, 2) : DefaultPoints;
+
             int order = 0;
-            foreach (var qid in e.QuestionIds.Distinct())
+            foreach (var qid in distinctIds)
+            {
+                double pts = e.QuestionPoints.TryGetValue(qid, out var customPts) && customPts > 0
+                    ? customPts
+                    : defaultEqualPoint;
                 Sql.Exec(conn, tx,
                     "INSERT INTO ExamQuestions (ExamId, QuestionId, OrderNo, Points) VALUES ($e, $q, $o, $p)",
-                    ("$e", e.Id), ("$q", qid), ("$o", order++), ("$p", DefaultPoints));
+                    ("$e", e.Id), ("$q", qid), ("$o", order++), ("$p", pts));
+            }
 
             tx.Commit();
         }

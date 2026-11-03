@@ -1,16 +1,126 @@
 <UserControl x:Class="ProgLab.Views.Instructor.ResultsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+    </UserControl.Resources>
+
     <DockPanel>
-        <TextBlock DockPanel.Dock="Top" Text="Sonuçlar" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,8"/>
-        <Button DockPanel.Dock="Top" Content="Yenile" Command="{Binding RefreshCommand}" HorizontalAlignment="Left"/>
-        <DataGrid ItemsSource="{Binding Submissions}" AutoGenerateColumns="False" IsReadOnly="True">
-            <DataGrid.Columns>
-                <DataGridTextColumn Header="Öğrenci" Binding="{Binding StudentName}" Width="*"/>
-                <DataGridTextColumn Header="Sınav No" Binding="{Binding ExamId}"/>
-                <DataGridTextColumn Header="Puan" Binding="{Binding Score}"/>
-                <DataGridTextColumn Header="Gönderim" Binding="{Binding SubmittedAt, StringFormat=dd.MM.yyyy HH:mm:ss}" Width="170"/>
-            </DataGrid.Columns>
-        </DataGrid>
+        <!-- Üst Başlık ve Filtre Çubuğu -->
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+            <StackPanel DockPanel.Dock="Left">
+                <TextBlock Text="Sınav Sonuçları ve Otomatik Puanlama" FontSize="20" FontWeight="SemiBold" Foreground="#FF2B2F3A"/>
+                <TextBlock Text="Öğrenci gönderimlerini sınav bazında filtreleyin, puan istatistiklerini ve cevap detaylarını inceleyin." Foreground="#FF666666" FontSize="12" Margin="0,2,0,0"/>
+            </StackPanel>
+
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="Sınav Seçin:" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,8,0" Foreground="#FF334155"/>
+                <ComboBox ItemsSource="{Binding ExamFilters}" SelectedItem="{Binding SelectedExamFilter}"
+                          Width="220" Margin="0,0,8,0" Padding="6,4"/>
+                <Button Content="Yenile" Command="{Binding RefreshCommand}"
+                        Background="#FF2563EB" Foreground="White" FontWeight="SemiBold" Padding="12,5" Margin="0,0,6,0"/>
+                <Button Content="Puanlama Testleri" Command="{Binding RunUnitTestsCommand}"
+                        Background="#FFEBF5FF" BorderBrush="#FF0066CC" Foreground="#FF0066CC" FontWeight="SemiBold" Padding="10,5"
+                        ToolTip="ScoringService birim testlerini (doğru, yanlış, boş, klasik anahtar kelime) çalıştırır"/>
+            </StackPanel>
+        </DockPanel>
+
+        <!-- Özet İstatistik Kartları -->
+        <UniformGrid DockPanel.Dock="Top" Columns="4" Margin="0,0,0,12">
+            <Border Background="#FFF8FAFC" BorderBrush="#FFE2E8F0" BorderThickness="1" CornerRadius="6" Padding="12,8" Margin="0,0,8,0">
+                <StackPanel>
+                    <TextBlock Text="Katılımcı / Gönderim" FontSize="11" Foreground="#FF64748B" FontWeight="Medium"/>
+                    <TextBlock Text="{Binding TotalCount}" FontSize="20" FontWeight="Bold" Foreground="#FF1E293B" Margin="0,2,0,0"/>
+                </StackPanel>
+            </Border>
+            <Border Background="#FFF0FDF4" BorderBrush="#FFBBF7D0" BorderThickness="1" CornerRadius="6" Padding="12,8" Margin="0,0,8,0">
+                <StackPanel>
+                    <TextBlock Text="Sınıf Ortalaması" FontSize="11" Foreground="#FF15803D" FontWeight="Medium"/>
+                    <TextBlock Text="{Binding AverageScoreText}" FontSize="20" FontWeight="Bold" Foreground="#FF166534" Margin="0,2,0,0"/>
+                </StackPanel>
+            </Border>
+            <Border Background="#FFEFF6FF" BorderBrush="#FFBFDBFE" BorderThickness="1" CornerRadius="6" Padding="12,8" Margin="0,0,8,0">
+                <StackPanel>
+                    <TextBlock Text="En Yüksek Puan" FontSize="11" Foreground="#FF1D4ED8" FontWeight="Medium"/>
+                    <TextBlock Text="{Binding MaxScoreText}" FontSize="20" FontWeight="Bold" Foreground="#FF1E40AF" Margin="0,2,0,0"/>
+                </StackPanel>
+            </Border>
+            <Border Background="#FFFEF2F2" BorderBrush="#FFFECACA" BorderThickness="1" CornerRadius="6" Padding="12,8">
+                <StackPanel>
+                    <TextBlock Text="En Düşük Puan" FontSize="11" Foreground="#FFB91C1C" FontWeight="Medium"/>
+                    <TextBlock Text="{Binding MinScoreText}" FontSize="20" FontWeight="Bold" Foreground="#FF991B1B" Margin="0,2,0,0"/>
+                </StackPanel>
+            </Border>
+        </UniformGrid>
+
+        <!-- Alt Bilgi Çubuğu -->
+        <TextBlock DockPanel.Dock="Bottom" Text="{Binding Status}" FontSize="11" Foreground="#FF64748B" Margin="0,6,0,0"/>
+
+        <!-- Ana İçerik: Sol Gönderim Listesi + Sağ Cevap Detayı -->
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="380"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Sol: Öğrenci Bazlı Puan Listesi -->
+            <Border Grid.Column="0" BorderBrush="#FFE0E0E0" BorderThickness="1" CornerRadius="4" Background="White" Margin="0,0,12,0">
+                <Grid>
+                    <DataGrid ItemsSource="{Binding Submissions}" SelectedItem="{Binding SelectedSubmission}"
+                              AutoGenerateColumns="False" IsReadOnly="True" BorderThickness="0"
+                              RowHeight="34" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#FFF1F5F9"
+                              SelectionMode="Single">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Öğrenci Adı Soyadı" Binding="{Binding StudentName}" Width="*" FontWeight="SemiBold"/>
+                            <DataGridTextColumn Header="Sınav" Binding="{Binding ExamTitle}" Width="160"/>
+                            <DataGridTextColumn Header="Puan" Binding="{Binding Score, StringFormat={}{0:F1}}" Width="80" FontWeight="Bold"/>
+                            <DataGridTextColumn Header="Cevap" Binding="{Binding AnswerCount, StringFormat={}{0} soru}" Width="75"/>
+                            <DataGridTextColumn Header="Gönderim Zamanı" Binding="{Binding SubmittedAt, StringFormat=dd.MM.yyyy HH:mm:ss}" Width="145"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <!-- Boş Liste Durumu (Hafta 4) -->
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
+                                Visibility="{Binding IsSubmissionsEmpty, Converter={StaticResource BoolToVis}}" IsHitTestVisible="False">
+                        <TextBlock Text="Seçilen kriterlere uygun sınav sonucu bulunmuyor." FontSize="14" FontWeight="SemiBold" Foreground="#FF94A3B8" HorizontalAlignment="Center"/>
+                        <TextBlock Text="Öğrenciler sınavı tamamladığında sonuçlar burada otomatik listelenir." FontSize="12" Foreground="#FFCBD5E1" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Sağ: Seçilen Gönderimin Soru Bazlı Puan Kırılımı -->
+            <Border Grid.Column="1" Background="#FFFAFAFA" BorderBrush="#FFE0E0E0" BorderThickness="1" CornerRadius="6" Padding="12">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <TextBlock Text="Cevap Anahtarı ve Puan Detayı" FontSize="15" FontWeight="Bold" Foreground="#FF2B2F3A"/>
+                        <TextBlock Text="{Binding SelectedSubmission.StudentName, FallbackValue='Listeden bir öğrenci seçin'}"
+                                   FontSize="12" FontWeight="SemiBold" Foreground="#FF2563EB" Margin="0,2,0,0"/>
+                    </StackPanel>
+
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding SelectedBreakdown}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="White" BorderBrush="#FFE2E8F0" BorderThickness="1" CornerRadius="4" Padding="10" Margin="0,0,0,8">
+                                        <StackPanel>
+                                            <DockPanel Margin="0,0,0,4">
+                                                <Border DockPanel.Dock="Right" Background="#FFEFF6FF" CornerRadius="3" Padding="6,2">
+                                                    <TextBlock Text="{Binding EarnedPointsText}" FontSize="11" FontWeight="Bold" Foreground="#FF1D4ED8"/>
+                                                </Border>
+                                                <TextBlock FontWeight="Bold" FontSize="12" Foreground="#FF1E293B" TextWrapping="Wrap">
+                                                    <Run Text="{Binding OrderNo, Mode=OneWay}"/>. [<Run Text="{Binding QuestionType, Mode=OneWay}"/>] <Run Text="{Binding QuestionText, Mode=OneWay}"/>
+                                                </TextBlock>
+                                            </DockPanel>
+                                            <TextBlock Text="{Binding StudentAnswer, StringFormat='Öğrenci Cevabı: {0}'}" FontSize="11" Foreground="#FF334155" TextWrapping="Wrap" Margin="0,2,0,2"/>
+                                            <TextBlock Text="{Binding ExpectedAnswer, StringFormat='Cevap Anahtarı: {0}'}" FontSize="11" Foreground="#FF15803D" FontWeight="Medium" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Grid>
     </DockPanel>
 </UserControl>
