@@ -1,4 +1,8 @@
+using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
@@ -8,22 +12,106 @@ using ProgLab.Services;
 
 namespace ProgLab.ViewModels.Student;
 
-/// <summary>Sınavdaki tek bir sorunun ekran durumu (şık seçimi, metin cevabı, kod).</summary>
+/// <summary>
+/// Şıkların dizinlerini (index) WPF tarafında RadioButton'a sorunsuz bağlamak için yardımcı sınıf.
+/// </summary>
+public class OptionWrapper : ObservableObject
+{
+    public string Text { get; set; } = string.Empty;
+    public int Index { get; set; }
+
+    private bool _isSelected;
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set => Set(ref _isSelected, value);
+    }
+}
+
+/// <summary>
+/// Sınavdaki tek bir sorunun ekran durumu ve cevap verileri.
+/// </summary>
 public class QuestionAnswerViewModel : ObservableObject
 {
     public Question Question { get; }
+
     public bool IsMultipleChoice => Question.Type == QuestionType.MultipleChoice;
     public bool IsClassic => Question.Type == QuestionType.Classic;
     public bool IsCoding => Question.Type == QuestionType.Coding;
 
-    public int SelectedOptionIndex { get; set; } = -1;
-    public string Text { get; set; } = "";
+    public ObservableCollection<OptionWrapper> OptionsList { get; } = new();
 
-    private string _code = "#include <stdio.h>\n\nint main() {\n    \n    return 0;\n}\n";
-    public string Code { get => _code; set => Set(ref _code, value); }
+    private bool _isVisited;
+    public bool IsVisited
+    {
+        get => _isVisited;
+        set
+        {
+            if (Set(ref _isVisited, value))
+            {
+                OnPropertyChanged(nameof(IsSkippedEmpty));
+            }
+        }
+    }
+
+    private int _selectedOptionIndex = -1;
+    public int SelectedOptionIndex
+    {
+        get => _selectedOptionIndex;
+        set
+        {
+            if (Set(ref _selectedOptionIndex, value))
+            {
+                UpdateOptionsSelection();
+                OnPropertyChanged(nameof(IsAnswered));
+                OnPropertyChanged(nameof(IsSkippedEmpty));
+            }
+        }
+    }
+
+    private string _text = "";
+    public string Text
+    {
+        get => _text;
+        set
+        {
+            if (Set(ref _text, value))
+            {
+                OnPropertyChanged(nameof(IsAnswered));
+                OnPropertyChanged(nameof(IsSkippedEmpty));
+            }
+        }
+    }
+
+    private string _code = "";
+    public string Code
+    {
+        get => _code;
+        set
+        {
+            if (Set(ref _code, value))
+            {
+                OnPropertyChanged(nameof(IsAnswered));
+                OnPropertyChanged(nameof(IsSkippedEmpty));
+            }
+        }
+    }
 
     private string _output = "";
     public string Output { get => _output; set => Set(ref _output, value); }
+
+    public bool IsAnswered
+    {
+        get
+        {
+            if (IsMultipleChoice) return SelectedOptionIndex >= 0;
+            if (IsCoding) return !string.IsNullOrWhiteSpace(Code);
+            if (IsClassic) return !string.IsNullOrWhiteSpace(Text);
+            return false;
+        }
+    }
+
+    public bool IsSkippedEmpty => IsVisited && !IsAnswered;
 
     public EvaluationResult? Evaluation { get; private set; }
     public ICommand RunCommand { get; }
@@ -32,11 +120,42 @@ public class QuestionAnswerViewModel : ObservableObject
     {
         Question = q;
         RunCommand = new RelayCommand(async () => await RunAsync());
+
+        if (q.Options != null)
+        {
+            for (int i = 0; i < q.Options.Count; i++)
+            {
+                var opt = new OptionWrapper { Text = q.Options[i], Index = i };
+                int captureIndex = i;
+                opt.PropertyChanged += (s, e) =>
+                {
+                    if (e.PropertyName == nameof(OptionWrapper.IsSelected) && opt.IsSelected)
+                    {
+                        SelectedOptionIndex = captureIndex;
+                    }
+                };
+                OptionsList.Add(opt);
+            }
+        }
+    }
+
+    private void UpdateOptionsSelection()
+    {
+        for (int i = 0; i < OptionsList.Count; i++)
+        {
+            OptionsList[i].IsSelected = (i == SelectedOptionIndex);
+        }
     }
 
     private async Task RunAsync()
     {
-        Output = "Derleniyor...";
+        if (string.IsNullOrWhiteSpace(Code))
+        {
+            Output = "Lütfen önce çalıştırılacak C kodunu giriniz.";
+            return;
+        }
+
+        Output = "Derleniyor ve testler çalıştırılıyor...";
         Evaluation = await AppServices.Evaluator.EvaluateAsync(Code, Question);
         var e = Evaluation;
         Output = e.Compiled
@@ -54,7 +173,9 @@ public class QuestionAnswerViewModel : ObservableObject
     };
 }
 
-// KİŞİ 4: Sınav çözme ekranı. TODO(Kişi 4): kod editörü (satır no, renklendirme), sunucu süre senkronu (Kişi 2 ile).
+/// <summary>
+/// Kişi 4: Sınav çözme ekranı ana ViewModel mantığı.
+/// </summary>
 public class ExamViewModel : ObservableObject
 {
     private readonly Exam _exam;
@@ -64,24 +185,55 @@ public class ExamViewModel : ObservableObject
     private bool _submitted;
 
     public string Title => _exam.Title;
+    public string StudentName => AppServices.CurrentUser?.FullName ?? "Öğrenci";
+
     public ObservableCollection<QuestionAnswerViewModel> Items { get; } = new();
+
+    private int _selectedIndex = 0;
+    public int SelectedIndex
+    {
+        get => _selectedIndex;
+        set
+        {
+            if (Set(ref _selectedIndex, value))
+            {
+                if (value >= 0 && value < Items.Count)
+                {
+                    Items[value].IsVisited = true;
+                }
+            }
+        }
+    }
 
     private string _remainingText = "";
     public string RemainingText { get => _remainingText; set => Set(ref _remainingText, value); }
 
     public ICommand SubmitCommand { get; }
+    public ICommand NextCommand { get; }
+    public ICommand PreviousCommand { get; }
 
     public ExamViewModel(Exam exam, Action onFinished)
     {
         _exam = exam;
         _onFinished = onFinished;
+
         SubmitCommand = new RelayCommand(() => Submit(auto: false));
+        NextCommand = new RelayCommand(() =>
+        {
+            if (SelectedIndex < Items.Count - 1) SelectedIndex++;
+        });
+        PreviousCommand = new RelayCommand(() =>
+        {
+            if (SelectedIndex > 0) SelectedIndex--;
+        });
 
         foreach (var id in exam.QuestionIds)
         {
             var q = AppServices.Questions.GetById(id);
             if (q != null) Items.Add(new QuestionAnswerViewModel(q));
         }
+
+        if (Items.Count > 0) Items[0].IsVisited = true;
 
         _remaining = TimeSpan.FromMinutes(exam.DurationMinutes);
         UpdateRemainingText();
@@ -115,12 +267,26 @@ public class ExamViewModel : ObservableObject
             Answers = answers,
             Score = score
         };
+
         _ = AppServices.Client.SubmitAsync(submission);
         AppServices.Logs.Log($"Gönderim: {user.Username} -> {_exam.Title} (otomatik: {auto})");
 
-        MessageBox.Show(
-            auto ? "Süre doldu, cevaplarınız otomatik gönderildi." : "Cevaplarınız gönderildi.",
-            "Sınav", MessageBoxButton.OK, MessageBoxImage.Information);
+        int totalQuestions = Items.Count;
+        int answeredCount = Items.Count(q => q.IsAnswered);
+        int emptyCount = totalQuestions - answeredCount;
+
+        string statusMessage = auto
+            ? "⚠️ Sınav süreniz doldu! Cevaplarınız otomatik olarak gönderildi.\n\n"
+            : "✅ Sınavınız başarıyla tamamlandı ve gönderildi!\n\n";
+
+        string summaryMessage = $"{statusMessage}" +
+                               $"📊 Sınav Özeti:\n" +
+                               $"• Toplam Soru: {totalQuestions}\n" +
+                               $"• Cevaplanan Soru: {answeredCount}\n" +
+                               $"• Boş Bırakılan Soru: {emptyCount}";
+
+        MessageBox.Show(summaryMessage, "Sınav Sonucu", MessageBoxButton.OK, MessageBoxImage.Information);
+
         _onFinished();
     }
 }
