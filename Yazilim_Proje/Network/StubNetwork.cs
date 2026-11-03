@@ -4,14 +4,13 @@ using ProgLab.Services;
 
 namespace ProgLab.Network;
 
-// KİŞİ 2: PROTOTİP için sahte (stub) ağ katmanı. Hiçbir şey ağa gitmez.
-// TODO(Kişi 2): TcpListener tabanlı gerçek sunucu + TcpClient tabanlı istemci yaz.
-//   - JSON mesaj protokolü: SINAV_GONDER, CEVAP_GONDER, BAGLANTI_KONTROL ...
-//   - Süre bitince gönderimi sunucu tarafında reddet.
+// KİŞİ 2: PROTOTİP için sahte (stub) ağ katmanı.
+// Aynı süreç içinde sınav yayınlandığında ve başlatıldığında istemciyi bilgilendirir.
 
 public class StubNetworkServer : INetworkServer
 {
     public event Action<Submission>? SubmissionReceived;
+    public event Action<Exam>? ExamBroadcasted;
 
     public Task StartAsync(int port)
     {
@@ -21,7 +20,8 @@ public class StubNetworkServer : INetworkServer
 
     public Task BroadcastExamAsync(Exam exam)
     {
-        Debug.WriteLine($"[STUB] '{exam.Title}' sınavı öğrencilere gönderildi (gerçek değil).");
+        Debug.WriteLine($"[STUB] '{exam.Title}' sınavı öğrencilere gönderildi.");
+        ExamBroadcasted?.Invoke(exam);
         return Task.CompletedTask;
     }
 
@@ -32,7 +32,12 @@ public class StubNetworkServer : INetworkServer
 public class StubNetworkClient : INetworkClient
 {
     private readonly StubNetworkServer _server;
-    public StubNetworkClient(StubNetworkServer server) => _server = server;
+
+    public StubNetworkClient(StubNetworkServer server)
+    {
+        _server = server;
+        _server.ExamBroadcasted += exam => ExamReceived?.Invoke(exam);
+    }
 
     public event Action<Exam>? ExamReceived;
 

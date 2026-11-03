@@ -1,0 +1,13 @@
+{
+  "profiles": {
+    "ProgLab (Önerilen)": {
+      "commandName": "Executable",
+      "executablePath": "dotnet",
+      "commandLineArgs": "exec bin/Debug/net8.0-windows/ProgLab.dll",
+      "workingDirectory": "$(ProjectDir)"
+    },
+    "ProgLab (Klasik Exe)": {
+      "commandName": "Project"
+    }
+  }
+}

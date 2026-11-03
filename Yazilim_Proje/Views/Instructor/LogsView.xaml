@@ -1,0 +1,70 @@
+<UserControl x:Class="ProgLab.Views.Instructor.LogsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <DockPanel Margin="4">
+        <!-- Başlık -->
+        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+            <TextBlock Text="Sistem ve Sınav Gönderim Logları" FontSize="20" FontWeight="SemiBold" Foreground="#FF2B2F3A"/>
+            <TextBlock Text="Öğrencilerin sınav gönderim tarih ve saatleri ile tüm sistem olay kayıtları." Foreground="#FF666666" FontSize="12" Margin="0,2,0,0"/>
+        </StackPanel>
+
+        <!-- Filtre ve Aksiyon Çubuğu -->
+        <Border DockPanel.Dock="Top" Background="#FFF5F6F8" CornerRadius="4" Padding="10" Margin="0,0,0,10" BorderBrush="#FFE0E0E0" BorderThickness="1">
+            <DockPanel LastChildFill="True">
+                <!-- Sağ taraf: Dosya ve Yenileme Butonları -->
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="Yenile" Command="{Binding RefreshCommand}" Margin="4,0,4,0" ToolTip="Logları veritabanından yeniden yükle"/>
+                    <Button Content="Log Dosyasını Aç (.log)" Command="{Binding OpenLogFileCommand}" Margin="4,0,4,0" ToolTip="Fiziksel log dosyasını Not Defteri ile aç"/>
+                    <Button Content="Klasörü Göster" Command="{Binding OpenLogFolderCommand}" Margin="4,0,0,0" ToolTip="Log dosyasının bulunduğu klasörü aç"/>
+                </StackPanel>
+
+                <!-- Sol taraf: Arama ve Gönderim Filtresi -->
+                <WrapPanel VerticalAlignment="Center">
+                    <TextBlock Text="Filtrele:" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="SemiBold"/>
+                    <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" Width="200" Margin="0,0,12,0" ToolTip="Öğrenci adı, sınav adı, işlem ara..."/>
+                    <CheckBox Content="Sadece Sınav Gönderimleri" IsChecked="{Binding OnlySubmissions}" VerticalAlignment="Center" Margin="0,0,12,0" FontWeight="SemiBold"/>
+                    <Button Content="Temizle" Command="{Binding ClearFilterCommand}" Margin="0,0,12,0"/>
+                </WrapPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Durum ve Özet Çubuğu (Alt Kısım) -->
+        <Border DockPanel.Dock="Bottom" Background="#FFF9F9F9" Padding="8,6" Margin="0,8,0,0" BorderBrush="#FFE5E5E5" BorderThickness="1" CornerRadius="3">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding CountSummary}" FontWeight="SemiBold" Foreground="#FF555555"/>
+                <TextBlock Text="{Binding Status}" Foreground="#FF333333" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+        </Border>
+
+        <!-- Seçili Log Detay Önizlemesi (DataGrid Altı) -->
+        <Border DockPanel.Dock="Bottom" Background="#FFFAFAFA" Padding="10" Margin="0,8,0,0" BorderBrush="#FFE0E0E0" BorderThickness="1" CornerRadius="4"
+                Visibility="{Binding SelectedLog, Converter={x:Null}}">
+            <StackPanel>
+                <DockPanel Margin="0,0,0,4">
+                    <TextBlock Text="Seçili Kayıt Detayı" FontWeight="Bold" Foreground="#FF2B2F3A"/>
+                    <TextBlock Text="{Binding SelectedLog.Time, StringFormat='Tarih: dd.MM.yyyy HH:mm:ss'}" HorizontalAlignment="Right" Foreground="#FF777777"/>
+                </DockPanel>
+                <TextBlock Text="{Binding SelectedLog.Action}" FontWeight="SemiBold" Foreground="#FF0055AA" Margin="0,0,0,2"/>
+                <TextBox Text="{Binding SelectedLog.Detail, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" Background="Transparent" BorderThickness="0" Foreground="#FF333333"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Log Listesi DataGrid -->
+        <DataGrid ItemsSource="{Binding Logs}" SelectedItem="{Binding SelectedLog}"
+                  AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
+                  GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#FFE8E8E8"
+                  RowHeaderWidth="0" Background="White" BorderBrush="#FFE0E0E0">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Tarih - Saat" Binding="{Binding Time, StringFormat='dd.MM.yyyy HH:mm:ss'}" Width="160"/>
+                <DataGridTextColumn Header="İşlem Türü" Binding="{Binding Action}" Width="180">
+                    <DataGridTextColumn.ElementStyle>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="FontWeight" Value="SemiBold"/>
+                        </Style>
+                    </DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
+                <DataGridTextColumn Header="Ayrıntı / Açıklama" Binding="{Binding Detail}" Width="*"/>
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+</UserControl>
