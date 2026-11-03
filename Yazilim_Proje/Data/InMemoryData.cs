@@ -28,12 +28,21 @@ public class InMemoryAuthService : IAuthService
         return _users.FirstOrDefault(u => u.Username == username && u.PasswordHash == hash);
     }
 
-    public (bool Success, string Message) Register(string username, string password, string fullName, UserRole role = UserRole.Student, string? className = null)
+    public (bool Success, string Message) Register(string username, string password, string fullName, UserRole role = UserRole.Student, string? className = null, string? email = null)
     {
         if (_users.Any(u => u.Username == username))
             return (false, "Kullanıcı adı kullanımda.");
-        _users.Add(new User { Id = _users.Count + 1, Username = username, PasswordHash = Hasher.Sha256(password), FullName = fullName, Role = role });
+        _users.Add(new User { Id = _users.Count + 1, Username = username, PasswordHash = Hasher.Sha256(password), FullName = fullName, Email = email ?? "", Role = role });
         return (true, "Kayıt başarılı.");
+    }
+
+    public (bool Success, string Message) ResetPassword(string username, string newPassword)
+    {
+        var user = _users.FirstOrDefault(u => u.Username == username.Trim());
+        if (user == null)
+            return (false, "Bu kullanıcı adına ait kayıt bulunamadı.");
+        user.PasswordHash = Hasher.Sha256(newPassword);
+        return (true, "Yeni şifreniz başarıyla oluşturuldu. Giriş yapabilirsiniz.");
     }
 }
 

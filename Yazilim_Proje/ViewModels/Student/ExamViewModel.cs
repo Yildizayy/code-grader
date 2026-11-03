@@ -54,12 +54,14 @@ public class QuestionAnswerViewModel : ObservableObject
     };
 }
 
-// KİŞİ 4: Sınav çözme ekranı. TODO(Kişi 4): kod editörü (satır no, renklendirme), sunucu süre senkronu (Kişi 2 ile).
+// KİŞİ 4: Sınav çözme ekranı.
+// Kalan süre sınavın başlangıç ve bitiş saatine göre hesaplanır (örn. 30 dk sınavda 10 dk geç kalanın 20 dk'sı olur).
 public class ExamViewModel : ObservableObject
 {
     private readonly Exam _exam;
     private readonly Action _onFinished;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly bool _hasScheduledEndTime;
     private TimeSpan _remaining;
     private bool _submitted;
 
@@ -89,18 +91,39 @@ public class ExamViewModel : ObservableObject
             if (q != null) Items.Add(new QuestionAnswerViewModel(q));
         }
 
-        _remaining = TimeSpan.FromMinutes(exam.DurationMinutes);
+        _hasScheduledEndTime = TimeSpan.TryParse(exam.StartTime, out _) && TimeSpan.TryParse(exam.EndTime, out _);
+        _remaining = exam.CalculateRemainingTime(DateTime.Now);
         UpdateRemainingText();
+
         _timer.Tick += (_, _) =>
         {
-            _remaining -= TimeSpan.FromSeconds(1);
+            if (AppServices.CurrentUser == null)
+            {
+                _timer.Stop();
+                return;
+            }
+
+            if (_hasScheduledEndTime)
+            {
+                _remaining = _exam.CalculateRemainingTime(DateTime.Now);
+            }
+            else
+            {
+                _remaining -= TimeSpan.FromSeconds(1);
+            }
+
             UpdateRemainingText();
             if (_remaining <= TimeSpan.Zero) Submit(auto: true);
         };
         _timer.Start();
     }
 
-    private void UpdateRemainingText() => RemainingText = $"Kalan süre: {_remaining:mm\\:ss}";
+    private void UpdateRemainingText()
+    {
+        int mins = (int)Math.Max(0, Math.Floor(_remaining.TotalMinutes));
+        int secs = Math.Max(0, _remaining.Seconds);
+        RemainingText = $"Kalan süre: {mins:D2}:{secs:D2}";
+    }
 
     private void Submit(bool auto)
     {

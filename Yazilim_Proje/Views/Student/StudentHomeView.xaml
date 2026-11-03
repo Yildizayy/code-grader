@@ -8,13 +8,14 @@
                 <DataTemplate>
                     <Border BorderBrush="LightGray" BorderThickness="1" Padding="12" Margin="0,0,0,8" CornerRadius="4">
                         <DockPanel>
-                            <Button DockPanel.Dock="Right" Content="Başla" VerticalAlignment="Center"
+                            <Button DockPanel.Dock="Right" Content="{Binding StudentActionText}" VerticalAlignment="Center"
+                                    IsEnabled="{Binding CanStudentClickStart}" Padding="12,6"
                                     Command="{Binding DataContext.StartCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                     CommandParameter="{Binding}"/>
                             <StackPanel>
                                 <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="15"/>
-                                <TextBlock Foreground="Gray">
-                                    <Run Text="{Binding DurationMinutes, Mode=OneWay}"/> dakika · <Run Text="{Binding QuestionIds.Count, Mode=OneWay}"/> soru
+                                <TextBlock Foreground="Gray" Margin="0,2,0,0">
+                                    <Run Text="{Binding DurationMinutes, Mode=OneWay}"/> dakika · <Run Text="{Binding QuestionIds.Count, Mode=OneWay}"/> soru · Saat: <Run Text="{Binding TimeRangeText, Mode=OneWay}"/> (<Run Text="{Binding StartModeText, Mode=OneWay}"/>)
                                 </TextBlock>
                             </StackPanel>
                         </DockPanel>

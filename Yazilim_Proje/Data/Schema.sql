@@ -16,7 +16,8 @@ CREATE TABLE IF NOT EXISTS Users (
     Salt          TEXT    NOT NULL,
     FullName      TEXT    NOT NULL,
     Role          INTEGER NOT NULL CHECK (Role IN (0, 1)),
-    ClassName     TEXT    NULL            -- öğrenci sınıfı/şubesi (eğitmen için boş)
+    ClassName     TEXT    NULL,           -- öğrenci sınıfı/şubesi (eğitmen için boş)
+    Email         TEXT    NULL            -- öğrenci e-posta adresi
 );
 
 -- ------------------------------------------------------------
@@ -61,18 +62,22 @@ CREATE TABLE IF NOT EXISTS TestCases (
 
 -- ------------------------------------------------------------
 -- Exams: sınavlar
--- StartTime: ISO 8601 metin (örn. 2026-11-10T10:00:00), henüz dağıtılmadıysa NULL
+-- StartTime / EndTime: sınav başlangıç ve bitiş saati (örn. "14:00", "14:30")
 -- Weight*: puanlama ağırlıkları (ScoreWeights ile aynı; varsayılan 0.70 / 0.20 / 0.10)
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS Exams (
-    Id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    Title           TEXT    NOT NULL,
-    DurationMinutes INTEGER NOT NULL DEFAULT 30 CHECK (DurationMinutes > 0),
-    CreatedBy       INTEGER NULL,
-    StartTime       TEXT    NULL,
-    WeightTests     REAL    NOT NULL DEFAULT 0.70,
-    WeightTime      REAL    NOT NULL DEFAULT 0.20,
-    WeightSpace     REAL    NOT NULL DEFAULT 0.10,
+    Id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    Title               TEXT    NOT NULL,
+    DurationMinutes     INTEGER NOT NULL DEFAULT 30 CHECK (DurationMinutes > 0),
+    CreatedBy           INTEGER NULL,
+    StartTime           TEXT    NULL,
+    EndTime             TEXT    NULL,
+    IsPublished         INTEGER NOT NULL DEFAULT 0,
+    IsStarted           INTEGER NOT NULL DEFAULT 0,
+    IsInstructorStarted INTEGER NOT NULL DEFAULT 0,
+    WeightTests         REAL    NOT NULL DEFAULT 0.70,
+    WeightTime          REAL    NOT NULL DEFAULT 0.20,
+    WeightSpace         REAL    NOT NULL DEFAULT 0.10,
     FOREIGN KEY (CreatedBy) REFERENCES Users(Id) ON DELETE SET NULL
 );
 

@@ -7,12 +7,7 @@ using ProgLab.Services;
 namespace ProgLab.ViewModels;
 
 /// <summary>
-/// Giriş ve Kayıt ekranı ViewModel'i (Kişi 1).
-/// - Boş alan doğrulamaları
-/// - PBKDF2 ile güvenli kimlik doğrulama
-/// - Yanlış şifre denemelerinde geçici kilit (30 sn)
-/// - Öğrenci kayıt modu
-/// - Rol tabanlı oturum yönlendirmesi
+/// Giriş, Kayıt ve Şifremi Unuttum (Yeni Şifre Oluştur) ekranı ViewModel'i (Kişi 1).
 /// </summary>
 public class LoginViewModel : ObservableObject
 {
@@ -20,11 +15,17 @@ public class LoginViewModel : ObservableObject
     private string _error = "";
     private string _info = "";
     private bool _isRegisterMode;
+    private bool _isResetPasswordMode;
 
     // Kayıt alanları
     private string _regUsername = "";
-    private string _regFullName = "";
+    private string _regFirstName = "";
+    private string _regLastName = "";
+    private string _regEmail = "";
     private string _regClassName = "";
+
+    // Şifre sıfırlama alanları
+    private string _resetUsername = "";
 
     // Hatalı deneme kısıtlaması
     private int _failedAttempts;
@@ -44,33 +45,79 @@ public class LoginViewModel : ObservableObject
         {
             if (Set(ref _isRegisterMode, value))
             {
+                if (value) _isResetPasswordMode = false;
                 Error = "";
                 Info = "";
+                OnPropertyChanged(nameof(IsResetPasswordMode));
                 OnPropertyChanged(nameof(IsLoginMode));
             }
         }
     }
 
-    public bool IsLoginMode => !IsRegisterMode;
+    public bool IsResetPasswordMode
+    {
+        get => _isResetPasswordMode;
+        set
+        {
+            if (Set(ref _isResetPasswordMode, value))
+            {
+                if (value) _isRegisterMode = false;
+                Error = "";
+                Info = "";
+                OnPropertyChanged(nameof(IsRegisterMode));
+                OnPropertyChanged(nameof(IsLoginMode));
+            }
+        }
+    }
 
+    public bool IsLoginMode => !IsRegisterMode && !IsResetPasswordMode;
+
+    // Kayıt Özellikleri
     public string RegUsername { get => _regUsername; set => Set(ref _regUsername, value); }
-    public string RegPassword { get; set; } = "";
-    public string RegFullName { get => _regFullName; set => Set(ref _regFullName, value); }
+    public string RegFirstName { get => _regFirstName; set => Set(ref _regFirstName, value); }
+    public string RegLastName { get => _regLastName; set => Set(ref _regLastName, value); }
+    public string RegEmail { get => _regEmail; set => Set(ref _regEmail, value); }
     public string RegClassName { get => _regClassName; set => Set(ref _regClassName, value); }
+    public string RegPassword { get; set; } = "";
+    public string RegConfirmPassword { get; set; } = "";
+
+    // Yeni Şifre Oluşturma Özellikleri
+    public string ResetUsername { get => _resetUsername; set => Set(ref _resetUsername, value); }
+    public string ResetNewPassword { get; set; } = "";
+    public string ResetConfirmPassword { get; set; } = "";
 
     public ICommand LoginCommand { get; }
     public ICommand RegisterCommand { get; }
+    public ICommand ResetPasswordCommand { get; }
     public ICommand SwitchToRegisterCommand { get; }
     public ICommand SwitchToLoginCommand { get; }
+    public ICommand SwitchToResetPasswordCommand { get; }
 
     public event Action<User>? LoginSucceeded;
+    public event Action? ClearPasswordBoxesRequested;
 
     public LoginViewModel()
     {
         LoginCommand = new RelayCommand(DoLogin);
         RegisterCommand = new RelayCommand(DoRegister);
-        SwitchToRegisterCommand = new RelayCommand(() => IsRegisterMode = true);
-        SwitchToLoginCommand = new RelayCommand(() => IsRegisterMode = false);
+        ResetPasswordCommand = new RelayCommand(DoResetPassword);
+        SwitchToRegisterCommand = new RelayCommand(() =>
+        {
+            IsRegisterMode = true;
+            ClearPasswordBoxesRequested?.Invoke();
+        });
+        SwitchToLoginCommand = new RelayCommand(() =>
+        {
+            IsRegisterMode = false;
+            IsResetPasswordMode = false;
+            ClearPasswordBoxesRequested?.Invoke();
+        });
+        SwitchToResetPasswordCommand = new RelayCommand(() =>
+        {
+            ResetUsername = Username.Trim();
+            IsResetPasswordMode = true;
+            ClearPasswordBoxesRequested?.Invoke();
+        });
 
         _lockoutTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _lockoutTimer.Tick += LockoutTimer_Tick;
@@ -81,7 +128,6 @@ public class LoginViewModel : ObservableObject
         Error = "";
         Info = "";
 
-        // Kilit kontrolü
         if (_lockoutEndTime.HasValue && DateTime.Now < _lockoutEndTime.Value)
         {
             var remaining = (int)Math.Ceiling((_lockoutEndTime.Value - DateTime.Now).TotalSeconds);
@@ -89,7 +135,6 @@ public class LoginViewModel : ObservableObject
             return;
         }
 
-        // Boş alan kontrolü
         if (string.IsNullOrWhiteSpace(Username))
         {
             Error = "Lütfen kullanıcı adınızı girin.";
@@ -123,7 +168,6 @@ public class LoginViewModel : ObservableObject
             return;
         }
 
-        // Başarılı giriş
         _failedAttempts = 0;
         _lockoutEndTime = null;
         _lockoutTimer.Stop();
@@ -138,9 +182,27 @@ public class LoginViewModel : ObservableObject
         Error = "";
         Info = "";
 
-        if (string.IsNullOrWhiteSpace(RegFullName))
+        if (string.IsNullOrWhiteSpace(RegFirstName))
         {
-            Error = "Lütfen Adınızı ve Soyadınızı girin.";
+            Error = "Lütfen Adınızı girin.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(RegLastName))
+        {
+            Error = "Lütfen Soyadınızı girin.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(RegEmail) || !RegEmail.Contains('@'))
+        {
+            Error = "Lütfen geçerli bir e-posta adresi girin.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(RegClassName))
+        {
+            Error = "Lütfen öğrenci numaranızı girin.";
             return;
         }
 
@@ -156,12 +218,21 @@ public class LoginViewModel : ObservableObject
             return;
         }
 
+        if (RegPassword != RegConfirmPassword)
+        {
+            Error = "Şifre ve şifre tekrarı eşleşmiyor.";
+            return;
+        }
+
+        string fullName = $"{RegFirstName.Trim()} {RegLastName.Trim()}";
+
         var (success, message) = AppServices.Auth.Register(
             RegUsername,
             RegPassword,
-            RegFullName,
+            fullName,
             UserRole.Student,
-            RegClassName);
+            RegClassName,
+            RegEmail);
 
         if (!success)
         {
@@ -169,16 +240,60 @@ public class LoginViewModel : ObservableObject
             return;
         }
 
-        // Kayıt başarılı -> Giriş ekranına yönlendir ve alanları doldur
         Username = RegUsername.Trim();
         IsRegisterMode = false;
         Info = message;
-        AppServices.Logs.Log($"Yeni öğrenci kaydoldu: {RegUsername} ({RegFullName})");
+        AppServices.Logs.Log($"Yeni öğrenci kaydoldu: {RegUsername} ({fullName}, Öğrenci No: {RegClassName}, {RegEmail})");
 
         RegUsername = "";
-        RegPassword = "";
-        RegFullName = "";
+        RegFirstName = "";
+        RegLastName = "";
+        RegEmail = "";
         RegClassName = "";
+        RegPassword = "";
+        RegConfirmPassword = "";
+        ClearPasswordBoxesRequested?.Invoke();
+    }
+
+    private void DoResetPassword()
+    {
+        Error = "";
+        Info = "";
+
+        if (string.IsNullOrWhiteSpace(ResetUsername))
+        {
+            Error = "Lütfen kullanıcı adınızı girin.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(ResetNewPassword) || ResetNewPassword.Length < 3)
+        {
+            Error = "Yeni şifre en az 3 karakter olmalıdır.";
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(ResetConfirmPassword) && ResetNewPassword != ResetConfirmPassword)
+        {
+            Error = "Yeni şifre ve şifre tekrarı eşleşmiyor.";
+            return;
+        }
+
+        var (success, message) = AppServices.Auth.ResetPassword(ResetUsername, ResetNewPassword);
+        if (!success)
+        {
+            Error = message;
+            return;
+        }
+
+        Username = ResetUsername.Trim();
+        IsResetPasswordMode = false;
+        Info = message;
+        AppServices.Logs.Log($"Şifre yenilendi: '{ResetUsername.Trim()}'");
+
+        ResetUsername = "";
+        ResetNewPassword = "";
+        ResetConfirmPassword = "";
+        ClearPasswordBoxesRequested?.Invoke();
     }
 
     private void LockoutTimer_Tick(object? sender, EventArgs e)

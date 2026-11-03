@@ -10,6 +10,7 @@ public class User
     public string Username { get; set; } = "";
     public string PasswordHash { get; set; } = "";
     public string FullName { get; set; } = "";
+    public string Email { get; set; } = "";
     public UserRole Role { get; set; }
 }
 
@@ -48,7 +49,46 @@ public class Exam
     public int Id { get; set; }
     public string Title { get; set; } = "";
     public int DurationMinutes { get; set; } = 30;
+    public string StartTime { get; set; } = "";
+    public string EndTime { get; set; } = "";
+    public bool IsPublished { get; set; }
+    public bool IsStarted { get; set; }
+    public bool IsInstructorStarted { get; set; }
     public List<int> QuestionIds { get; set; } = new();
+
+    public string StartModeText => IsInstructorStarted ? "Hoca Başlatır" : "Öğrenciler Başlatır";
+    public string PublishStatusText => !IsPublished ? "Yayınlanmadı" : (IsStarted ? "Yayında (Başlatıldı)" : "Yayında");
+    public string TimeRangeText => (!string.IsNullOrWhiteSpace(StartTime) && !string.IsNullOrWhiteSpace(EndTime))
+        ? $"{StartTime} - {EndTime}"
+        : $"{DurationMinutes} dk";
+
+    public bool CanStudentClickStart => !IsInstructorStarted || IsStarted;
+    public string StudentActionText => IsInstructorStarted && !IsStarted ? "Hoca Başlatacak (Bekleniyor)" : "Başla";
+
+    /// <summary>
+    /// Başlangıç ve bitiş saatine göre öğrencinin kalan sınav süresini hesaplar.
+    /// Örn: 14:00 - 14:30 (30 dk) sınavına 14:10'da (10 dk geç) giren öğrencinin 20 dk süresi kalır.
+    /// </summary>
+    public TimeSpan CalculateRemainingTime(DateTime now)
+    {
+        if (TimeSpan.TryParse(StartTime, out var startTs) && TimeSpan.TryParse(EndTime, out var endTs))
+        {
+            var startDt = now.Date.Add(startTs);
+            var endDt = now.Date.Add(endTs);
+            if (endDt <= startDt)
+                endDt = endDt.AddDays(1);
+
+            var totalDuration = endDt - startDt;
+            var remaining = endDt - now;
+
+            if (remaining > totalDuration)
+                return totalDuration;
+
+            return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
+        }
+
+        return TimeSpan.FromMinutes(DurationMinutes);
+    }
 }
 
 public class Answer

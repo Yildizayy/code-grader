@@ -25,13 +25,7 @@ public class SelectableQuestion : ObservableObject
 }
 
 /// <summary>
-/// KİŞİ 3: Sınav Oluşturma, Düzenleme ve Dağıtma (Hafta 2).
-/// - Başlık ve süre (dakika) belirleme
-/// - Soru seçerken tür, kategori ve metni zengin gösterme
-/// - Seçilen soru sayısını canlı gösterme
-/// - Sınav oluşturma ve mevcut sınavı GÜNCELLEME (Edit modu)
-/// - Sınav silme (onay pencereli)
-/// - Kişi 2'nin sunucusuna sınav dağıtımı (Broadcast)
+/// KİŞİ 3: Sınav Oluşturma, Düzenleme, Yayınlama ve Başlatma.
 /// </summary>
 public class ExamManagerViewModel : ObservableObject
 {
@@ -41,8 +35,51 @@ public class ExamManagerViewModel : ObservableObject
     private string _newTitle = "";
     public string NewTitle { get => _newTitle; set => Set(ref _newTitle, value); }
 
+    private string _newStartTime = DateTime.Now.ToString("HH:mm");
+    public string NewStartTime
+    {
+        get => _newStartTime;
+        set
+        {
+            if (Set(ref _newStartTime, value))
+                RecalculateDurationFromTimes();
+        }
+    }
+
+    private string _newEndTime = DateTime.Now.AddMinutes(30).ToString("HH:mm");
+    public string NewEndTime
+    {
+        get => _newEndTime;
+        set
+        {
+            if (Set(ref _newEndTime, value))
+                RecalculateDurationFromTimes();
+        }
+    }
+
     private int _newDuration = 30;
     public int NewDuration { get => _newDuration; set => Set(ref _newDuration, value); }
+
+    private bool _isInstructorStarted = true;
+    public bool IsInstructorStarted
+    {
+        get => _isInstructorStarted;
+        set
+        {
+            if (Set(ref _isInstructorStarted, value))
+                OnPropertyChanged(nameof(IsStudentStarted));
+        }
+    }
+
+    public bool IsStudentStarted
+    {
+        get => !_isInstructorStarted;
+        set
+        {
+            if (IsInstructorStarted == value)
+                IsInstructorStarted = !value;
+        }
+    }
 
     private Exam? _selected;
     public Exam? Selected
@@ -93,6 +130,7 @@ public class ExamManagerViewModel : ObservableObject
     public ICommand CancelEditCommand { get; }
     public ICommand DeleteCommand { get; }
     public ICommand BroadcastCommand { get; }
+    public ICommand StartExamCommand { get; }
     public ICommand SelectAllQuestionsCommand { get; }
     public ICommand DeselectAllQuestionsCommand { get; }
 
@@ -108,12 +146,26 @@ public class ExamManagerViewModel : ObservableObject
         EditSelectedCommand = new RelayCommand(LoadSelectedForEdit);
         CancelEditCommand = new RelayCommand(CancelEdit);
         DeleteCommand = new RelayCommand(Delete);
-        BroadcastCommand = new RelayCommand(async () => await BroadcastAsync());
+        BroadcastCommand = new RelayCommand(async () => await PublishExamAsync());
+        StartExamCommand = new RelayCommand(async () => await StartExamAsync());
         SelectAllQuestionsCommand = new RelayCommand(() => ToggleAllQuestions(true));
         DeselectAllQuestionsCommand = new RelayCommand(() => ToggleAllQuestions(false));
 
         ReloadQuestions();
         Reload();
+    }
+
+    private void RecalculateDurationFromTimes()
+    {
+        if (TimeSpan.TryParse(NewStartTime?.Trim(), out var startTs) &&
+            TimeSpan.TryParse(NewEndTime?.Trim(), out var endTs))
+        {
+            var diff = endTs - startTs;
+            if (diff.TotalMinutes > 0)
+            {
+                NewDuration = (int)Math.Round(diff.TotalMinutes);
+            }
+        }
     }
 
     private void ReloadQuestions()
@@ -136,11 +188,15 @@ public class ExamManagerViewModel : ObservableObject
         OnPropertyChanged(nameof(SelectedCountSummary));
     }
 
-    private void Reload()
+    private void Reload(int? selectId = null)
     {
+        int? targetId = selectId ?? Selected?.Id;
         Exams.Clear();
         foreach (var e in AppServices.Exams.GetAll())
             Exams.Add(e);
+
+        if (targetId.HasValue)
+            Selected = Exams.FirstOrDefault(x => x.Id == targetId.Value);
     }
 
     private void ToggleAllQuestions(bool select)
@@ -157,7 +213,14 @@ public class ExamManagerViewModel : ObservableObject
         _editingExamId = Selected.Id;
 
         NewTitle = Selected.Title;
+        NewStartTime = string.IsNullOrWhiteSpace(Selected.StartTime)
+            ? DateTime.Now.ToString("HH:mm")
+            : Selected.StartTime;
+        NewEndTime = string.IsNullOrWhiteSpace(Selected.EndTime)
+            ? DateTime.Now.AddMinutes(Selected.DurationMinutes).ToString("HH:mm")
+            : Selected.EndTime;
         NewDuration = Selected.DurationMinutes;
+        IsInstructorStarted = Selected.IsInstructorStarted;
 
         var questionIdSet = new HashSet<int>(Selected.QuestionIds);
         foreach (var choice in Choices)
@@ -173,7 +236,10 @@ public class ExamManagerViewModel : ObservableObject
         IsEditMode = false;
         _editingExamId = 0;
         NewTitle = "";
+        NewStartTime = DateTime.Now.ToString("HH:mm");
+        NewEndTime = DateTime.Now.AddMinutes(30).ToString("HH:mm");
         NewDuration = 30;
+        IsInstructorStarted = true;
         ToggleAllQuestions(false);
         SetStatus("Sınav düzenleme iptal edildi.", false);
     }
@@ -189,47 +255,72 @@ public class ExamManagerViewModel : ObservableObject
             return;
         }
 
+        if (!TimeSpan.TryParse(NewStartTime?.Trim(), out var startTs))
+        {
+            SetStatus("Başlangıç saatini SS:DD formatında girin (Örn: 14:00).", true);
+            return;
+        }
+
+        if (!TimeSpan.TryParse(NewEndTime?.Trim(), out var endTs))
+        {
+            SetStatus("Bitiş saatini SS:DD formatında girin (Örn: 14:30).", true);
+            return;
+        }
+
+        var diffMinutes = (int)Math.Round((endTs - startTs).TotalMinutes);
+        if (diffMinutes <= 0)
+        {
+            SetStatus("Bitiş saati başlangıç saatinden sonra olmalıdır.", true);
+            return;
+        }
+
+        NewDuration = diffMinutes;
+
         if (ids.Count == 0)
         {
             SetStatus("Lütfen sınav için en az bir soru seçin.", true);
             return;
         }
 
-        if (NewDuration <= 0)
-        {
-            SetStatus("Sınav süresi 0'dan büyük olmalıdır.", true);
-            return;
-        }
-
         try
         {
+            var existingExam = IsEditMode ? Exams.FirstOrDefault(x => x.Id == _editingExamId) : null;
+
             var exam = new Exam
             {
                 Id = IsEditMode ? _editingExamId : 0,
                 Title = NewTitle.Trim(),
                 DurationMinutes = NewDuration,
+                StartTime = startTs.ToString(@"hh\:mm"),
+                EndTime = endTs.ToString(@"hh\:mm"),
+                IsInstructorStarted = IsInstructorStarted,
+                IsPublished = existingExam?.IsPublished ?? false,
+                IsStarted = existingExam?.IsStarted ?? false,
                 QuestionIds = ids
             };
 
             if (IsEditMode)
             {
                 AppServices.Exams.Update(exam);
-                AppServices.Logs.Log($"Sınav güncellendi: [ID: {exam.Id}] '{exam.Title}' (Süre: {exam.DurationMinutes} dk, Soru: {ids.Count})");
+                AppServices.Logs.Log($"Sınav güncellendi: [ID: {exam.Id}] '{exam.Title}' ({exam.StartTime}-{exam.EndTime}, {exam.DurationMinutes} dk, {exam.StartModeText})");
                 SetStatus($"'{exam.Title}' sınavı başarıyla güncellendi.", false);
             }
             else
             {
                 AppServices.Exams.Add(exam);
-                AppServices.Logs.Log($"Sınav oluşturuldu: [ID: {exam.Id}] '{exam.Title}' (Süre: {exam.DurationMinutes} dk, Soru: {ids.Count})");
+                AppServices.Logs.Log($"Sınav oluşturuldu: [ID: {exam.Id}] '{exam.Title}' ({exam.StartTime}-{exam.EndTime}, {exam.DurationMinutes} dk, {exam.StartModeText})");
                 SetStatus($"'{exam.Title}' sınavı başarıyla oluşturuldu.", false);
             }
 
             IsEditMode = false;
             _editingExamId = 0;
             NewTitle = "";
+            NewStartTime = DateTime.Now.ToString("HH:mm");
+            NewEndTime = DateTime.Now.AddMinutes(30).ToString("HH:mm");
             NewDuration = 30;
+            IsInstructorStarted = true;
             ToggleAllQuestions(false);
-            Reload();
+            Reload(exam.Id);
         }
         catch (Exception ex)
         {
@@ -272,24 +363,78 @@ public class ExamManagerViewModel : ObservableObject
         }
     }
 
-    private async Task BroadcastAsync()
+    private async Task PublishExamAsync()
     {
         if (Selected == null)
         {
-            SetStatus("Önce öğrencilere dağıtmak istediğiniz sınavı seçin.", true);
+            SetStatus("Önce yayınlamak istediğiniz sınavı seçin.", true);
             return;
         }
 
         try
         {
-            await AppServices.Server.BroadcastExamAsync(Selected);
-            AppServices.Logs.Log($"Sınav dağıtıldı: [ID: {Selected.Id}] '{Selected.Title}' ({Selected.QuestionIds.Count} soru, {Selected.DurationMinutes} dk)");
-            SetStatus($"'{Selected.Title}' başarıyla öğrencilere dağıtıldı.", false);
-            MessageBox.Show($"'{Selected.Title}' başarıyla tüm bağlı öğrencilere gönderildi.", "Sınav Dağıtıldı", MessageBoxButton.OK, MessageBoxImage.Information);
+            var exam = Selected;
+            if (string.IsNullOrWhiteSpace(exam.StartTime) || string.IsNullOrWhiteSpace(exam.EndTime))
+            {
+                var now = DateTime.Now;
+                exam.StartTime = now.ToString("HH:mm");
+                exam.EndTime = now.AddMinutes(exam.DurationMinutes).ToString("HH:mm");
+            }
+
+            exam.IsPublished = true;
+            AppServices.Exams.Update(exam);
+            await AppServices.Server.BroadcastExamAsync(exam);
+
+            AppServices.Logs.Log($"Sınav yayınlandı: [ID: {exam.Id}] '{exam.Title}' ({exam.StartTime}-{exam.EndTime}, {exam.StartModeText})");
+            Reload(exam.Id);
+            SetStatus($"'{exam.Title}' sınavı yayınlandı ve öğrencilerin ekranına gönderildi.", false);
+            MessageBox.Show(
+                $"'{exam.Title}' sınavı öğrencilerin ekranına yayınlandı.\nBaşlatma Türü: {exam.StartModeText}",
+                "Sınav Yayınlandı",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
-            SetStatus($"Sınav dağıtılırken hata: {ex.Message}", true);
+            SetStatus($"Sınav yayınlanırken hata: {ex.Message}", true);
+        }
+    }
+
+    private async Task StartExamAsync()
+    {
+        if (Selected == null)
+        {
+            SetStatus("Önce başlatmak istediğiniz sınavı seçin.", true);
+            return;
+        }
+
+        try
+        {
+            var exam = Selected;
+            if (string.IsNullOrWhiteSpace(exam.StartTime) || string.IsNullOrWhiteSpace(exam.EndTime))
+            {
+                var now = DateTime.Now;
+                exam.StartTime = now.ToString("HH:mm");
+                exam.EndTime = now.AddMinutes(exam.DurationMinutes).ToString("HH:mm");
+            }
+
+            exam.IsPublished = true;
+            exam.IsStarted = true;
+            AppServices.Exams.Update(exam);
+            await AppServices.Server.BroadcastExamAsync(exam);
+
+            AppServices.Logs.Log($"Sınav eğitmen tarafından başlatıldı: [ID: {exam.Id}] '{exam.Title}'");
+            Reload(exam.Id);
+            SetStatus($"'{exam.Title}' sınavı başlatıldı!", false);
+            MessageBox.Show(
+                $"'{exam.Title}' sınavı başlatıldı. Öğrencilerin ekranında sınav başladı.",
+                "Sınav Başlatıldı",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Sınav başlatılırken hata: {ex.Message}", true);
         }
     }
 

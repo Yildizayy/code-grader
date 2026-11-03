@@ -46,8 +46,39 @@ public static class DbConnectionFactory
                 cmd.CommandText = ReadSchema();
                 cmd.ExecuteNonQuery();
             }
+            EnsureSchemaColumns(conn);
             SeedData.Run(conn);
             _initialized = true;
+        }
+    }
+
+    private static void EnsureSchemaColumns(SqliteConnection conn)
+    {
+        EnsureColumnExists(conn, "Users", "Email", "TEXT NULL");
+        EnsureColumnExists(conn, "Exams", "EndTime", "TEXT NULL");
+        EnsureColumnExists(conn, "Exams", "IsPublished", "INTEGER NOT NULL DEFAULT 0");
+        EnsureColumnExists(conn, "Exams", "IsStarted", "INTEGER NOT NULL DEFAULT 0");
+        EnsureColumnExists(conn, "Exams", "IsInstructorStarted", "INTEGER NOT NULL DEFAULT 0");
+    }
+
+    private static void EnsureColumnExists(SqliteConnection conn, string table, string column, string definition)
+    {
+        var existingCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = $"PRAGMA table_info({table});";
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                existingCols.Add(reader.GetString(1));
+            }
+        }
+
+        if (!existingCols.Contains(column))
+        {
+            using var alterCmd = conn.CreateCommand();
+            alterCmd.CommandText = $"ALTER TABLE {table} ADD COLUMN {column} {definition};";
+            alterCmd.ExecuteNonQuery();
         }
     }
 

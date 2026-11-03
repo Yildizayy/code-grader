@@ -11,25 +11,27 @@
             <ColumnDefinition Width="420"/>
         </Grid.ColumnDefinitions>
 
-        <!-- Sol Taraf: Mevcut Sınavlar Listesi ve Dağıtma -->
+        <!-- Sol Taraf: Mevcut Sınavlar Listesi, Yayınlama ve Başlatma -->
         <DockPanel Margin="0,0,16,0">
             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
                 <TextBlock Text="Sınav Yönetimi" FontSize="20" FontWeight="SemiBold" Foreground="#FF2B2F3A"/>
-                <TextBlock Text="Oluşturulan sınavları listeleme, düzenleme, silme ve ağdaki öğrencilere dağıtma." Foreground="#FF666666" FontSize="12" Margin="0,2,0,0"/>
+                <TextBlock Text="Oluşturulan sınavları listeleme, düzenleme, silme, yayınlama ve başlatma." Foreground="#FF666666" FontSize="12" Margin="0,2,0,0"/>
             </StackPanel>
 
             <!-- Alt Durum ve Aksiyonlar -->
             <Border DockPanel.Dock="Bottom" Background="#FFF9F9F9" Padding="8,6" Margin="0,8,0,0" BorderBrush="#FFE5E5E5" BorderThickness="1" CornerRadius="4">
-                <DockPanel>
-                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-                        <Button Content="Öğrencilere Dağıt" Command="{Binding BroadcastCommand}" IsEnabled="{Binding HasSelectedExam}"
-                                Background="#FF16A34A" Foreground="White" FontWeight="Bold" Margin="0,0,8,0"/>
+                <StackPanel>
+                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,4">
+                        <Button Content="Sınavı Yayınla" Command="{Binding BroadcastCommand}" IsEnabled="{Binding HasSelectedExam}"
+                                Background="#FF2563EB" Foreground="White" FontWeight="Bold" Padding="10,5" Margin="0,0,8,4"/>
+                        <Button Content="Başlat" Command="{Binding StartExamCommand}" IsEnabled="{Binding HasSelectedExam}"
+                                Background="#FF16A34A" Foreground="White" FontWeight="Bold" Padding="10,5" Margin="0,0,8,4"/>
                         <Button Content="Düzenle" Command="{Binding EditSelectedCommand}" IsEnabled="{Binding HasSelectedExam}"
-                                Background="#FFEBF5FF" BorderBrush="#FF0066CC" Foreground="#FF0066CC" FontWeight="SemiBold" Margin="0,0,8,0"/>
+                                Background="#FFEBF5FF" BorderBrush="#FF0066CC" Foreground="#FF0066CC" FontWeight="SemiBold" Padding="10,5" Margin="0,0,8,4"/>
                         <Button Content="Sil" Command="{Binding DeleteCommand}" IsEnabled="{Binding HasSelectedExam}"
-                                Background="#FFFBEBEB" BorderBrush="#FFDC3545" Foreground="#FFDC3545" FontWeight="SemiBold" Margin="0,0,12,0"/>
-                    </StackPanel>
-                    <TextBlock Text="{Binding Status}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontWeight="SemiBold">
+                                Background="#FFFBEBEB" BorderBrush="#FFDC3545" Foreground="#FFDC3545" FontWeight="SemiBold" Padding="10,5" Margin="0,0,8,4"/>
+                    </WrapPanel>
+                    <TextBlock Text="{Binding Status}" VerticalAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
                                 <Setter Property="Foreground" Value="#FF28A745"/>
@@ -41,7 +43,7 @@
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
-                </DockPanel>
+                </StackPanel>
             </Border>
 
             <!-- Sınav Listesi -->
@@ -57,12 +59,21 @@
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <StackPanel Margin="2">
-                                <DockPanel>
-                                    <Border Background="#FFE8F4FD" CornerRadius="3" Padding="6,2" Margin="0,0,8,0" VerticalAlignment="Center">
+                                <WrapPanel Orientation="Horizontal">
+                                    <Border Background="#FFE8F4FD" CornerRadius="3" Padding="6,2" Margin="0,0,6,2" VerticalAlignment="Center">
                                         <TextBlock Text="{Binding DurationMinutes, StringFormat='Süre: {0} dk'}" FontSize="11" FontWeight="Bold" Foreground="#FF0066CC"/>
                                     </Border>
+                                    <Border Background="#FFF1F5F9" CornerRadius="3" Padding="6,2" Margin="0,0,6,2" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding TimeRangeText, StringFormat='Saat: {0}'}" FontSize="11" FontWeight="SemiBold" Foreground="#FF334155"/>
+                                    </Border>
+                                    <Border Background="#FFFEF3C7" CornerRadius="3" Padding="6,2" Margin="0,0,6,2" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding StartModeText}" FontSize="11" FontWeight="SemiBold" Foreground="#FFB45309"/>
+                                    </Border>
+                                    <Border Background="#FFDCFCE7" CornerRadius="3" Padding="6,2" Margin="0,0,6,2" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding PublishStatusText}" FontSize="11" FontWeight="SemiBold" Foreground="#FF15803D"/>
+                                    </Border>
                                     <TextBlock Text="{Binding QuestionIds.Count, StringFormat='Soru Sayısı: {0}'}" Foreground="#FF777777" FontSize="11" VerticalAlignment="Center"/>
-                                </DockPanel>
+                                </WrapPanel>
                                 <TextBlock Text="{Binding Title}" FontWeight="Bold" FontSize="14" Foreground="#FF2B2F3A" Margin="0,4,0,0"/>
                             </StackPanel>
                         </DataTemplate>
@@ -84,8 +95,33 @@
                     <TextBlock Text="Sınav Başlığı:" FontWeight="SemiBold" Margin="0,0,0,3"/>
                     <TextBox Text="{Binding NewTitle, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" ToolTip="Örn: 2026 Güz Dönemi Vize Sınavı"/>
 
-                    <TextBlock Text="Sınav Süresi (Dakika):" FontWeight="SemiBold" Margin="0,0,0,3"/>
-                    <TextBox Text="{Binding NewDuration, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8"/>
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="90"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Başlangıç Saati:" FontWeight="SemiBold" Margin="0,0,0,3"/>
+                            <TextBox Text="{Binding NewStartTime, UpdateSourceTrigger=PropertyChanged}" ToolTip="Örn: 14:00"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Bitiş Saati:" FontWeight="SemiBold" Margin="0,0,0,3"/>
+                            <TextBox Text="{Binding NewEndTime, UpdateSourceTrigger=PropertyChanged}" ToolTip="Örn: 14:30"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="4">
+                            <TextBlock Text="Süre (Dk):" FontWeight="SemiBold" Margin="0,0,0,3"/>
+                            <TextBox Text="{Binding NewDuration, Mode=OneWay}" IsReadOnly="True" Background="#FFF1F5F9"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <TextBlock Text="Sınavı Kim Başlatsın?" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <RadioButton Content="Hoca Başlatsın" IsChecked="{Binding IsInstructorStarted}" Margin="0,0,16,0" FontWeight="Medium"/>
+                        <RadioButton Content="Öğrenciler Başlatsın" IsChecked="{Binding IsStudentStarted}" FontWeight="Medium"/>
+                    </StackPanel>
 
                     <DockPanel Margin="0,4,0,4">
                         <TextBlock Text="{Binding SelectedCountSummary}" FontWeight="Bold" Foreground="#FF0066CC" VerticalAlignment="Center"/>
