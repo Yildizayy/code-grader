@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<title>ProgLab - Proje Altyapısı, Klasör Yapısı ve İşleyiş Rehberi</title>
+<style>
+  @page {
+    size: A4;
+    margin: 16mm 14mm 16mm 14mm;
+  }
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    font-family: "Segoe UI", Arial, sans-serif;
+    color: #0F172A;
+    line-height: 1.5;
+    font-size: 10.5pt;
+    margin: 0;
+    padding: 0;
+  }
+  .cover-banner {
+    background: linear-gradient(135deg, #1E3A8A 0%, #2563EB 65%, #3B82F6 100%);
+    color: white;
+    padding: 24px 28px;
+    border-radius: 10px;
+    margin-bottom: 18px;
+  }
+  .cover-banner h1 {
+    margin: 0 0 6px 0;
+    font-size: 20pt;
+    font-weight: 700;
+  }
+  .cover-banner p {
+    margin: 0;
+    font-size: 10.5pt;
+    opacity: 0.92;
+  }
+  h2 {
+    color: #1E3A8A;
+    font-size: 13.5pt;
+    border-bottom: 2px solid #DBEAFE;
+    padding-bottom: 5px;
+    margin-top: 20px;
+    margin-bottom: 10px;
+    page-break-after: avoid;
+  }
+  h3 {
+    color: #1D4ED8;
+    font-size: 11.5pt;
+    margin-top: 14px;
+    margin-bottom: 6px;
+    page-break-after: avoid;
+  }
+  p {
+    margin: 4px 0 8px 0;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 8px 0 14px 0;
+    font-size: 9.5pt;
+    page-break-inside: auto;
+  }
+  tr {
+    page-break-inside: avoid;
+    page-break-after: auto;
+  }
+  th {
+    background-color: #EFF6FF;
+    color: #1E3A8A;
+    font-weight: 700;
+    text-align: left;
+    padding: 7px 9px;
+    border: 1px solid #BFDBFE;
+  }
+  td {
+    padding: 6px 9px;
+    border: 1px solid #E2E8F0;
+    vertical-align: top;
+  }
+  tr:nth-child(even) td {
+    background-color: #F8FAFC;
+  }
+  code {
+    font-family: Consolas, "Courier New", monospace;
+    background: #F1F5F9;
+    color: #0F172A;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 9pt;
+  }
+  pre {
+    font-family: Consolas, "Courier New", monospace;
+    background: #0F172A;
+    color: #F8FAFC;
+    padding: 12px 14px;
+    border-radius: 8px;
+    font-size: 8.5pt;
+    line-height: 1.4;
+    overflow-x: auto;
+    page-break-inside: avoid;
+  }
+  .diagram-box {
+    background: #F8FAFC;
+    border: 1px solid #CBD5E1;
+    border-radius: 8px;
+    padding: 14px;
+    margin: 10px 0 16px 0;
+    page-break-inside: avoid;
+  }
+  .diagram-title {
+    font-weight: 700;
+    font-size: 10pt;
+    color: #1E3A8A;
+    margin-bottom: 8px;
+    text-align: center;
+  }
+  .flow-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .layer-card {
+    background: white;
+    border: 1.5px solid #93C5FD;
+    border-radius: 6px;
+    padding: 8px 12px;
+  }
+  .layer-title {
+    font-weight: 700;
+    color: #1D4ED8;
+    font-size: 9.5pt;
+    margin-bottom: 4px;
+  }
+  .badge {
+    display: inline-block;
+    background: #DBEAFE;
+    color: #1E40AF;
+    font-weight: 600;
+    font-size: 8.5pt;
+    padding: 2px 7px;
+    border-radius: 4px;
+    margin: 2px 4px 2px 0;
+  }
+  .badge-green {
+    background: #DCFCE7;
+    color: #166534;
+  }
+  .badge-amber {
+    background: #FEF3C7;
+    color: #92400E;
+  }
+  .arrow-down {
+    text-align: center;
+    font-weight: bold;
+    color: #2563EB;
+    font-size: 12pt;
+    line-height: 1;
+  }
+  .step-box {
+    border-left: 4px solid #2563EB;
+    background: #F8FAFC;
+    padding: 8px 12px;
+    margin: 8px 0;
+    border-radius: 0 6px 6px 0;
+    page-break-inside: avoid;
+  }
+  .formula-box {
+    background: #EFF6FF;
+    border: 1px solid #BFDBFE;
+    border-radius: 6px;
+    padding: 10px 14px;
+    text-align: center;
+    font-weight: 700;
+    color: #1E3A8A;
+    margin: 8px 0;
+  }
+</style>
+</head>
+<body>
+
+<div class="cover-banner">
+  <h1>ProgLab — Proje Mimarisi, Klasör Yapısı ve İşleyiş Rehberi</h1>
+  <p>Programlama Laboratuvarı Sınav, Otomatik Puanlama ve Değerlendirme Sistemi • Teknik Altyapı Dokümanı</p>
+</div>
+
+<h2>1. Projenin Genel Altyapısı ve Teknoloji Yığını (Tech Stack)</h2>
+<p>ProgLab, <strong>.NET 8.0</strong> üzerinde <strong>WPF (Windows Presentation Foundation)</strong> kullanılarak <strong>MVVM (Model-View-ViewModel)</strong> mimari deseniyle geliştirilmiş çok katmanlı bir masaüstü uygulamasıdır.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th style="width: 24%;">Katman / Bileşen</th>
+      <th style="width: 28%;">Kullanılan Teknoloji</th>
+      <th>Açıklama ve Görevi</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Çalışma Ortamı</strong></td>
+      <td><code>.NET 8.0 (net8.0-windows)</code></td>
+      <td>Modern C# 12 dil özellikleri ve yüksek performanslı masaüstü çalışma zamanı.</td>
+    </tr>
+    <tr>
+      <td><strong>Arayüz (UI)</strong></td>
+      <td><code>WPF (XAML)</code></td>
+      <td>Veri bağlama (<code>DataBinding</code>), <code>DataTemplate</code>, <code>ICommand</code> ve vektörel arayüz bileşenleri.</td>
+    </tr>
+    <tr>
+      <td><strong>Mimari Desen</strong></td>
+      <td><code>MVVM (Model-View-ViewModel)</code></td>
+      <td>Görsel arayüz (<code>Views</code>) ile ekran/iş mantığının (<code>ViewModels</code>) birbirinden tamamen ayrılması.</td>
+    </tr>
+    <tr>
+      <td><strong>Veritabanı Motoru</strong></td>
+      <td><code>SQLite (Microsoft.Data.Sqlite)</code></td>
+      <td>Kurulum gerektirmeyen, <code>%LocalAppData%\ProgLab\proglab.db</code> dosyasında çalışan ilişkisel veritabanı.</td>
+    </tr>
+    <tr>
+      <td><strong>Eşzamanlılık &amp; Bütünlük</strong></td>
+      <td><code>WAL Modu + SyncRoot Lock</code></td>
+      <td><code>PRAGMA journal_mode = WAL;</code> ve <code>PRAGMA foreign_keys = ON;</code> ile çoklu okuma/yazma güvenliği.</td>
+    </tr>
+    <tr>
+      <td><strong>Güvenlik &amp; Şifreleme</strong></td>
+      <td><code>PBKDF2 (SHA-256, 100.000 iter.)</code></td>
+      <td>Kullanıcıya özel 16 bayt rastgele <code>Salt</code> + 5 hatalı giriş denemesinde 30 saniye geçici hesap kilidi.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>2. Genel Mimari Diyagramı (Katmanlar Arası İlişki)</h2>
+
+<div class="diagram-box">
+  <div class="diagram-title">PROGLAB 5 KATMANLI MVVM MİMARİ AKIŞ DİYAGRAMI</div>
+  <div class="flow-grid">
+    <div class="layer-card">
+      <div class="layer-title">1. SUNUM KATMANI (Views - WPF XAML Pencereleri ve Ekranları)</div>
+      <span class="badge">LoginWindow.xaml</span>
+      <span class="badge">MainWindow.xaml</span>
+      <span class="badge">QuestionBankView.xaml</span>
+      <span class="badge">ExamManagerView.xaml</span>
+      <span class="badge">ResultsView.xaml</span>
+      <span class="badge">UnitTestResultsWindow.xaml</span>
+      <span class="badge">LogsView.xaml</span>
+      <span class="badge badge-green">StudentHomeView.xaml</span>
+      <span class="badge badge-green">ExamView.xaml</span>
+    </div>
+    <div class="arrow-down">⬇ ⬆ DataBinding ({Binding}) &amp; RelayCommand (ICommand)</div>
+    <div class="layer-card">
+      <div class="layer-title">2. EKRAN MANTIĞI KATMANI (ViewModels - ObservableObject)</div>
+      <span class="badge">LoginViewModel</span>
+      <span class="badge">MainViewModel</span>
+      <span class="badge">QuestionBankViewModel</span>
+      <span class="badge">ExamManagerViewModel</span>
+      <span class="badge">ResultsViewModel</span>
+      <span class="badge">LogsViewModel</span>
+      <span class="badge badge-green">StudentHomeViewModel</span>
+      <span class="badge badge-green">ExamViewModel</span>
+    </div>
+    <div class="arrow-down">⬇ AppServices (Merkezi Servis Köprüsü ve CurrentUser Oturumu)</div>
+    <div class="layer-card">
+      <div class="layer-title">3. İŞ MANTIĞI, AĞ VE DEĞERLENDİRME SERVİSLERİ (Services / Network / Evaluation)</div>
+      <span class="badge badge-amber">ScoringService (Otomatik Puanlama &amp; Birim Testler)</span>
+      <span class="badge badge-amber">StubNetworkServer / Client (Sınav Dağıtımı &amp; Gönderim)</span>
+      <span class="badge badge-amber">StubCodeEvaluator (C Kodu Derleme &amp; Test)</span>
+    </div>
+    <div class="arrow-down">⬇ Repository Arayüzleri (IAuthService, IQuestionRepository, IExamRepository, ISubmissionRepository)</div>
+    <div class="layer-card">
+      <div class="layer-title">4. VERİ ERİŞİM KATMANI (Data - SQLite Repositories &amp; Güvenlik)</div>
+      <span class="badge">SqliteAuthService</span>
+      <span class="badge">SqliteQuestionRepository</span>
+      <span class="badge">SqliteExamRepository</span>
+      <span class="badge">SqliteSubmissionRepository</span>
+      <span class="badge">SqliteLogService</span>
+      <span class="badge">DbConnectionFactory &amp; PasswordHasher</span>
+    </div>
+    <div class="arrow-down">⬇ SQL Sorguları &amp; Transaction Yönetimi</div>
+    <div class="layer-card" style="background:#EFF6FF; border-color:#2563EB;">
+      <div class="layer-title">5. KALICI DEPOLAMA (SQLite Veritabanı &amp; Fiziksel Log Dosyası)</div>
+      <code>%LocalAppData%\ProgLab\proglab.db</code> (8 İlişkisel Tablo) &nbsp;•&nbsp; <code>%LocalAppData%\ProgLab\proglab_events.log</code>
+    </div>
+  </div>
+</div>
+
+<h2>3. Klasör ve Dosya Yapısı (Ne Nerede Oluyor?)</h2>
+
+<pre>
+yaz-l-m_gelistirme/
+├── ProgLab.sln                                  # Visual Studio Çözüm Dosyası
+├── docs/                                        # Teknik Dokümantasyon (Veritabani.md, Repository.md, Kisi3...)
+└── Yazilim_Proje/                               # Ana WPF Uygulama Projesi
+    ├── App.xaml / App.xaml.cs                   # Uygulama Başlangıcı, Global Tema Stilleri ve View-ViewModel Eşlemesi
+    ├── Core/
+    │   ├── ObservableObject.cs                  # INotifyPropertyChanged temel sınıfı (arayüzü otomatik günceller)
+    │   └── RelayCommand.cs                      # ICommand implementasyonu (buton tıklamalarını metotlara bağlar)
+    ├── Models/
+    │   └── Models.cs                            # User, Question, Exam, Submission, Answer, EvaluationResult, LogEntry
+    ├── Services/
+    │   ├── Interfaces.cs                        # Tüm ekip üyelerinin kullandığı ortak arayüz sözleşmeleri
+    │   ├── AppServices.cs                       # Tüm servislerin merkezi erişim noktası ve aktif kullanıcı (CurrentUser)
+    │   └── ScoringService.cs                    # Çoktan seçmeli, klasik ve kodlama otomatik puanlama motoru + testler
+    ├── Data/
+    │   ├── Schema.sql                           # Gömülü (Embedded) SQLite tablo ve indeks oluşturma scripti
+    │   ├── DbConnectionFactory.cs               # Bağlantı yönetimi, otomatik şema kurulumu ve sütun güncelleme
+    │   ├── SeedData.cs                          # İlk açılışta demo kullanıcıları, örnek soruları ve sınavı ekler
+    │   ├── PasswordHasher.cs                    # PBKDF2 + Salt şifre özetleme ve doğrulama sınıfı
+    │   ├── SqliteAuthService.cs                 # Giriş, öğrenci kaydı ve şifre sıfırlama işlemleri
+    │   ├── SqliteQuestionRepository.cs          # Soru, şık ve test senaryoları veritabanı işlemleri (CRUD)
+    │   ├── SqliteExamRepository.cs              # Sınav, saat aralığı, yayın durumu ve soru puanları işlemleri
+    │   ├── SqliteSubmissionRepository.cs        # Öğrenci sınav gönderimleri ve cevap detayları işlemleri
+    │   └── SqliteLogService.cs                  # Hem SQLite Logs tablosuna hem .log dosyasına kayıt yazma
+    ├── Network/
+    │   └── StubNetwork.cs                       # Sınav yayınlama (Broadcast) ve cevap gönderme olay köprüsü
+    ├── Evaluation/
+    │   └── StubCodeEvaluator.cs                 # C kodu derleme, test çalıştırma ve karmaşıklık analizi motoru
+    ├── ViewModels/                              # Ekran Mantığı Sınıfları (Login, Main, Instructor/*, Student/*)
+    └── Views/                                   # WPF XAML Arayüz Dosyaları (LoginWindow, MainWindow, Instructor/*, Student/*)
+</pre>
+
+<h2>4. Veritabanı Tabloları ve İlişki Yapısı</h2>
+<p>Veritabanı ilk çalışmada <code>DbConnectionFactory.EnsureInitialized()</code> tarafından otomatik oluşturulur. Mevcut bir veritabanı varsa <code>EnsureSchemaColumns()</code> eksik sütunları veri kaybı olmadan <code>ALTER TABLE</code> ile ekler.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th style="width: 20%;">Tablo Adı</th>
+      <th style="width: 34%;">Temel Sütunlar</th>
+      <th>Görevi ve İlişkileri</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>Users</code></td>
+      <td><code>Id, Username, PasswordHash, Salt, FullName, Role, ClassName, Email</code></td>
+      <td>Eğitmen (<code>Role=0</code>) ve öğrencileri (<code>Role=1</code>) tutar. <code>ClassName</code> alanında öğrenci numarası, <code>Email</code> alanında e-posta saklanır.</td>
+    </tr>
+    <tr>
+      <td><code>Questions</code></td>
+      <td><code>Id, Type, Category, Text, AnswerKey, ExpectedTime, ExpectedSpace</code></td>
+      <td>Soru bankası. <code>Type</code>: 0=Çoktan Seçmeli, 1=Klasik, 2=Kodlama. Klasik soruların cevap anahtarı <code>AnswerKey</code> sütunundadır.</td>
+    </tr>
+    <tr>
+      <td><code>QuestionOptions</code></td>
+      <td><code>Id, QuestionId, OptionText, IsCorrect</code></td>
+      <td>Çoktan seçmeli soruların şıklarını tutar. <code>Questions(Id)</code> silindiğinde <code>ON DELETE CASCADE</code> ile silinir.</td>
+    </tr>
+    <tr>
+      <td><code>TestCases</code></td>
+      <td><code>Id, QuestionId, Input, ExpectedOutput</code></td>
+      <td>Kodlama sorularının örnek girdi ve beklenen çıktı çiftlerini tutar.</td>
+    </tr>
+    <tr>
+      <td><code>Exams</code></td>
+      <td><code>Id, Title, DurationMinutes, StartTime, EndTime, IsPublished, IsStarted, IsInstructorStarted</code></td>
+      <td>Oluşturulan sınavları, başlangıç/bitiş saatlerini, yayınlanma durumunu ve sınavı kimin başlatacağını (Hoca/Öğrenci) tutar.</td>
+    </tr>
+    <tr>
+      <td><code>ExamQuestions</code></td>
+      <td><code>ExamId, QuestionId, OrderNo, Points</code></td>
+      <td>Sınav ile sorular arasındaki çoktan-çoğa (N-M) ilişki tablosudur. Her sorunun sınavdaki sırasını ve puanını (<code>Points</code>) saklar.</td>
+    </tr>
+    <tr>
+      <td><code>Submissions</code></td>
+      <td><code>Id, ExamId, StudentId, SubmittedAt, TotalScore</code></td>
+      <td>Öğrencinin sınav gönderim kaydı ve 100 üzerinden aldığı toplam puandır.</td>
+    </tr>
+    <tr>
+      <td><code>Answers</code> &amp; <code>CodeResults</code></td>
+      <td><code>Id, SubmissionId, QuestionId, SelectedOptionId, TextAnswer, Code</code></td>
+      <td>Gönderimdeki her bir soruya verilen şık, klasik metin veya C kodu cevabını ve derleme sonucunu tutar.</td>
+    </tr>
+    <tr>
+      <td><code>Logs</code></td>
+      <td><code>Id, Time, UserId, Action, Detail</code></td>
+      <td>Giriş, kayıt, sınav oluşturma, sınav yayınlama ve öğrenci sınav gönderimlerinin tarih-saat kayıtlarını tutar.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>5. Sistemdeki Tüm İşlemlerin Adım Adım Çalışma Akışı</h2>
+
+<div class="step-box">
+  <h3>İşlem 1: Giriş, Öğrenci Kaydı ve Şifremi Unuttum Akışı (LoginWindow &amp; SqliteAuthService)</h3>
+  <p>1. <strong>Giriş:</strong> Kullanıcı adını ve şifresini girer. <code>SqliteAuthService.Login()</code> veritabanından kullanıcının <code>Salt</code> değerini alır, girilen şifreyi <code>PasswordHasher.Verify()</code> ile kontrol eder. 5 kez üst üste yanlış şifre girilirse <code>LoginViewModel</code> hesabı 30 saniye boyunca kilitler.</p>
+  <p>2. <strong>Yeni Öğrenci Kaydı:</strong> Kayıt ekranında <strong>Ad</strong> ve <strong>Soyad</strong> ayrı kutularda alınır, <strong>E-posta</strong>, <strong>Öğrenci Numarası</strong>, <strong>Kullanıcı Adı</strong>, <strong>Şifre</strong> ve <strong>Şifre Tekrarı</strong> doğrulanır. Şifreler eşleşiyorsa yeni bir 16 baytlık <code>Salt</code> üretilerek <code>Users</code> tablosuna kaydedilir.</p>
+  <p>3. <strong>Şifremi Unuttum:</strong> Giriş ekranında <em>"Şifremi Unuttum?"</em> butonuna tıklandığında <strong>Yeni Şifre Oluştur</strong> ekranı açılır. Kullanıcı adını ve yeni şifresini giren öğrencinin şifresi <code>SqliteAuthService.ResetPassword()</code> ile güncellenir.</p>
+</div>
+
+<div class="step-box">
+  <h3>İşlem 2: Soru Bankası Yönetimi (QuestionBankView &amp; QuestionBankViewModel)</h3>
+  <p>1. <strong>Soru Ekleme ve Düzenleme:</strong> Eğitmen soru türünü (<code>Çoktan Seçmeli</code>, <code>Klasik</code>, <code>Kodlama</code>), kategorisini ve soru metnini girer. Çoktan seçmeli sorularda en az 2 şık ve geçerli doğru şık sırası; klasik sorularda ise cevap anahtarı metni zorunludur.</p>
+  <p>2. <strong>Canlı Arama ve Kategori Filtresi:</strong> Üst çubuktaki arama kutusuna yazılan metin <code>ApplyFilter()</code> metodu ile anlık olarak soru metni, kategori ve soru türü içinde aranır.</p>
+  <p>3. <strong>Güvenli Silme:</strong> Onay penceresiyle soru silinir; eğer soru bir sınavda kullanılıyorsa veritabanı kısıtlaması (<code>ON DELETE RESTRICT</code>) sayesinde silme engellenir ve kullanıcıya uyarı gösterilir.</p>
+</div>
+
+<div class="step-box">
+  <h3>İşlem 3: Sınav Hazırlama, Yayınlama ve Başlatma (ExamManagerView &amp; StudentHomeView)</h3>
+  <p>1. <strong>Başlangıç - Bitiş Saati ve Süre:</strong> Eğitmen sınav oluştururken <strong>Başlangıç Saati</strong> (örn. <code>14:00</code>) ve <strong>Bitiş Saati</strong> (örn. <code>14:30</code>) girer; sistem aradaki farktan sınav süresini (<code>30 dk</code>) otomatik hesaplar.</p>
+  <p>2. <strong>Soru Başına Puanlama:</strong> Sorular seçildiğinde 100 puan otomatik olarak eşit dağıtılır (veya <em>Eşit Puanla</em> butonuna basılır). Eğitmen isterse her sorunun yanındaki <strong>Puan</strong> kutusundan soru başına özel puan verebilir.</p>
+  <p>3. <strong>Sınavı Kim Başlatsın? (Hoca vs Öğrenci):</strong></p>
+  <p>&nbsp;&nbsp;• Eğitmen <strong>Sınavı Yayınla</strong> butonuna bastığında sınav öğrencilerin ekranına (<code>StudentHomeView</code>) düşer.</p>
+  <p>&nbsp;&nbsp;• <strong>Öğrenciler Başlatsın</strong> seçildiyse öğrenci kendi ekranındaki <strong>Başla</strong> butonuna tıklayarak sınavı başlatır.</p>
+  <p>&nbsp;&nbsp;• <strong>Hoca Başlatsın</strong> seçildiyse öğrencinin ekranında <em>"Hoca Başlatacak (Bekleniyor)"</em> yazar; eğitmen kendi ekranında <strong>Sınavı Başlat</strong> butonuna bastığı anda öğrencinin ekranında sınav otomatik olarak açılır.</p>
+</div>
+
+<div class="step-box">
+  <h3>İşlem 4: Geç Kalan Öğrenci İçin Kalan Süre Hesabı (Exam.CalculateRemainingTime &amp; ExamViewModel)</h3>
+  <p>Öğrenci sınava girdiğinde kalan süre sınavın bitiş saatine göre dinamik olarak hesaplanır:</p>
+  <div class="formula-box">
+    Kalan Süre = min( Bitiş Saati − Şu Anki Saat , Toplam Sınav Süresi )
+  </div>
+  <p><strong>Örnek:</strong> <code>14:00 - 14:30</code> saatleri arasındaki <strong>30 dakikalık</strong> bir sınava <code>14:10</code>'da (<strong>10 dakika geç</strong>) giren öğrencinin ekranında sayaç <strong>20:00</strong> dakikadan başlar. Süre sıfırlandığında sınav otomatik olarak gönderilir.</p>
+</div>
+
+<div class="step-box">
+  <h3>İşlem 5: Otomatik Puanlama Motoru ve Sonuç Ekranı (ScoringService &amp; ResultsView)</h3>
+  <p>1. <strong>Çoktan Seçmeli Puanlama:</strong> Öğrencinin seçtiği şık indeksi (<code>SelectedOptionIndex</code>) cevap anahtarıyla (<code>CorrectOptionIndex</code>) aynıysa tam puan, yanlış veya boşsa (<code>-1</code>) 0 puan alır.</p>
+  <p>2. <strong>Klasik Soru Puanlama:</strong> <code>ScoringService.ScoreClassicAnswer()</code> cevap anahtarındaki metni Türkçe küçük harfe çevirir, noktalama ve bağlaçları temizleyerek anahtar kelimeleri çıkarır. Öğrencinin cevabında geçen anahtar kelimelerin (Türkçe ekler için kelime kökü eşleşmesi dahil) oranına göre kısmi veya tam puan verir.</p>
+  <p>3. <strong>Sonuç Raporlama ve Doğrulama Testleri:</strong> Eğitmen <code>ResultsView</code> ekranında sınav seçerek yalnızca o sınavın sonuçlarını, sınıf ortalamasını, en yüksek/en düşük puanları ve seçilen öğrencinin soru bazlı cevap anahtarı karşılaştırmasını inceler. <strong>Puanlama Testleri</strong> butonu ile 7 doğrulama birim testini canlı çalıştırabilir.</p>
+</div>
+
+</body>
+</html>
