@@ -37,6 +37,9 @@ public class MainViewModel : ObservableObject
 
         if (user.Role == UserRole.Instructor)
         {
+            // Eğitmen oturum açtığında TCP sunucusunu arka planda başlat
+            _ = AppServices.Server.StartAsync(AppServices.DefaultPort);
+
             AddMenu("Soru Bankası", () => new QuestionBankViewModel());
             AddMenu("Sınavlar", () => new ExamManagerViewModel());
             AddMenu("Sonuçlar", () => new ResultsViewModel());

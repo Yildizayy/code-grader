@@ -71,6 +71,7 @@ public class Exam
     public string Title { get; set; } = "";
     public int DurationMinutes { get; set; } = 30;
     public List<int> QuestionIds { get; set; } = new();
+    public List<Question> Questions { get; set; } = new();
     public string StartTime { get; set; } = "";
     public string EndTime { get; set; } = "";
     public bool IsPublished { get; set; }

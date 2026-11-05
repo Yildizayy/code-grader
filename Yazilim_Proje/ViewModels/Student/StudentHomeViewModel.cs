@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using ProgLab.Core;
 using ProgLab.Models;
+using ProgLab.Network;
 using ProgLab.Services;
 
 namespace ProgLab.ViewModels.Student;
@@ -84,7 +85,7 @@ public class StudentHomeViewModel : ObservableObject
                 TryStartExam(exam);
         });
 
-        ConnectCommand = new RelayCommand(async () => await ConnectToServerAsync());
+        ConnectCommand = new RelayCommand(async () => await ConnectToServerAsync(isManual: true));
 
         // TCP ağı üzerinden sınav dağıtımını dinle
         AppServices.Client.ExamReceived += OnExamReceivedFromNetwork;
@@ -93,7 +94,7 @@ public class StudentHomeViewModel : ObservableObject
         RefreshPublishedExams();
 
         // Arka planda sunucuya bağlanmayı dene
-        _ = ConnectToServerAsync();
+        _ = ConnectToServerAsync(isManual: false);
 
         _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _pollTimer.Tick += (_, _) => PollExams();
@@ -108,17 +109,39 @@ public class StudentHomeViewModel : ObservableObject
         });
     }
 
-    private async Task ConnectToServerAsync()
+    private async Task ConnectToServerAsync(bool isManual = false)
     {
         try
         {
-            await AppServices.Client.ConnectAsync(ServerIp, AppServices.DefaultPort);
+            var (host, port) = TcpNetworkClient.ParseEndpoint(ServerIp, AppServices.DefaultPort);
+            await AppServices.Client.ConnectAsync(host, port);
             IsConnected = AppServices.TcpClient.IsConnected;
+
+            if (isManual && IsConnected)
+            {
+                MessageBox.Show(
+                    $"Sunucuya ({host}:{port}) başarıyla bağlandı!\nÖğretmenin sınavı başlatması bekleniyor.",
+                    "Bağlantı Başarılı",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
         }
         catch (Exception ex)
         {
             IsConnected = false;
-            AppServices.Logs.Log($"Öğrenci sunucuya bağlanamadı ({ServerIp}:{AppServices.DefaultPort}): {ex.Message}");
+            AppServices.Logs.Log($"Öğrenci sunucuya bağlanamadı ({ServerIp}): {ex.Message}");
+
+            if (isManual)
+            {
+                MessageBox.Show(
+                    $"Sunucuya ({ServerIp}) bağlanılamadı!\n\nHata: {ex.Message}\n\nLütfen kontrol edin:\n" +
+                    "1. Öğretmenin ekranındaki IP adresini doğru yazdığınızdan emin olun.\n" +
+                    "2. Bilgisayarların aynı Wi-Fi / Mobil Erişim Noktasına (Hotspot) bağlı olduğunu doğrulayın.\n" +
+                    "3. Öğretmenin bilgisayarındaki Windows Güvenlik Duvarı'nın (Firewall) 5000 portuna izin verdiğinden emin olun.",
+                    "Bağlantı Başarısız",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            }
         }
     }
 
@@ -127,7 +150,16 @@ public class StudentHomeViewModel : ObservableObject
     /// </summary>
     private void OnExamReceivedFromNetwork(Exam exam)
     {
-        // Gelen sınavı yerel önbelleğe/veritabanına da güncelleyelim ki sınav çözülürken sorular açılabilsin
+        // Gelen sınavdaki soruları yerel soru havuzuna da kaydedelim ki çevrimdışı/sınav ekranında açılabilsin
+        if (exam.Questions != null && exam.Questions.Count > 0)
+        {
+            foreach (var q in exam.Questions)
+            {
+                try { AppServices.Questions.Add(q); } catch { }
+            }
+        }
+
+        // Gelen sınavı yerel önbelleğe/veritabanına da güncelleyelim
         try
         {
             AppServices.Exams.Update(exam);
@@ -148,6 +180,9 @@ public class StudentHomeViewModel : ObservableObject
             }
             else
             {
+                if (exam.Questions != null && exam.Questions.Count > 0)
+                    existing.Questions = exam.Questions;
+
                 int index = Exams.IndexOf(existing);
                 Exams[index] = exam;
                 if (SelectedExam?.Id == exam.Id)
@@ -172,38 +207,31 @@ public class StudentHomeViewModel : ObservableObject
     {
         var published = AppServices.Exams.GetAll().Where(e => e.IsPublished).DistinctBy(e => e.Id).ToList();
 
-        bool changed = published.Count != Exams.Count;
-        if (!changed)
+        // Yerel veritabanındaki yayınlanmış sınavları UI listesine ekle veya güncelle (TCP'den gelenleri ezmeden)
+        foreach (var localExam in published)
         {
-            for (int i = 0; i < published.Count; i++)
+            var existing = Exams.FirstOrDefault(e => e.Id == localExam.Id);
+            if (existing == null)
             {
-                var a = published[i];
-                var b = Exams[i];
-                if (a.Id != b.Id ||
-                    a.Title != b.Title ||
-                    a.DurationMinutes != b.DurationMinutes ||
-                    a.StartTime != b.StartTime ||
-                    a.EndTime != b.EndTime ||
-                    a.IsPublished != b.IsPublished ||
-                    a.IsStarted != b.IsStarted ||
-                    a.IsInstructorStarted != b.IsInstructorStarted ||
-                    a.QuestionIds.Count != b.QuestionIds.Count)
+                Exams.Add(localExam);
+            }
+            else
+            {
+                if (existing.IsStarted != localExam.IsStarted ||
+                    existing.IsInstructorStarted != localExam.IsInstructorStarted ||
+                    existing.IsPublished != localExam.IsPublished ||
+                    existing.StartTime != localExam.StartTime ||
+                    existing.EndTime != localExam.EndTime)
                 {
-                    changed = true;
-                    break;
+                    localExam.Questions = existing.Questions;
+                    int idx = Exams.IndexOf(existing);
+                    Exams[idx] = localExam;
                 }
             }
         }
 
-        if (changed)
-        {
-            Exams.Clear();
-            foreach (var e in published)
-                Exams.Add(e);
-
-            if (Exams.Count > 0 && SelectedExam == null)
-                SelectedExam = Exams[0];
-        }
+        if (Exams.Count > 0 && SelectedExam == null)
+            SelectedExam = Exams[0];
     }
 
     private bool HasStudentSubmitted(int examId)

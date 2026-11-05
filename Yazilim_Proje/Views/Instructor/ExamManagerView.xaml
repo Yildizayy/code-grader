@@ -19,7 +19,10 @@
                     <Border DockPanel.Dock="Right" HorizontalAlignment="Right" Background="#FFEBF5FF" BorderBrush="#FF0066CC" BorderThickness="1" CornerRadius="4" Padding="8,4">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock Text="📡 Sunucu IP: " FontWeight="Bold" Foreground="#FF0066CC" FontSize="12"/>
-                            <TextBlock Text="{Binding ServerIpInfo}" FontWeight="Bold" Foreground="#FF0F172A" FontSize="12" Margin="0,0,10,0"/>
+                            <TextBlock Text="{Binding ServerIpOnly}" FontWeight="Bold" Foreground="#FF0F172A" FontSize="12" Margin="0,0,4,0"/>
+                            <TextBlock Text="(Port: " FontWeight="SemiBold" Foreground="#64748B" FontSize="12"/>
+                            <TextBlock Text="{Binding ServerPort}" FontWeight="Bold" Foreground="#64748B" FontSize="12"/>
+                            <TextBlock Text=")  " FontWeight="SemiBold" Foreground="#64748B" FontSize="12" Margin="0,0,8,0"/>
                             <TextBlock Text="👥 " FontSize="12"/>
                             <TextBlock Text="{Binding ConnectedClientsText}" FontWeight="SemiBold" Foreground="#FF16A34A" FontSize="12"/>
                         </StackPanel>

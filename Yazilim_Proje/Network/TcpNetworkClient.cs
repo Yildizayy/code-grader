@@ -43,22 +43,56 @@ public class TcpNetworkClient : INetworkClient, IDisposable
     // ------------------------------------------------------------------
 
     /// <summary>
+    /// IP veya "IP:Port" formatındaki kullanıcı girdisini ayrıştırır.
+    /// Örn: "192.168.127.67:5000" -> ("192.168.127.67", 5000)
+    /// Örn: "192.168.127.67" -> ("192.168.127.67", 5000)
+    /// </summary>
+    public static (string Host, int Port) ParseEndpoint(string rawInput, int defaultPort = 5000)
+    {
+        if (string.IsNullOrWhiteSpace(rawInput))
+            return ("127.0.0.1", defaultPort > 0 ? defaultPort : 5000);
+
+        string clean = rawInput.Trim();
+        if (clean.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            clean = clean.Substring(7);
+        else if (clean.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            clean = clean.Substring(8);
+
+        clean = clean.TrimEnd('/');
+
+        if (clean.Contains(':'))
+        {
+            var parts = clean.Split(':');
+            string host = parts[0].Trim();
+            if (parts.Length > 1 && int.TryParse(parts[1].Trim(), out int p) && p > 0 && p <= 65535)
+            {
+                return (host, p);
+            }
+            return (host, defaultPort > 0 ? defaultPort : 5000);
+        }
+
+        return (clean, defaultPort > 0 ? defaultPort : 5000);
+    }
+
+    /// <summary>
     /// İlk bağlantı başarısız olursa istisna fırlatır (yanlış IP/port UI'da gösterilebilsin).
     /// Başarılı olursa sonraki kopmalarda otomatik yeniden bağlanır.
     /// Farklı bir IP girilirse eski bağlantıyı kapatıp yenisine bağlanır.
     /// </summary>
     public async Task ConnectAsync(string ip, int port)
     {
+        var (parsedHost, parsedPort) = ParseEndpoint(ip, port > 0 ? port : 5000);
+
         if (_started)
         {
-            if (_ip == ip && _port == port && _isConnected)
+            if (_ip == parsedHost && _port == parsedPort && _isConnected)
                 return;
 
             Disconnect();
         }
 
-        _ip = ip.Trim();
-        _port = port;
+        _ip = parsedHost;
+        _port = parsedPort;
 
         await OpenConnectionAsync();
 

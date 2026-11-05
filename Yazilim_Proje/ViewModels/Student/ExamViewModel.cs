@@ -251,7 +251,8 @@ public class ExamViewModel : ObservableObject
 
         foreach (var id in exam.QuestionIds)
         {
-            var q = AppServices.Questions.GetById(id);
+            var q = AppServices.Questions.GetById(id)
+                    ?? exam.Questions.FirstOrDefault(x => x.Id == id);
             if (q != null) Items.Add(new QuestionAnswerViewModel(q));
         }
 

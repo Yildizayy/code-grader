@@ -28,17 +28,17 @@
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock Text="📡 Sunucu:" Foreground="#BDC3C7" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,6,0"/>
                             <TextBox Text="{Binding ServerIp, UpdateSourceTrigger=PropertyChanged}"
-                                     Width="110" Height="24"
+                                     Width="160" Height="24"
                                      Padding="4,2"
                                      Background="#1E293B"
                                      Foreground="White"
                                      BorderThickness="0"
                                      FontSize="12"
-                                     ToolTip="Öğretmenin ekranında görünen Sunucu IP adresini girin (Örn: 192.168.1.X)"/>
+                                     ToolTip="Öğretmenin ekranında görünen IP adresini girin (Örn: 192.168.127.67 veya 192.168.127.67:5000)"/>
                             <Button Content="Bağlan"
                                     Command="{Binding ConnectCommand}"
                                     Margin="6,0,0,0"
-                                    Padding="8,2"
+                                    Padding="10,2"
                                     Background="#3B82F6"
                                     Foreground="White"
                                     FontWeight="Bold"

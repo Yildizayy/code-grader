@@ -32,7 +32,9 @@ public class ExamManagerViewModel : ObservableObject
     public ObservableCollection<Exam> Exams { get; } = new();
     public ObservableCollection<SelectableQuestion> Choices { get; } = new();
 
-    public string ServerIpInfo => $"{AppServices.GetLocalIpAddress()}:{AppServices.DefaultPort}";
+    public string ServerIpOnly => AppServices.GetLocalIpAddress();
+    public int ServerPort => AppServices.DefaultPort;
+    public string ServerIpInfo => $"{ServerIpOnly}:{ServerPort}";
     public string ConnectedClientsText => $"{AppServices.TcpServer.ClientCount} Öğrenci Bağlı";
 
     private string _newTitle = "";
@@ -395,6 +397,7 @@ public class ExamManagerViewModel : ObservableObject
             }
 
             exam.IsPublished = true;
+            exam.Questions = exam.QuestionIds.Select(id => AppServices.Questions.GetById(id)).Where(q => q != null).ToList()!;
             AppServices.Exams.Update(exam);
 
             // TCP sunucuyu garantiye alıp tüm öğrencilere aynı anda gönder
@@ -436,6 +439,7 @@ public class ExamManagerViewModel : ObservableObject
 
             exam.IsPublished = true;
             exam.IsStarted = true;
+            exam.Questions = exam.QuestionIds.Select(id => AppServices.Questions.GetById(id)).Where(q => q != null).ToList()!;
             AppServices.Exams.Update(exam);
 
             // TCP sunucuyu garantiye alıp tüm öğrencilere başlatma bilgisini yayınla
