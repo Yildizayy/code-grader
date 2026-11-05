@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using ProgLab.Models;
 using ProgLab.Services;
 
@@ -76,15 +77,24 @@ public class SqliteExamRepository : IExamRepository
 
             int order = 0;
             foreach (var qid in e.QuestionIds.Distinct())
-                Sql.Exec(conn, tx,
-                    "INSERT INTO ExamQuestions (ExamId, QuestionId, OrderNo, Points) VALUES ($e, $q, $o, $p)",
-                    ("$e", e.Id), ("$q", qid), ("$o", order++), ("$p", DefaultPoints));
+            {
+                if (Sql.Scalar(conn, tx, "SELECT Id FROM Questions WHERE Id=$q", ("$q", qid)) != null)
+                {
+                    Sql.Exec(conn, tx,
+                        "INSERT INTO ExamQuestions (ExamId, QuestionId, OrderNo, Points) VALUES ($e, $q, $o, $p)",
+                        ("$e", e.Id), ("$q", qid), ("$o", order++), ("$p", DefaultPoints));
+                }
+            }
 
             tx.Commit();
         }
     }
 
-    /// <summary>Sınavı ve seçili soru listesini günceller.</summary>
+    /// <summary>
+    /// Sınavı ve seçili soru listesini günceller.
+    /// Ağ üzerinden gelen sınavlarda (e.Id veritabanında yoksa) aynı Id korunarak eklenir (Upsert)
+    /// ve beraberinde gelen e.Questions soruları da orijinal Id'leri korunarak kaydedilir.
+    /// </summary>
     public void Update(Exam e)
     {
         lock (DbConnectionFactory.SyncRoot)
@@ -92,27 +102,101 @@ public class SqliteExamRepository : IExamRepository
             using var conn = DbConnectionFactory.Open();
             using var tx = conn.BeginTransaction();
 
-            Sql.Exec(conn, tx,
-                "UPDATE Exams SET Title=$t, DurationMinutes=$d, StartTime=$st, EndTime=$et, " +
-                "IsPublished=$pub, IsStarted=$strt, IsInstructorStarted=$inst WHERE Id=$id",
-                ("$t", e.Title),
-                ("$d", e.DurationMinutes),
-                ("$st", string.IsNullOrWhiteSpace(e.StartTime) ? null : e.StartTime),
-                ("$et", string.IsNullOrWhiteSpace(e.EndTime) ? null : e.EndTime),
-                ("$pub", e.IsPublished ? 1 : 0),
-                ("$strt", e.IsStarted ? 1 : 0),
-                ("$inst", e.IsInstructorStarted ? 1 : 0),
-                ("$id", e.Id));
+            if (e.Questions != null && e.Questions.Count > 0)
+            {
+                foreach (var q in e.Questions)
+                {
+                    if (q.Id <= 0) continue;
+                    UpsertQuestionWithId(conn, tx, q);
+                }
+            }
+
+            var existingExam = Sql.Scalar(conn, tx, "SELECT Id FROM Exams WHERE Id=$id", ("$id", e.Id));
+            if (existingExam != null)
+            {
+                Sql.Exec(conn, tx,
+                    "UPDATE Exams SET Title=$t, DurationMinutes=$d, StartTime=$st, EndTime=$et, " +
+                    "IsPublished=$pub, IsStarted=$strt, IsInstructorStarted=$inst WHERE Id=$id",
+                    ("$t", e.Title),
+                    ("$d", e.DurationMinutes),
+                    ("$st", string.IsNullOrWhiteSpace(e.StartTime) ? null : e.StartTime),
+                    ("$et", string.IsNullOrWhiteSpace(e.EndTime) ? null : e.EndTime),
+                    ("$pub", e.IsPublished ? 1 : 0),
+                    ("$strt", e.IsStarted ? 1 : 0),
+                    ("$inst", e.IsInstructorStarted ? 1 : 0),
+                    ("$id", e.Id));
+            }
+            else if (e.Id > 0)
+            {
+                Sql.Exec(conn, tx,
+                    "INSERT INTO Exams (Id, Title, DurationMinutes, CreatedBy, StartTime, EndTime, IsPublished, IsStarted, IsInstructorStarted) " +
+                    "VALUES ($id, $t, $d, NULL, $st, $et, $pub, $strt, $inst)",
+                    ("$id", e.Id),
+                    ("$t", e.Title),
+                    ("$d", e.DurationMinutes),
+                    ("$st", string.IsNullOrWhiteSpace(e.StartTime) ? null : e.StartTime),
+                    ("$et", string.IsNullOrWhiteSpace(e.EndTime) ? null : e.EndTime),
+                    ("$pub", e.IsPublished ? 1 : 0),
+                    ("$strt", e.IsStarted ? 1 : 0),
+                    ("$inst", e.IsInstructorStarted ? 1 : 0));
+            }
 
             Sql.Exec(conn, tx, "DELETE FROM ExamQuestions WHERE ExamId=$id", ("$id", e.Id));
 
             int order = 0;
             foreach (var qid in e.QuestionIds.Distinct())
-                Sql.Exec(conn, tx,
-                    "INSERT INTO ExamQuestions (ExamId, QuestionId, OrderNo, Points) VALUES ($e, $q, $o, $p)",
-                    ("$e", e.Id), ("$q", qid), ("$o", order++), ("$p", DefaultPoints));
+            {
+                if (Sql.Scalar(conn, tx, "SELECT Id FROM Questions WHERE Id=$q", ("$q", qid)) != null)
+                {
+                    Sql.Exec(conn, tx,
+                        "INSERT INTO ExamQuestions (ExamId, QuestionId, OrderNo, Points) VALUES ($e, $q, $o, $p)",
+                        ("$e", e.Id), ("$q", qid), ("$o", order++), ("$p", DefaultPoints));
+                }
+            }
 
             tx.Commit();
+        }
+    }
+
+    private static void UpsertQuestionWithId(SqliteConnection conn, SqliteTransaction tx, Question q)
+    {
+        var existingQ = Sql.Scalar(conn, tx, "SELECT Id FROM Questions WHERE Id=$id", ("$id", q.Id));
+        if (existingQ != null)
+        {
+            Sql.Exec(conn, tx,
+                "UPDATE Questions SET Type=$ty, Category=$ca, Text=$te, AnswerKey=$ak, ExpectedTime=$et, ExpectedSpace=$es WHERE Id=$id",
+                ("$ty", (int)q.Type), ("$ca", q.Category ?? ""), ("$te", q.Text ?? ""), ("$ak", q.AnswerKey ?? ""),
+                ("$et", q.ExpectedTimeComplexity ?? ""), ("$es", q.ExpectedSpaceComplexity ?? ""), ("$id", q.Id));
+        }
+        else
+        {
+            Sql.Exec(conn, tx,
+                "INSERT INTO Questions (Id, Type, Category, Text, AnswerKey, ExpectedTime, ExpectedSpace, CreatedBy) " +
+                "VALUES ($id, $ty, $ca, $te, $ak, $et, $es, NULL)",
+                ("$id", q.Id), ("$ty", (int)q.Type), ("$ca", q.Category ?? ""), ("$te", q.Text ?? ""), ("$ak", q.AnswerKey ?? ""),
+                ("$et", q.ExpectedTimeComplexity ?? ""), ("$es", q.ExpectedSpaceComplexity ?? ""));
+        }
+
+        Sql.Exec(conn, tx, "DELETE FROM QuestionOptions WHERE QuestionId=$id", ("$id", q.Id));
+        if (q.Type == QuestionType.MultipleChoice && q.Options != null)
+        {
+            for (int i = 0; i < q.Options.Count; i++)
+            {
+                Sql.Exec(conn, tx,
+                    "INSERT INTO QuestionOptions (QuestionId, OptionText, IsCorrect) VALUES ($q, $t, $c)",
+                    ("$q", q.Id), ("$t", q.Options[i] ?? ""), ("$c", i == q.CorrectOptionIndex ? 1 : 0));
+            }
+        }
+
+        Sql.Exec(conn, tx, "DELETE FROM TestCases WHERE QuestionId=$id", ("$id", q.Id));
+        if (q.TestCases != null)
+        {
+            foreach (var tc in q.TestCases)
+            {
+                Sql.Exec(conn, tx,
+                    "INSERT INTO TestCases (QuestionId, Input, ExpectedOutput) VALUES ($q, $i, $o)",
+                    ("$q", q.Id), ("$i", tc.Input ?? ""), ("$o", tc.ExpectedOutput ?? ""));
+            }
         }
     }
 

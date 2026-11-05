@@ -150,23 +150,14 @@ public class StudentHomeViewModel : ObservableObject
     /// </summary>
     private void OnExamReceivedFromNetwork(Exam exam)
     {
-        // Gelen sınavdaki soruları yerel soru havuzuna da kaydedelim ki çevrimdışı/sınav ekranında açılabilsin
-        if (exam.Questions != null && exam.Questions.Count > 0)
-        {
-            foreach (var q in exam.Questions)
-            {
-                try { AppServices.Questions.Add(q); } catch { }
-            }
-        }
-
-        // Gelen sınavı yerel önbelleğe/veritabanına da güncelleyelim
+        // Gelen sınavı ve sorularını orijinal Id'lerini koruyarak yerel veritabanına senkronize et
         try
         {
             AppServices.Exams.Update(exam);
         }
-        catch
+        catch (Exception ex)
         {
-            try { AppServices.Exams.Add(exam); } catch { }
+            AppServices.Logs.Log($"Ağdan gelen sınav yerel önbelleğe kaydedilirken uyarı: {ex.Message}");
         }
 
         // WPF UI thread güncellemesi

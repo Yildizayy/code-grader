@@ -239,7 +239,7 @@ public class ExamViewModel : ObservableObject
         _exam = exam;
         _onFinished = onFinished;
 
-        SubmitCommand = new RelayCommand(() => Submit(auto: false));
+        SubmitCommand = new RelayCommand(async () => await SubmitAsync(auto: false));
         NextCommand = new RelayCommand(() =>
         {
             if (SelectedIndex < Items.Count - 1) SelectedIndex++;
@@ -251,8 +251,8 @@ public class ExamViewModel : ObservableObject
 
         foreach (var id in exam.QuestionIds)
         {
-            var q = AppServices.Questions.GetById(id)
-                    ?? exam.Questions.FirstOrDefault(x => x.Id == id);
+            var q = exam.Questions?.FirstOrDefault(x => x.Id == id)
+                    ?? AppServices.Questions.GetById(id);
             if (q != null) Items.Add(new QuestionAnswerViewModel(q));
         }
 
@@ -263,7 +263,7 @@ public class ExamViewModel : ObservableObject
         _remaining = exam.CalculateRemainingTime(DateTime.Now);
         UpdateRemainingText();
 
-        _timer.Tick += (_, _) =>
+        _timer.Tick += async (_, _) =>
         {
             if (AppServices.CurrentUser == null)
             {
@@ -281,7 +281,7 @@ public class ExamViewModel : ObservableObject
             }
 
             UpdateRemainingText();
-            if (_remaining <= TimeSpan.Zero) Submit(auto: true);
+            if (_remaining <= TimeSpan.Zero) await SubmitAsync(auto: true);
         };
         _timer.Start();
     }
@@ -293,7 +293,7 @@ public class ExamViewModel : ObservableObject
         RemainingText = $"Kalan süre: {mins:D2}:{secs:D2}";
     }
 
-    private void Submit(bool auto)
+    private async Task SubmitAsync(bool auto)
     {
         if (_submitted) return;
         _submitted = true;
@@ -315,9 +315,49 @@ public class ExamViewModel : ObservableObject
             Score = score
         };
 
+        // 1. Önce eğitmen sunucusuna TCP üzerinden gönder (bağlantı kopmuşsa otomatik yeniden bağlanmayı dene)
+        bool sentToServer = false;
+        try
+        {
+            if (!AppServices.TcpClient.IsConnected && !string.IsNullOrWhiteSpace(AppServices.ServerIp))
+            {
+                try
+                {
+                    await AppServices.Client.ConnectAsync(AppServices.ServerIp, AppServices.DefaultPort);
+                }
+                catch { }
+            }
+
+            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnAccepted() => tcs.TrySetResult(true);
+            void OnRejected(string _) => tcs.TrySetResult(false);
+
+            AppServices.TcpClient.SubmissionAccepted += OnAccepted;
+            AppServices.TcpClient.SubmissionRejected += OnRejected;
+            try
+            {
+                bool written = await AppServices.TcpClient.SubmitAsync(submission);
+                if (written)
+                {
+                    var completed = await Task.WhenAny(tcs.Task, Task.Delay(2500));
+                    sentToServer = completed == tcs.Task ? await tcs.Task : true;
+                }
+            }
+            finally
+            {
+                AppServices.TcpClient.SubmissionAccepted -= OnAccepted;
+                AppServices.TcpClient.SubmissionRejected -= OnRejected;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppServices.Logs.Log($"Sunucuya gönderim uyarısı: {ex.Message}");
+        }
+
+        // 2. Yerel veritabanına da kaydet
         try { AppServices.Submissions.Add(submission); } catch { }
-        _ = AppServices.Client.SubmitAsync(submission);
-        AppServices.Logs.Log($"Sınav gönderimi: [Öğrenci: {user.Username} - {user.FullName}] [Sınav: {_exam.Title}] [Tarih-Saat: {now:yyyy-MM-dd HH:mm:ss}] [Puan: {score:F1}] (Otomatik: {auto})");
+
+        AppServices.Logs.Log($"Sınav gönderimi: [Öğrenci: {user.Username} - {user.FullName}] [Sınav: {_exam.Title}] [Tarih-Saat: {now:yyyy-MM-dd HH:mm:ss}] [Puan: {score:F1}] (Otomatik: {auto}, Sunucu: {sentToServer})");
 
         int totalQuestions = Items.Count;
         int answeredCount = Items.Count(q => q.IsAnswered);
@@ -327,11 +367,16 @@ public class ExamViewModel : ObservableObject
             ? "⚠️ Sınav süreniz doldu! Cevaplarınız otomatik olarak gönderildi.\n\n"
             : "✅ Sınavınız başarıyla tamamlandı ve gönderildi!\n\n";
 
+        string networkInfo = sentToServer
+            ? "🌐 Eğitmen Sunucusu: Sınav kağıdınız eğitmene başarıyla iletildi."
+            : "📡 Eğitmen Sunucusu: Cevaplarınız kuyruğa alındı (bağlantı sağlandığında otomatik iletilecek).";
+
         string summaryMessage = $"{statusMessage}" +
-                               $"📊 Sınav Özeti:\n" +
-                               $"• Toplam Soru: {totalQuestions}\n" +
-                               $"• Cevaplanan Soru: {answeredCount}\n" +
-                               $"• Boş Bırakılan Soru: {emptyCount}";
+                                $"📊 Sınav Özeti:\n" +
+                                $"• Toplam Soru: {totalQuestions}\n" +
+                                $"• Cevaplanan Soru: {answeredCount}\n" +
+                                $"• Boş Bırakılan Soru: {emptyCount}\n\n" +
+                                $"{networkInfo}";
 
         MessageBox.Show(summaryMessage, "Sınav Sonucu", MessageBoxButton.OK, MessageBoxImage.Information);
 

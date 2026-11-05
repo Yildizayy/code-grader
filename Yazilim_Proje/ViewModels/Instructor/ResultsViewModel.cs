@@ -77,6 +77,13 @@ public class ResultsViewModel : ObservableObject
         }
 
         RefreshCommand = new RelayCommand(Reload);
+
+        // Ağ üzerinden yeni bir öğrenci gönderimi geldiğinde Sonuçlar ekranını canlı olarak yenile
+        AppServices.TcpServer.SubmissionReceived += _ =>
+        {
+            System.Windows.Application.Current?.Dispatcher?.Invoke(Reload);
+        };
+
         Reload();
     }
 

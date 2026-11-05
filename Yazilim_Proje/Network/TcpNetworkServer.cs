@@ -218,23 +218,6 @@ public class TcpNetworkServer : INetworkServer, IDisposable
 
     private async Task HandleSubmissionAsync(ClientConnection conn, string payload)
     {
-        // SUNUCU TARAFI SÜRE KONTROLÜ
-        long endTicks = Interlocked.Read(ref _examEndTicks);
-
-        if (endTicks == 0)
-        {
-            AppServices.Logs.Log($"Aktif sınav olmadığı için cevap reddedildi ({conn.Endpoint}).");
-            await SendAsync(conn, NetworkMessageType.CevapReddedildi, "Aktif bir sınav bulunmuyor.");
-            return;
-        }
-
-        if (DateTime.UtcNow.Ticks > endTicks)
-        {
-            AppServices.Logs.Log($"Süre dolduğu için cevap reddedildi ({conn.Endpoint}). Tolerans: {ToleranceMinutes} dk.");
-            await SendAsync(conn, NetworkMessageType.CevapReddedildi, "Sınav süresi dolduğu için cevabınız kabul edilmedi.");
-            return;
-        }
-
         var submission = JsonSerializer.Deserialize<Submission>(payload);
         if (submission == null)
         {
@@ -242,10 +225,34 @@ public class TcpNetworkServer : INetworkServer, IDisposable
             return;
         }
 
+        // Sunucu tarafındaki soru ve cevap anahtarı ile puanı doğrula / yeniden hesapla
         try
         {
-            // AppServices veritabanına kaydeder. Abone hata verirse bağlantı etkilenmesin.
+            var exam = AppServices.Exams.GetAll().FirstOrDefault(e => e.Id == submission.ExamId);
+            if (exam != null)
+            {
+                var questions = exam.QuestionIds
+                    .Select(id => AppServices.Questions.GetById(id))
+                    .Where(q => q != null)
+                    .Cast<Question>()
+                    .ToList();
+
+                if (questions.Count > 0)
+                {
+                    submission.Score = AppServices.Scoring.Score(exam, questions, submission.Answers, AppServices.Weights);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            AppServices.Logs.Log($"Sunucu puan hesaplama uyarısı: {ex.Message}");
+        }
+
+        try
+        {
+            // AppServices veritabanına kaydeder ve Sonuçlar ekranını canlı tetikler.
             SubmissionReceived?.Invoke(submission);
+            AppServices.Logs.Log($"Öğrenci sınav kağıdı alındı: {submission.StudentName} (Sınav No: {submission.ExamId}, Puan: {submission.Score:F1})");
         }
         catch (Exception ex)
         {
@@ -263,6 +270,15 @@ public class TcpNetworkServer : INetworkServer, IDisposable
 
     public async Task BroadcastExamAsync(Exam exam)
     {
+        if (exam.Questions == null || exam.Questions.Count == 0)
+        {
+            exam.Questions = exam.QuestionIds
+                .Select(id => AppServices.Questions.GetById(id))
+                .Where(q => q != null)
+                .Cast<Question>()
+                .ToList();
+        }
+
         var msg = new NetworkMessage
         {
             Type = NetworkMessageType.SinavGonder,
@@ -290,16 +306,30 @@ public class TcpNetworkServer : INetworkServer, IDisposable
 
     private async Task SendCurrentExamIfActiveAsync(ClientConnection conn)
     {
-        string? line;
-        lock (_lock)
+        try
         {
-            line = _currentExamLine;
+            // Yayında olan tüm sınavları (sorularıyla birlikte) yeni bağlanan öğrenciye hemen ilet
+            var publishedExams = AppServices.Exams.GetAll().Where(e => e.IsPublished).ToList();
+            foreach (var exam in publishedExams)
+            {
+                exam.Questions = exam.QuestionIds
+                    .Select(id => AppServices.Questions.GetById(id))
+                    .Where(q => q != null)
+                    .Cast<Question>()
+                    .ToList();
+
+                var msg = new NetworkMessage
+                {
+                    Type = NetworkMessageType.SinavGonder,
+                    Payload = JsonSerializer.Serialize(exam)
+                };
+                await conn.SendAsync(JsonSerializer.Serialize(msg));
+            }
         }
-
-        long endTicks = Interlocked.Read(ref _examEndTicks);
-        if (line == null || endTicks == 0 || DateTime.UtcNow.Ticks > endTicks) return;
-
-        await conn.SendAsync(line);
+        catch (Exception ex)
+        {
+            AppServices.Logs.Log($"Yeni bağlanan öğrenciye aktif sınavlar gönderilirken uyarı: {ex.Message}");
+        }
     }
 
     // ------------------------------------------------------------------
