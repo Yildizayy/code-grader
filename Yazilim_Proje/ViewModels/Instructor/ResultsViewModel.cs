@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Windows.Input;
 using ProgLab.Core;
 using ProgLab.Models;
@@ -6,10 +7,65 @@ using ProgLab.Services;
 
 namespace ProgLab.ViewModels.Instructor;
 
-// KİŞİ 3: Sonuç listesi. TODO(Kişi 3): sınıf ortalaması, grafikler, karmaşıklık karşılaştırması (final).
+/// <summary>
+/// Öğrencinin sınav kağıdındaki tek bir sorunun detaylı görünüm modeli.
+/// </summary>
+public class SubmissionQuestionItemViewModel
+{
+    public int QuestionNumber { get; init; }
+    public string QuestionTypeBadge { get; init; } = "";
+    public string QuestionText { get; init; } = "";
+    public string StudentAnswer { get; init; } = "";
+    public string CorrectAnswer { get; init; } = "";
+    public bool HasCorrectAnswer => !string.IsNullOrWhiteSpace(CorrectAnswer);
+    public bool IsCoding { get; init; }
+    public string CompilerOutput { get; init; } = "";
+    public bool HasCompilerOutput => !string.IsNullOrWhiteSpace(CompilerOutput);
+    public string StatusText { get; init; } = "";
+    public string StatusBackground { get; init; } = "#FFE8F4FD";
+    public string StatusForeground { get; init; } = "#FF0066CC";
+}
+
+/// <summary>
+/// KİŞİ 3: Sonuç listesi ve seçilen öğrencinin detaylı sınav kağıdı görünümü.
+/// </summary>
 public class ResultsViewModel : ObservableObject
 {
     public ObservableCollection<Submission> Submissions { get; } = new();
+    public ObservableCollection<SubmissionQuestionItemViewModel> SelectedPaperItems { get; } = new();
+
+    private Submission? _selectedSubmission;
+    public Submission? SelectedSubmission
+    {
+        get => _selectedSubmission;
+        set
+        {
+            if (Set(ref _selectedSubmission, value))
+            {
+                OnPropertyChanged(nameof(HasSelectedSubmission));
+                OnPropertyChanged(nameof(HasNoSelectedSubmission));
+                BuildExamPaper(value);
+            }
+        }
+    }
+
+    public bool HasSelectedSubmission => SelectedSubmission != null;
+    public bool HasNoSelectedSubmission => SelectedSubmission == null;
+
+    private string _selectedExamTitle = "";
+    public string SelectedExamTitle
+    {
+        get => _selectedExamTitle;
+        set => Set(ref _selectedExamTitle, value);
+    }
+
+    private string _selectedPaperSummary = "";
+    public string SelectedPaperSummary
+    {
+        get => _selectedPaperSummary;
+        set => Set(ref _selectedPaperSummary, value);
+    }
+
     public ICommand RefreshCommand { get; }
 
     public ResultsViewModel()
@@ -26,7 +82,155 @@ public class ResultsViewModel : ObservableObject
 
     private void Reload()
     {
+        int? previousId = SelectedSubmission?.Id;
         Submissions.Clear();
-        foreach (var s in AppServices.Submissions.GetAll()) Submissions.Add(s);
+        foreach (var s in AppServices.Submissions.GetAll())
+            Submissions.Add(s);
+
+        if (previousId.HasValue)
+            SelectedSubmission = Submissions.FirstOrDefault(s => s.Id == previousId.Value);
+    }
+
+    private void BuildExamPaper(Submission? submission)
+    {
+        SelectedPaperItems.Clear();
+
+        if (submission == null)
+        {
+            SelectedExamTitle = "";
+            SelectedPaperSummary = "";
+            return;
+        }
+
+        var exam = AppServices.Exams.GetAll().FirstOrDefault(e => e.Id == submission.ExamId);
+        SelectedExamTitle = exam != null
+            ? $"{exam.Title} (Sınav #{submission.ExamId})"
+            : $"Sınav #{submission.ExamId}";
+
+        SelectedPaperSummary =
+            $"Öğrenci: {submission.StudentName}   |   Puan: {submission.Score:F1}   |   Gönderim: {submission.SubmittedAt:dd.MM.yyyy HH:mm:ss}";
+
+        // Sınavdaki soru sırasını baz al; sınav silinmişse veya farklı soru varsa gönderimdeki cevapları da ekle
+        var questionIds = new List<int>();
+        if (exam != null)
+        {
+            questionIds.AddRange(exam.QuestionIds);
+        }
+        foreach (var ans in submission.Answers)
+        {
+            if (!questionIds.Contains(ans.QuestionId))
+                questionIds.Add(ans.QuestionId);
+        }
+
+        int number = 1;
+        foreach (var qId in questionIds)
+        {
+            var q = AppServices.Questions.GetById(qId);
+            var a = submission.Answers.FirstOrDefault(x => x.QuestionId == qId);
+
+            if (q == null)
+            {
+                SelectedPaperItems.Add(new SubmissionQuestionItemViewModel
+                {
+                    QuestionNumber = number++,
+                    QuestionTypeBadge = "Soru",
+                    QuestionText = $"Soru #{qId}",
+                    StudentAnswer = a != null ? (!string.IsNullOrWhiteSpace(a.Text) ? a.Text : a.Code) : "(Cevap yok)",
+                    StatusText = "Cevaplandı",
+                    StatusBackground = "#FFF1F5F9",
+                    StatusForeground = "#FF475569"
+                });
+                continue;
+            }
+
+            if (q.Type == QuestionType.MultipleChoice)
+            {
+                string studentChoice = "Boş Bırakıldı";
+                if (a != null && a.SelectedOptionIndex >= 0 && a.SelectedOptionIndex < q.Options.Count)
+                {
+                    studentChoice = FormatOption(q.Options[a.SelectedOptionIndex], a.SelectedOptionIndex);
+                }
+
+                string correctChoice = (q.CorrectOptionIndex >= 0 && q.CorrectOptionIndex < q.Options.Count)
+                    ? FormatOption(q.Options[q.CorrectOptionIndex], q.CorrectOptionIndex)
+                    : q.AnswerKey;
+
+                bool isEmpty = a == null || a.SelectedOptionIndex < 0;
+                bool isCorrect = !isEmpty && a!.SelectedOptionIndex == q.CorrectOptionIndex;
+
+                SelectedPaperItems.Add(new SubmissionQuestionItemViewModel
+                {
+                    QuestionNumber = number++,
+                    QuestionTypeBadge = "Çoktan Seçmeli",
+                    QuestionText = q.DisplayText,
+                    StudentAnswer = studentChoice,
+                    CorrectAnswer = correctChoice,
+                    StatusText = isEmpty ? "— Boş" : (isCorrect ? "✓ Doğru" : "✗ Yanlış"),
+                    StatusBackground = isEmpty ? "#FFFEF3C7" : (isCorrect ? "#FFDCFCE7" : "#FFFEE2E2"),
+                    StatusForeground = isEmpty ? "#FFB45309" : (isCorrect ? "#FF15803D" : "#FFB91C1C")
+                });
+            }
+            else if (q.Type == QuestionType.Classic)
+            {
+                string studentText = a != null && !string.IsNullOrWhiteSpace(a.Text)
+                    ? a.Text.Trim()
+                    : "Boş Bırakıldı";
+                bool isEmpty = a == null || string.IsNullOrWhiteSpace(a.Text);
+
+                SelectedPaperItems.Add(new SubmissionQuestionItemViewModel
+                {
+                    QuestionNumber = number++,
+                    QuestionTypeBadge = "Klasik",
+                    QuestionText = q.Text,
+                    StudentAnswer = studentText,
+                    CorrectAnswer = q.AnswerKey,
+                    StatusText = isEmpty ? "— Boş" : "Cevaplandı",
+                    StatusBackground = isEmpty ? "#FFFEF3C7" : "#FFE8F4FD",
+                    StatusForeground = isEmpty ? "#FFB45309" : "#FF0066CC"
+                });
+            }
+            else if (q.Type == QuestionType.Coding)
+            {
+                string studentCode = a != null && !string.IsNullOrWhiteSpace(a.Code)
+                    ? a.Code.Trim()
+                    : "Kod Yazılmadı";
+                bool isEmpty = a == null || string.IsNullOrWhiteSpace(a.Code);
+
+                string evalSummary = "";
+                if (a?.Evaluation != null)
+                {
+                    var ev = a.Evaluation;
+                    evalSummary = ev.Compiled
+                        ? $"{ev.CompilerOutput} (Geçen Test: {ev.PassedTests}/{ev.TotalTests})"
+                        : $"Derleme Hatası: {ev.CompilerOutput}";
+                }
+
+                SelectedPaperItems.Add(new SubmissionQuestionItemViewModel
+                {
+                    QuestionNumber = number++,
+                    QuestionTypeBadge = "Kodlama",
+                    QuestionText = q.Text,
+                    StudentAnswer = studentCode,
+                    CorrectAnswer = q.AnswerKey,
+                    IsCoding = true,
+                    CompilerOutput = evalSummary,
+                    StatusText = isEmpty ? "— Boş" : (a?.Evaluation?.Compiled == true ? "✓ Derlendi" : "Kod Gönderildi"),
+                    StatusBackground = isEmpty ? "#FFFEF3C7" : "#FFEAFBF0",
+                    StatusForeground = isEmpty ? "#FFB45309" : "#FF16A34A"
+                });
+            }
+        }
+    }
+
+    private static string FormatOption(string rawOption, int index)
+    {
+        char letter = (char)('A' + index);
+        string trimmed = rawOption.Trim();
+        if (trimmed.StartsWith($"{letter})", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith($"{letter}.", StringComparison.OrdinalIgnoreCase))
+        {
+            return trimmed;
+        }
+        return $"{letter}) {trimmed}";
     }
 }

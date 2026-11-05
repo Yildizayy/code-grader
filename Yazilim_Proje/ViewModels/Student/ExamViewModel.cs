@@ -33,6 +33,8 @@ public class OptionWrapper : ObservableObject
 /// </summary>
 public class QuestionAnswerViewModel : ObservableObject
 {
+    public const string DefaultStarterCode = "#include <stdio.h>\n\nint main() {\n    \n    return 0;\n}\n";
+
     public Question Question { get; }
 
     public bool IsMultipleChoice => Question.Type == QuestionType.MultipleChoice;
@@ -83,7 +85,7 @@ public class QuestionAnswerViewModel : ObservableObject
         }
     }
 
-    private string _code = "";
+    private string _code = DefaultStarterCode;
     public string Code
     {
         get => _code;
@@ -105,11 +107,17 @@ public class QuestionAnswerViewModel : ObservableObject
         get
         {
             if (IsMultipleChoice) return SelectedOptionIndex >= 0;
-            if (IsCoding) return !string.IsNullOrWhiteSpace(Code);
+            if (IsCoding)
+            {
+                return !string.IsNullOrWhiteSpace(Code) &&
+                       NormalizeCode(Code) != NormalizeCode(DefaultStarterCode);
+            }
             if (IsClassic) return !string.IsNullOrWhiteSpace(Text);
             return false;
         }
     }
+
+    private static string NormalizeCode(string s) => s.Replace("\r\n", "\n").Trim();
 
     public bool IsSkippedEmpty => IsVisited && !IsAnswered;
 
@@ -125,7 +133,14 @@ public class QuestionAnswerViewModel : ObservableObject
         {
             for (int i = 0; i < q.Options.Count; i++)
             {
-                var opt = new OptionWrapper { Text = q.Options[i], Index = i };
+                char letter = (char)('A' + i);
+                string rawOpt = q.Options[i]?.Trim() ?? "";
+                string displayOpt = (rawOpt.StartsWith($"{letter})", StringComparison.OrdinalIgnoreCase) ||
+                                     rawOpt.StartsWith($"{letter}.", StringComparison.OrdinalIgnoreCase))
+                    ? rawOpt
+                    : $"{letter}) {rawOpt}";
+
+                var opt = new OptionWrapper { Text = displayOpt, Index = i };
                 int captureIndex = i;
                 opt.PropertyChanged += (s, e) =>
                 {

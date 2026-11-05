@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Input;
 using ProgLab.Core;
@@ -12,18 +13,31 @@ namespace ProgLab.ViewModels.Instructor;
 /// - Soru ekleme ve DÜZENLEME (Update modu)
 /// - Soru metninde canlı ARAMA
 /// - Kategoriye göre FİLTRELEME
-/// - Çoktan seçmeli, Klasik ve Kodlama tipleri
+/// - Çoktan seçmeli (şık sayısı seçimi + A, B, C, D şablonu), Klasik ve Kodlama (hazır başlangıç koduyla cevap anahtarı) tipleri
 /// - Onay pencereli güvenli silme
 /// </summary>
 public class QuestionBankViewModel : ObservableObject
 {
+    public const string DefaultCodingAnswerKey =
+        "#include <stdio.h>\r\n\r\nint main() {\r\n    \r\n    return 0;\r\n}";
+
+    private static readonly Regex OptionLineRegex =
+        new(@"^\s*([A-Fa-f])\s*[\)\.\-\:]\s*(.*)$", RegexOptions.Compiled);
+
     private readonly IQuestionRepository _repo = AppServices.Questions;
     private readonly List<Question> _allQuestions = new();
+    private bool _isUpdatingTemplate;
 
     public ObservableCollection<Question> Questions { get; } = new();
     public ObservableCollection<string> ExistingCategories { get; } = new();
     public ObservableCollection<string> FilterCategories { get; } = new();
     public QuestionType[] Types { get; } = Enum.GetValues<QuestionType>();
+
+    // Çoktan seçmeli sorular için şık sayısı seçenekleri (2: A-B, 3: A-C, 4: A-D, 5: A-E)
+    public int[] OptionCounts { get; } = { 2, 3, 4, 5 };
+
+    // Cevap anahtarında şıkların aynı formatta (A) ..., B) ..., C) ..., D) ...) gösterilmesi
+    public ObservableCollection<string> AnswerChoiceOptions { get; } = new();
 
     private Question? _selected;
     public Question? Selected
@@ -34,10 +48,6 @@ public class QuestionBankViewModel : ObservableObject
             if (Set(ref _selected, value))
             {
                 OnPropertyChanged(nameof(HasSelectedQuestion));
-                if (value != null && !IsEditMode)
-                {
-                    // Seçilen soruyu incelemek veya düzenlemek için hazır tut
-                }
             }
         }
     }
@@ -94,11 +104,13 @@ public class QuestionBankViewModel : ObservableObject
         get => _newType;
         set
         {
+            var previousType = _newType;
             if (Set(ref _newType, value))
             {
                 OnPropertyChanged(nameof(IsMultipleChoice));
                 OnPropertyChanged(nameof(IsClassic));
                 OnPropertyChanged(nameof(IsCoding));
+                OnQuestionTypeChanged(previousType, value);
             }
         }
     }
@@ -107,17 +119,70 @@ public class QuestionBankViewModel : ObservableObject
     public bool IsClassic => NewType == QuestionType.Classic;
     public bool IsCoding => NewType == QuestionType.Coding;
 
+    private int _selectedOptionCount = 4;
+    public int SelectedOptionCount
+    {
+        get => _selectedOptionCount;
+        set
+        {
+            int clamped = Math.Clamp(value, 2, 5);
+            if (Set(ref _selectedOptionCount, clamped))
+            {
+                if (IsMultipleChoice && !_isUpdatingTemplate)
+                {
+                    ApplyMultipleChoiceTemplateToText();
+                    RefreshAnswerChoiceOptions();
+                }
+            }
+        }
+    }
+
+    private int _selectedCorrectOptionIndex = 0;
+    public int SelectedCorrectOptionIndex
+    {
+        get => _selectedCorrectOptionIndex;
+        set
+        {
+            if (Set(ref _selectedCorrectOptionIndex, value))
+            {
+                if (value >= 0)
+                    _newCorrectNumber = value + 1;
+            }
+        }
+    }
+
     private string _newCategory = "";
     public string NewCategory { get => _newCategory; set => Set(ref _newCategory, value); }
 
     private string _newText = "";
-    public string NewText { get => _newText; set => Set(ref _newText, value); }
+    public string NewText
+    {
+        get => _newText;
+        set
+        {
+            if (Set(ref _newText, value))
+            {
+                if (IsMultipleChoice && !_isUpdatingTemplate)
+                {
+                    RefreshAnswerChoiceOptions();
+                }
+            }
+        }
+    }
 
     private string _newOptions = "";
     public string NewOptions { get => _newOptions; set => Set(ref _newOptions, value); }
 
     private int _newCorrectNumber = 1;
-    public int NewCorrectNumber { get => _newCorrectNumber; set => Set(ref _newCorrectNumber, value); }
+    public int NewCorrectNumber
+    {
+        get => _newCorrectNumber;
+        set
+        {
+            if (Set(ref _newCorrectNumber, value))
+                SelectedCorrectOptionIndex = Math.Max(0, value - 1);
+        }
+    }
 
     private string _newAnswerKey = "";
     public string NewAnswerKey { get => _newAnswerKey; set => Set(ref _newAnswerKey, value); }
@@ -143,6 +208,11 @@ public class QuestionBankViewModel : ObservableObject
 
     public QuestionBankViewModel()
     {
+        if (AppServices.CurrentUser != null && AppServices.CurrentUser.Role != UserRole.Student && AppServices.CurrentUser.Role != UserRole.Instructor)
+        {
+            throw new UnauthorizedAccessException("Yetkisiz erişim.");
+        }
+
         if (AppServices.CurrentUser != null && AppServices.CurrentUser.Role != UserRole.Instructor)
         {
             AppServices.Logs.Log($"Yetkisiz erişim engellendi: '{AppServices.CurrentUser.Username}' Soru Bankasına erişmeye çalıştı!");
@@ -157,7 +227,144 @@ public class QuestionBankViewModel : ObservableObject
         ClearFilterCommand = new RelayCommand(ClearFilter);
 
         Reload();
+        InitializeFormForCurrentType();
     }
+
+    private void OnQuestionTypeChanged(QuestionType previousType, QuestionType newType)
+    {
+        if (_isUpdatingTemplate) return;
+
+        // Çoktan seçmeliden başka bir türe geçilirken şablon A) B) C) D) satırlarını soru metninden temizle
+        if (previousType == QuestionType.MultipleChoice && newType != QuestionType.MultipleChoice)
+        {
+            var (stem, _) = ParseMultipleChoiceText(NewText);
+            _isUpdatingTemplate = true;
+            NewText = stem;
+            _isUpdatingTemplate = false;
+        }
+
+        if (newType == QuestionType.MultipleChoice)
+        {
+            ApplyMultipleChoiceTemplateToText();
+            RefreshAnswerChoiceOptions();
+        }
+        else if (newType == QuestionType.Coding)
+        {
+            if (string.IsNullOrWhiteSpace(NewAnswerKey))
+            {
+                NewAnswerKey = DefaultCodingAnswerKey;
+            }
+        }
+        else if (newType == QuestionType.Classic)
+        {
+            if (NormalizeLineEndings(NewAnswerKey) == NormalizeLineEndings(DefaultCodingAnswerKey))
+            {
+                NewAnswerKey = "";
+            }
+        }
+    }
+
+    private void InitializeFormForCurrentType()
+    {
+        if (IsMultipleChoice)
+        {
+            ApplyMultipleChoiceTemplateToText();
+            RefreshAnswerChoiceOptions();
+        }
+        else if (IsCoding)
+        {
+            NewAnswerKey = DefaultCodingAnswerKey;
+        }
+    }
+
+    /// <summary>
+    /// Soru metni içerisine seçilen şık sayısına göre A), B), C), D)... şablonunu yerleştirir.
+    /// Kullanıcının yazdığı soru kökünü ve mevcut şık metinlerini korur.
+    /// </summary>
+    private void ApplyMultipleChoiceTemplateToText()
+    {
+        var (stem, optionMap) = ParseMultipleChoiceText(NewText);
+        var lines = new List<string>();
+
+        if (!string.IsNullOrWhiteSpace(stem))
+        {
+            lines.Add(stem.TrimEnd());
+        }
+        else
+        {
+            // Soru metni için üstte boş satır bırak
+            lines.Add("");
+        }
+
+        for (int i = 0; i < SelectedOptionCount; i++)
+        {
+            char letter = (char)('A' + i);
+            string existingVal = optionMap.TryGetValue(i, out var val) ? val : "";
+            lines.Add($"{letter}) {existingVal}");
+        }
+
+        _isUpdatingTemplate = true;
+        NewText = string.Join(Environment.NewLine, lines);
+        _isUpdatingTemplate = false;
+    }
+
+    /// <summary>
+    /// Cevap anahtarındaki şık listesini (A) ..., B) ..., C) ..., D) ...) soru metnindeki şıklarla aynı formatta günceller.
+    /// </summary>
+    private void RefreshAnswerChoiceOptions()
+    {
+        var (_, optionMap) = ParseMultipleChoiceText(NewText);
+        int previousIndex = SelectedCorrectOptionIndex >= 0 ? SelectedCorrectOptionIndex : 0;
+
+        AnswerChoiceOptions.Clear();
+        for (int i = 0; i < SelectedOptionCount; i++)
+        {
+            char letter = (char)('A' + i);
+            string text = optionMap.TryGetValue(i, out var val) && !string.IsNullOrWhiteSpace(val)
+                ? $"{letter}) {val.Trim()}"
+                : $"{letter})";
+            AnswerChoiceOptions.Add(text);
+        }
+
+        SelectedCorrectOptionIndex = Math.Clamp(previousIndex, 0, Math.Max(0, SelectedOptionCount - 1));
+    }
+
+    private static (string Stem, Dictionary<int, string> Options) ParseMultipleChoiceText(string rawText)
+    {
+        var stemLines = new List<string>();
+        var options = new Dictionary<int, string>();
+        bool seenAnyOption = false;
+
+        if (!string.IsNullOrEmpty(rawText))
+        {
+            var lines = rawText.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
+            foreach (var line in lines)
+            {
+                var match = OptionLineRegex.Match(line);
+                if (match.Success)
+                {
+                    char letter = char.ToUpperInvariant(match.Groups[1].Value[0]);
+                    int idx = letter - 'A';
+                    if (idx >= 0 && idx < 6)
+                    {
+                        seenAnyOption = true;
+                        options[idx] = match.Groups[2].Value.Trim();
+                        continue;
+                    }
+                }
+
+                if (!seenAnyOption)
+                {
+                    stemLines.Add(line);
+                }
+            }
+        }
+
+        string stem = string.Join(Environment.NewLine, stemLines).Trim();
+        return (stem, options);
+    }
+
+    private static string NormalizeLineEndings(string s) => (s ?? "").Replace("\r\n", "\n").Trim();
 
     private void Reload()
     {
@@ -220,22 +427,48 @@ public class QuestionBankViewModel : ObservableObject
         IsEditMode = true;
         _editingQuestionId = Selected.Id;
 
+        _isUpdatingTemplate = true;
         NewType = Selected.Type;
         NewCategory = Selected.Category;
-        NewText = Selected.Text;
-        NewAnswerKey = Selected.AnswerKey;
         NewTimeComplexity = Selected.ExpectedTimeComplexity;
         NewSpaceComplexity = Selected.ExpectedSpaceComplexity;
 
         if (Selected.Type == QuestionType.MultipleChoice)
         {
-            NewOptions = string.Join(Environment.NewLine, Selected.Options);
-            NewCorrectNumber = Selected.CorrectOptionIndex + 1;
+            int count = Selected.Options.Count >= 2 ? Math.Clamp(Selected.Options.Count, 2, 5) : 4;
+            _selectedOptionCount = count;
+            OnPropertyChanged(nameof(SelectedOptionCount));
+
+            var lines = new List<string> { Selected.Text.Trim() };
+            for (int i = 0; i < count; i++)
+            {
+                char letter = (char)('A' + i);
+                string rawOpt = i < Selected.Options.Count ? Selected.Options[i].Trim() : "";
+                var m = OptionLineRegex.Match(rawOpt);
+                string cleanOpt = m.Success ? m.Groups[2].Value.Trim() : rawOpt;
+                lines.Add($"{letter}) {cleanOpt}");
+            }
+
+            NewText = string.Join(Environment.NewLine, lines);
+            NewAnswerKey = "";
+            _isUpdatingTemplate = false;
+
+            RefreshAnswerChoiceOptions();
+            SelectedCorrectOptionIndex = Math.Clamp(Selected.CorrectOptionIndex, 0, count - 1);
+        }
+        else if (Selected.Type == QuestionType.Coding)
+        {
+            NewText = Selected.Text;
+            NewAnswerKey = string.IsNullOrWhiteSpace(Selected.AnswerKey)
+                ? DefaultCodingAnswerKey
+                : Selected.AnswerKey;
+            _isUpdatingTemplate = false;
         }
         else
         {
-            NewOptions = "";
-            NewCorrectNumber = 1;
+            NewText = Selected.Text;
+            NewAnswerKey = Selected.AnswerKey;
+            _isUpdatingTemplate = false;
         }
 
         SetStatus($"Soru #{_editingQuestionId} düzenleme moduna alındı.", false);
@@ -253,53 +486,75 @@ public class QuestionBankViewModel : ObservableObject
     {
         SetStatus("", false);
 
-        if (string.IsNullOrWhiteSpace(NewText))
-        {
-            SetStatus("Lütfen soru metnini yazın.", true);
-            return;
-        }
-
         var q = new Question
         {
             Id = IsEditMode ? _editingQuestionId : 0,
             Type = NewType,
             Category = string.IsNullOrWhiteSpace(NewCategory) ? "Genel" : NewCategory.Trim(),
-            Text = NewText.Trim(),
-            AnswerKey = NewAnswerKey.Trim(),
             ExpectedTimeComplexity = NewTimeComplexity.Trim(),
             ExpectedSpaceComplexity = NewSpaceComplexity.Trim(),
         };
 
         if (NewType == QuestionType.MultipleChoice)
         {
-            var options = NewOptions
-                .Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.RemoveEmptyEntries)
-                .Select(o => o.Trim())
-                .Where(o => !string.IsNullOrEmpty(o))
-                .ToList();
-
-            if (options.Count < 2)
+            var (stem, optionMap) = ParseMultipleChoiceText(NewText);
+            if (string.IsNullOrWhiteSpace(stem))
             {
-                SetStatus("Çoktan seçmeli soru için en az 2 şık girmelisiniz.", true);
+                SetStatus("Lütfen şıkların üst kısmına soru metnini yazın.", true);
                 return;
             }
 
-            if (NewCorrectNumber < 1 || NewCorrectNumber > options.Count)
+            var options = new List<string>();
+            for (int i = 0; i < SelectedOptionCount; i++)
             {
-                SetStatus($"Doğru şık numarası 1 ile {options.Count} arasında olmalıdır.", true);
-                return;
+                char letter = (char)('A' + i);
+                if (!optionMap.TryGetValue(i, out var optText) || string.IsNullOrWhiteSpace(optText))
+                {
+                    SetStatus($"Lütfen {letter}) şıkkını doldurun.", true);
+                    return;
+                }
+                options.Add($"{letter}) {optText.Trim()}");
             }
 
+            int correctIdx = Math.Clamp(SelectedCorrectOptionIndex, 0, options.Count - 1);
+            q.Text = stem;
             q.Options = options;
-            q.CorrectOptionIndex = NewCorrectNumber - 1;
+            q.CorrectOptionIndex = correctIdx;
+            q.AnswerKey = options[correctIdx];
         }
         else if (NewType == QuestionType.Classic)
         {
+            if (string.IsNullOrWhiteSpace(NewText))
+            {
+                SetStatus("Lütfen soru metnini yazın.", true);
+                return;
+            }
+
             if (string.IsNullOrWhiteSpace(NewAnswerKey))
             {
                 SetStatus("Klasik soru için cevap anahtarı metnini girmelisiniz.", true);
                 return;
             }
+
+            q.Text = NewText.Trim();
+            q.AnswerKey = NewAnswerKey.Trim();
+        }
+        else if (NewType == QuestionType.Coding)
+        {
+            if (string.IsNullOrWhiteSpace(NewText))
+            {
+                SetStatus("Lütfen soru metnini yazın.", true);
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(NewAnswerKey))
+            {
+                SetStatus("Kodlama sorusu için cevap anahtarı kodunu girmelisiniz.", true);
+                return;
+            }
+
+            q.Text = NewText.Trim();
+            q.AnswerKey = NewAnswerKey.Trim();
         }
 
         try
@@ -370,12 +625,21 @@ public class QuestionBankViewModel : ObservableObject
 
     private void ClearForm()
     {
+        _isUpdatingTemplate = true;
         NewText = "";
         NewOptions = "";
-        NewAnswerKey = "";
         NewCorrectNumber = 1;
+        SelectedCorrectOptionIndex = 0;
         NewTimeComplexity = "";
         NewSpaceComplexity = "";
+        NewAnswerKey = IsCoding ? DefaultCodingAnswerKey : "";
+        _isUpdatingTemplate = false;
+
+        if (IsMultipleChoice)
+        {
+            ApplyMultipleChoiceTemplateToText();
+            RefreshAnswerChoiceOptions();
+        }
     }
 
     private void SetStatus(string message, bool isError)

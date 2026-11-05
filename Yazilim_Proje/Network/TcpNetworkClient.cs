@@ -295,6 +295,8 @@ public class TcpNetworkClient : INetworkClient, IDisposable
         }
     }
 
+    Task INetworkClient.SubmitAsync(Submission submission) => SubmitAsync(submission);
+
     private async Task FlushPendingAsync()
     {
         while (true)

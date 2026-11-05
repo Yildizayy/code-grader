@@ -104,7 +104,7 @@
                                     </Border>
                                     <TextBlock Text="{Binding Category, StringFormat='Kategori: {0}'}" Foreground="#FF777777" FontSize="11" VerticalAlignment="Center"/>
                                 </DockPanel>
-                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="13" Foreground="#FF222222" Margin="0,2,0,0"/>
+                                <TextBlock Text="{Binding DisplayText}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="13" Foreground="#FF222222" Margin="0,2,0,0"/>
                             </StackPanel>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
@@ -128,32 +128,53 @@
                     <TextBlock Text="Kategori (Yazın veya Seçin):" FontWeight="SemiBold" Margin="0,0,0,3"/>
                     <ComboBox ItemsSource="{Binding ExistingCategories}" Text="{Binding NewCategory, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" Margin="0,0,0,8"/>
 
-                    <TextBlock Text="Soru Metni:" FontWeight="SemiBold" Margin="0,0,0,3"/>
-                    <TextBox Text="{Binding NewText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" MinHeight="70" TextWrapping="Wrap" Margin="0,0,0,10"/>
-
-                    <!-- Çoktan Seçmeli Alanları -->
-                    <StackPanel Visibility="{Binding IsMultipleChoice, Converter={StaticResource BoolToVis}}">
-                        <TextBlock Text="Şıklar (Her satıra bir şık yazın):" FontWeight="SemiBold" Margin="0,0,0,3"/>
-                        <TextBox Text="{Binding NewOptions, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" MinHeight="80" Margin="0,0,0,8" ToolTip="Örnek:&#x0a;A şıkkı&#x0a;B şıkkı&#x0a;C şıkkı"/>
-
-                        <TextBlock Text="Doğru Şık Numarası (1'den başlar):" FontWeight="SemiBold" Margin="0,0,0,3"/>
-                        <TextBox Text="{Binding NewCorrectNumber, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" ToolTip="Örn: 1. şık doğruysa 1 yazın"/>
+                    <!-- Çoktan Seçmeli: Şık Sayısı Seçimi -->
+                    <StackPanel Visibility="{Binding IsMultipleChoice, Converter={StaticResource BoolToVis}}" Margin="0,0,0,8">
+                        <TextBlock Text="Şık Sayısı:" FontWeight="SemiBold" Margin="0,0,0,3"/>
+                        <ComboBox ItemsSource="{Binding OptionCounts}" SelectedItem="{Binding SelectedOptionCount}" ToolTip="Soru için şık sayısını seçin (örn: 4 -> A, B, C, D)"/>
                     </StackPanel>
 
-                    <!-- Klasik Soru Alanları -->
+                    <TextBlock Text="Soru Metni:" FontWeight="SemiBold" Margin="0,0,0,3"/>
+                    <TextBox Text="{Binding NewText, UpdateSourceTrigger=PropertyChanged}"
+                             AcceptsReturn="True"
+                             MinHeight="110"
+                             TextWrapping="Wrap"
+                             VerticalScrollBarVisibility="Auto"
+                             Margin="0,0,0,10"
+                             ToolTip="Çoktan seçmeli sorularda üst satıra soruyu, A) B) C) D) satırlarına şıkları yazın."/>
+
+                    <!-- Çoktan Seçmeli: Cevap Anahtarı (A, B, C, D Formatında) -->
+                    <StackPanel Visibility="{Binding IsMultipleChoice, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="Cevap Anahtarı (Doğru Şık):" FontWeight="SemiBold" Margin="0,0,0,3"/>
+                        <ComboBox ItemsSource="{Binding AnswerChoiceOptions}"
+                                  SelectedIndex="{Binding SelectedCorrectOptionIndex, Mode=TwoWay}"
+                                  Margin="0,0,0,10"
+                                  ToolTip="Doğru şıkkı seçin (A, B, C, D...)"/>
+                    </StackPanel>
+
+                    <!-- Klasik Soru: Cevap Anahtarı -->
                     <StackPanel Visibility="{Binding IsClassic, Converter={StaticResource BoolToVis}}">
                         <TextBlock Text="Cevap Anahtarı Metni (Puanlama Kriteri):" FontWeight="SemiBold" Margin="0,0,0,3"/>
-                        <TextBox Text="{Binding NewAnswerKey, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" MinHeight="70" TextWrapping="Wrap" Margin="0,0,0,10"
+                        <TextBox Text="{Binding NewAnswerKey, UpdateSourceTrigger=PropertyChanged}"
+                                 AcceptsReturn="True"
+                                 MinHeight="80"
+                                 TextWrapping="Wrap"
+                                 VerticalScrollBarVisibility="Auto"
+                                 Margin="0,0,0,10"
                                  ToolTip="Puanlamada anahtar kelime eşleşmesinde kullanılacak doğru cevap özeti"/>
                     </StackPanel>
 
-                    <!-- Kodlama Sorusu Alanları -->
+                    <!-- Kodlama Sorusu: Cevap Anahtarı (Öğrenci arayüzündeki hazır C kodu başlangıcıyla) -->
                     <StackPanel Visibility="{Binding IsCoding, Converter={StaticResource BoolToVis}}">
-                        <TextBlock Text="Beklenen Zaman Karmaşıklığı (Opsiyonel):" FontWeight="SemiBold" Margin="0,0,0,3"/>
-                        <TextBox Text="{Binding NewTimeComplexity, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" ToolTip="Örn: O(n) veya O(n log n)"/>
-
-                        <TextBlock Text="Beklenen Alan Karmaşıklığı (Opsiyonel):" FontWeight="SemiBold" Margin="0,0,0,3"/>
-                        <TextBox Text="{Binding NewSpaceComplexity, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" ToolTip="Örn: O(1) veya O(n)"/>
+                        <TextBlock Text="Cevap Anahtarı Metni (C Kodu):" FontWeight="SemiBold" Margin="0,0,0,3"/>
+                        <TextBox Text="{Binding NewAnswerKey, UpdateSourceTrigger=PropertyChanged}"
+                                 AcceptsReturn="True"
+                                 MinHeight="130"
+                                 TextWrapping="Wrap"
+                                 VerticalScrollBarVisibility="Auto"
+                                 FontFamily="Consolas"
+                                 Margin="0,0,0,10"
+                                 ToolTip="Kodlama sorusu için doğru C kodu cevap anahtarı"/>
                     </StackPanel>
 
                     <Button Content="{Binding SaveButtonText}" Command="{Binding AddCommand}" Background="#FF0066CC" Foreground="White" FontWeight="Bold" Padding="0,8" Margin="0,6,0,0"/>
