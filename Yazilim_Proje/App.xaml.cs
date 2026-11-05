@@ -1,7 +1,11 @@
+using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
+using ProgLab.Core;
+using ProgLab.Models;
 using ProgLab.Services;
-using ProgLab.ViewModels;
-using ProgLab.Views;
+using ProgLab.ViewModels.Student;
+using ProgLab.Views.Student;
 
 namespace ProgLab;
 

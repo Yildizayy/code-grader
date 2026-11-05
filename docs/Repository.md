@@ -49,9 +49,40 @@ Cevap alanları: çoktan seçmeli için `SelectedOptionIndex` (şık sırası, 0
 Tüm repository metotları ortak bir `lock` (`DbConnectionFactory.SyncRoot`) içinde çalışır; aynı anda gelen öğrenci gönderimleri sıraya girer.
 Her bağlantıda `PRAGMA foreign_keys=ON`, `journal_mode=WAL` ve `busy_timeout=5000` ayarlanır. Çok adımlı kayıtlar (soru+şıklar, gönderim+cevaplar) **tek transaction**'dadır, yarım kayıt kalmaz.
 
-## Henüz SQLite olmayanlar
+## IAuthService: `AppServices.Auth` (SqliteAuthService)
 
-`Auth` (giriş) ve `Logs` hâlâ `InMemory`. Bunlar sonraki adımda (Hafta 2–4) geçecek; kullanıcı Id'leri veritabanındaki ile aynı (1 = hoca, 2 = ogrenci) olduğu için gönderimler şimdiden çalışır.
+- `Login(username, password)`: PBKDF2 + salt ile doğrular. Başarılıysa `User` nesnesi döner, hatalıysa `null`.
+- `Register(username, password, fullName, role, className)`: Yeni kullanıcı kaydı açar. Şifre PBKDF2 hashlenerek saklanır.
+
+## ILogService: `AppServices.Logs` (SqliteLogService)
+
+- `Log(message)`: Olayı hem `Logs` tablosuna hem de fiziksel `%LocalAppData%\ProgLab\logs\proglab.log` dosyasına yazar.
+- `GetAll()`: Tüm logları kronolojik sırayla döner (en yeni kayıtlar en üstte).
+- `GetRecent(limit)`: En son kaydedilen logları döner.
+
+Kaydedilen zorunlu olaylar:
+1. Başarılı giriş / çıkış
+2. Başarısız giriş denemeleri ve 5 denemede 30 sn hesap kilitleme
+3. Soru ekleme / silme
+4. Sınav oluşturma / silme / dağıtma
+5. Sınav gönderim tarih-saati (`Submissions.SubmittedAt` + detaylı log)
+6. Yetkisiz rol erişim girişimleri
+
+## Eğitmen Log Yönetimi Ekranı (`LogsView`)
+
+Eğitmen ana menüsünde **Sistem Logları** başlığı altında yer alır:
+- Öğrencilerin tüm sınav gönderim tarih ve saatlerini ayrıntılı olarak listeler.
+- Arama kutusu ile öğrenci adı, sınav adı veya işlem filtrelenebilir.
+- **"Sadece Sınav Gönderimleri"** filtresi ile yalnızca öğrenci teslimleri görülebilir.
+- **"Log Dosyasını Aç (.log)"** butonu ile diskteki fiziksel log dosyası doğrudan Not Defteri ile açılabilir.
+
+## Oturum Yönetimi & Rol Kontrolü
+
+- **Tek Noktadan Oturum**: `AppServices.CurrentUser` o an giriş yapmış kullanıcıyı tutar. Çıkış yapıldığında oturum temizlenir (`null`) ve `LoginWindow` ekranına dönülür.
+- **Rol Kontrolü (Güvenlik)**: 
+  - Öğrenci, eğitmen ekranlarına (`QuestionBank`, `ExamManager`, `Results`, `Logs`) erişemez.
+  - Eğitmen, öğrenci sınav çözme ekranlarına (`StudentHome`, `Exam`) erişemez.
+  - Yetkisiz geçişler hem `MainViewModel.Navigate` seviyesinde engellenir hem de ViewModel kurucularında `UnauthorizedAccessException` fırlatılarak `Logs` tablosuna yazılır.
 
 ## Dosyalar
 
@@ -59,6 +90,12 @@ Her bağlantıda `PRAGMA foreign_keys=ON`, `journal_mode=WAL` ve `busy_timeout=5
 |---|---|
 | `Data/Schema.sql` | Tablolar (exe içine gömülür) |
 | `Data/DbConnectionFactory.cs` | Bağlantı, PRAGMA'lar, otomatik kurulum, lock |
-| `Data/SeedData.cs` | Örnek veriler |
-| `Data/Sqlite*Repository.cs` | Üç repository |
-| `Data/PasswordHasher.cs` | PBKDF2 hash/doğrulama |
+| `Data/SeedData.cs` | Örnek veriler (1 eğitmen, 3 öğrenci, örnek sorular) |
+| `Data/SqliteQuestionRepository.cs` | Soru bankası veritabanı erişimi |
+| `Data/SqliteExamRepository.cs` | Sınav veritabanı erişimi |
+| `Data/SqliteSubmissionRepository.cs` | Gönderim ve cevaplar erişimi |
+| `Data/SqliteAuthService.cs` | PBKDF2 tabanlı kimlik doğrulama servisi |
+| `Data/SqliteLogService.cs` | Olay ve denetim log servisi (SQLite + Dosya) |
+| `Data/PasswordHasher.cs` | PBKDF2 (Rfc2898DeriveBytes) hash/doğrulama |
+| `ViewModels/Instructor/LogsViewModel.cs` | Eğitmen log arayüzü görünüm modeli |
+| `Views/Instructor/LogsView.xaml` | Eğitmen log arayüzü görsel tasarımı |

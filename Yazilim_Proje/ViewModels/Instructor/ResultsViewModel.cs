@@ -10,20 +10,16 @@ namespace ProgLab.ViewModels.Instructor;
 public class ResultsViewModel : ObservableObject
 {
     public ObservableCollection<Submission> Submissions { get; } = new();
-    private Submission? _selectedSubmission;
-    /// <summary>
-    /// Hocanın tablodan tıkladığı öğrenciyi ve onun detaylı cevaplarını tutar.
-    /// </summary>
-    public Submission? SelectedSubmission
-    {
-        get => _selectedSubmission;
-        set => Set(ref _selectedSubmission, value);
-    }
-    
     public ICommand RefreshCommand { get; }
 
     public ResultsViewModel()
     {
+        if (AppServices.CurrentUser != null && AppServices.CurrentUser.Role != UserRole.Instructor)
+        {
+            AppServices.Logs.Log($"Yetkisiz erişim engellendi: '{AppServices.CurrentUser.Username}' Sonuçlar ekranına erişmeye çalıştı!");
+            throw new UnauthorizedAccessException("Bu ekrana yalnızca eğitmenler erişebilir.");
+        }
+
         RefreshCommand = new RelayCommand(Reload);
         Reload();
     }

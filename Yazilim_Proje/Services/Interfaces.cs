@@ -10,6 +10,8 @@ namespace ProgLab.Services;
 public interface IAuthService
 {
     User? Login(string username, string password);
+    (bool Success, string Message) Register(string username, string password, string fullName, UserRole role = UserRole.Student, string? className = null, string? email = null);
+    (bool Success, string Message) ResetPassword(string username, string newPassword);
 }
 
 /// <summary>Kişi 1: veritabanı erişim katmanı (Repository).</summary>
@@ -26,6 +28,7 @@ public interface IExamRepository
 {
     IReadOnlyList<Exam> GetAll();
     void Add(Exam e);
+    void Update(Exam e);
     void Delete(int id);
 }
 
@@ -46,23 +49,16 @@ public interface ILogService
 public interface INetworkServer
 {
     Task StartAsync(int port);
-    void Stop(); 
     Task BroadcastExamAsync(Exam exam);
     event Action<Submission>? SubmissionReceived;
-    event Action<int>? ClientCountChanged; 
 }
 
 /// <summary>Kişi 2: öğrenci tarafı istemci.</summary>
 public interface INetworkClient
 {
     Task ConnectAsync(string ip, int port);
-    Task<bool> SubmitAsync(Submission submission); // Task -> Task<bool> oldu
-    void Disconnect();
+    Task SubmitAsync(Submission submission);
     event Action<Exam>? ExamReceived;
-    event Action<bool>? ConnectionStateChanged;  // YENİ
-    event Action<string>? SubmissionRejected;    // YENİ
-    event Action? SubmissionAccepted; //yeni
-
 }
 
 /// <summary>Kişi 4: C kodu derleme, test ve karmaşıklık analizi motoru.</summary>

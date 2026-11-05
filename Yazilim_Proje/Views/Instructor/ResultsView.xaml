@@ -4,7 +4,7 @@
     <DockPanel>
         <TextBlock DockPanel.Dock="Top" Text="Sonuçlar" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,8"/>
         <Button DockPanel.Dock="Top" Content="Yenile" Command="{Binding RefreshCommand}" HorizontalAlignment="Left"/>
-        <DataGrid ItemsSource="{Binding Submissions}" SelectedItem="{Binding SelectedSubmission}" AutoGenerateColumns="False" IsReadOnly="True">
+        <DataGrid ItemsSource="{Binding Submissions}" AutoGenerateColumns="False" IsReadOnly="True">
             <DataGrid.Columns>
                 <DataGridTextColumn Header="Öğrenci" Binding="{Binding StudentName}" Width="*"/>
                 <DataGridTextColumn Header="Sınav No" Binding="{Binding ExamId}"/>
