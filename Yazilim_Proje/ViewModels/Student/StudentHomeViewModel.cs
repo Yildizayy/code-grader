@@ -11,9 +11,8 @@ namespace ProgLab.ViewModels.Student;
 
 /// <summary>
 /// Kişi 4: Öğrenci Bekleme ve Sınav Seçim Ekranı ViewModel Mantığı.
-/// Sadece hocanın yayınladığı (IsPublished) sınavlar listelenir.
-/// Hoca "Hoca Başlatsın" seçtiyse ve "Başlat"a bastıysa (IsStarted), öğrencinin ekranında
-/// "Sınava Başla" butonu aktifleşir; sınav yalnızca öğrenci butona tıkladığında başlar.
+/// TCP ağı üzerinden hocanın yayınladığı sınavlar canlı olarak dinlenir.
+/// Hoca "Başlat"a bastığında butonu aktifleşir; sınav öğrenci butona tıkladığında başlar.
 /// </summary>
 public class StudentHomeViewModel : ObservableObject
 {
@@ -34,8 +33,40 @@ public class StudentHomeViewModel : ObservableObject
         set => Set(ref _selectedExam, value);
     }
 
+    // Ağ ve Sunucu Bağlantısı (Aynı ağdan hocaya bağlanabilmek için)
+    private string _serverIp = AppServices.ServerIp;
+    public string ServerIp
+    {
+        get => _serverIp;
+        set
+        {
+            if (Set(ref _serverIp, value))
+            {
+                AppServices.ServerIp = value;
+            }
+        }
+    }
+
+    private bool _isConnected = AppServices.TcpClient.IsConnected;
+    public bool IsConnected
+    {
+        get => _isConnected;
+        set
+        {
+            if (Set(ref _isConnected, value))
+            {
+                OnPropertyChanged(nameof(ConnectionStatusText));
+                OnPropertyChanged(nameof(ConnectionStatusColor));
+            }
+        }
+    }
+
+    public string ConnectionStatusText => IsConnected ? "Ağa Bağlandı" : "Bağlantı Yok";
+    public string ConnectionStatusColor => IsConnected ? "#2ECC71" : "#E74C3C";
+
     public ICommand StartCommand { get; }
     public ICommand StartExamCommand => StartCommand;
+    public ICommand ConnectCommand { get; }
 
     public StudentHomeViewModel(Action<ObservableObject> navigate)
     {
@@ -46,17 +77,83 @@ public class StudentHomeViewModel : ObservableObject
         }
 
         _navigate = navigate;
+
         StartCommand = new RelayCommand(p =>
         {
             if (p is Exam exam)
                 TryStartExam(exam);
         });
 
+        ConnectCommand = new RelayCommand(async () => await ConnectToServerAsync());
+
+        // TCP ağı üzerinden sınav dağıtımını dinle
+        AppServices.Client.ExamReceived += OnExamReceivedFromNetwork;
+        AppServices.TcpClient.ConnectionStateChanged += OnConnectionStateChanged;
+
         RefreshPublishedExams();
+
+        // Arka planda sunucuya bağlanmayı dene
+        _ = ConnectToServerAsync();
 
         _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _pollTimer.Tick += (_, _) => PollExams();
         _pollTimer.Start();
+    }
+
+    private void OnConnectionStateChanged(bool connected)
+    {
+        System.Windows.Application.Current?.Dispatcher?.Invoke(() =>
+        {
+            IsConnected = connected;
+        });
+    }
+
+    private async Task ConnectToServerAsync()
+    {
+        try
+        {
+            await AppServices.Client.ConnectAsync(ServerIp, AppServices.DefaultPort);
+            IsConnected = AppServices.TcpClient.IsConnected;
+        }
+        catch (Exception ex)
+        {
+            IsConnected = false;
+            AppServices.Logs.Log($"Öğrenci sunucuya bağlanamadı ({ServerIp}:{AppServices.DefaultPort}): {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// TCP ağı üzerinden hocanın yayınladığı veya başlattığı sınav geldiğinde WPF UI listesine dahil edilir.
+    /// </summary>
+    private void OnExamReceivedFromNetwork(Exam exam)
+    {
+        // Gelen sınavı yerel önbelleğe/veritabanına da güncelleyelim ki sınav çözülürken sorular açılabilsin
+        try
+        {
+            AppServices.Exams.Update(exam);
+        }
+        catch
+        {
+            try { AppServices.Exams.Add(exam); } catch { }
+        }
+
+        // WPF UI thread güncellemesi
+        System.Windows.Application.Current?.Dispatcher?.Invoke(() =>
+        {
+            var existing = Exams.FirstOrDefault(e => e.Id == exam.Id);
+            if (existing == null)
+            {
+                Exams.Add(exam);
+                SelectedExam = exam;
+            }
+            else
+            {
+                int index = Exams.IndexOf(existing);
+                Exams[index] = exam;
+                if (SelectedExam?.Id == exam.Id)
+                    SelectedExam = exam;
+            }
+        });
     }
 
     private void PollExams()
@@ -67,8 +164,7 @@ public class StudentHomeViewModel : ObservableObject
             return;
         }
 
-        // Hocanın yayınladığı ve başlattığı sınavların durumunu (buton aktifliğini) canlı günceller.
-        // Sınav otomatik başlamaz; öğrenci aktifleşen "Sınava Başla" butonuna kendisi tıklar.
+        IsConnected = AppServices.TcpClient.IsConnected;
         RefreshPublishedExams();
     }
 
@@ -181,6 +277,8 @@ public class StudentHomeViewModel : ObservableObject
 
         _isNavigatingToExam = true;
         _pollTimer.Stop();
+        AppServices.Client.ExamReceived -= OnExamReceivedFromNetwork;
+        AppServices.TcpClient.ConnectionStateChanged -= OnConnectionStateChanged;
         _navigate(new ExamViewModel(exam, () => _navigate(new StudentHomeViewModel(_navigate))));
     }
 }

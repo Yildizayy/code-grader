@@ -84,8 +84,34 @@ public class ResultsViewModel : ObservableObject
     {
         int? previousId = SelectedSubmission?.Id;
         Submissions.Clear();
-        foreach (var s in AppServices.Submissions.GetAll())
+
+        var allExams = AppServices.Exams.GetAll().ToDictionary(e => e.Id);
+        var allSubmissions = AppServices.Submissions.GetAll();
+
+        foreach (var s in allSubmissions)
+        {
+            // Eğer sınav ve sorular mevcutsa, klasik soru puanlamasıyla puanı güncelle
+            if (allExams.TryGetValue(s.ExamId, out var exam))
+            {
+                var questions = exam.QuestionIds
+                    .Select(id => AppServices.Questions.GetById(id))
+                    .Where(q => q != null)
+                    .Cast<Question>()
+                    .ToList();
+
+                if (questions.Count > 0)
+                {
+                    double recalculation = AppServices.Scoring.Score(exam, questions, s.Answers, AppServices.Weights);
+                    if (Math.Abs(s.Score - recalculation) > 0.05)
+                    {
+                        s.Score = recalculation;
+                        try { AppServices.Submissions.Add(s); } catch { }
+                    }
+                }
+            }
+
             Submissions.Add(s);
+        }
 
         if (previousId.HasValue)
             SelectedSubmission = Submissions.FirstOrDefault(s => s.Id == previousId.Value);
@@ -108,7 +134,7 @@ public class ResultsViewModel : ObservableObject
             : $"Sınav #{submission.ExamId}";
 
         SelectedPaperSummary =
-            $"Öğrenci: {submission.StudentName}   |   Puan: {submission.Score:F1}   |   Gönderim: {submission.SubmittedAt:dd.MM.yyyy HH:mm:ss}";
+            $"Öğrenci: {submission.StudentName}   |   Toplam Puan: {submission.Score:F1}   |   Gönderim: {submission.SubmittedAt:dd.MM.yyyy HH:mm:ss}";
 
         // Sınavdaki soru sırasını baz al; sınav silinmişse veya farklı soru varsa gönderimdeki cevapları da ekle
         var questionIds = new List<int>();
@@ -177,6 +203,38 @@ public class ResultsViewModel : ObservableObject
                     : "Boş Bırakıldı";
                 bool isEmpty = a == null || string.IsNullOrWhiteSpace(a.Text);
 
+                double similarity = isEmpty ? 0.0 : ScoringService.CalculateClassicScoreStatic(studentText, q.AnswerKey);
+                int percent = (int)Math.Round(similarity * 100);
+
+                string statusText;
+                string bg;
+                string fg;
+
+                if (isEmpty)
+                {
+                    statusText = "— Boş";
+                    bg = "#FFFEF3C7";
+                    fg = "#FFB45309";
+                }
+                else if (percent >= 85)
+                {
+                    statusText = $"✓ Yüksek Benzerlik (%{percent})";
+                    bg = "#FFDCFCE7";
+                    fg = "#FF15803D";
+                }
+                else if (percent > 0)
+                {
+                    statusText = $"~ Kısmi Benzerlik (%{percent})";
+                    bg = "#FFE8F4FD";
+                    fg = "#FF0066CC";
+                }
+                else
+                {
+                    statusText = "✗ Eşleşme Yok (%0)";
+                    bg = "#FFFEE2E2";
+                    fg = "#FFB91C1C";
+                }
+
                 SelectedPaperItems.Add(new SubmissionQuestionItemViewModel
                 {
                     QuestionNumber = number++,
@@ -184,9 +242,9 @@ public class ResultsViewModel : ObservableObject
                     QuestionText = q.Text,
                     StudentAnswer = studentText,
                     CorrectAnswer = q.AnswerKey,
-                    StatusText = isEmpty ? "— Boş" : "Cevaplandı",
-                    StatusBackground = isEmpty ? "#FFFEF3C7" : "#FFE8F4FD",
-                    StatusForeground = isEmpty ? "#FFB45309" : "#FF0066CC"
+                    StatusText = statusText,
+                    StatusBackground = bg,
+                    StatusForeground = fg
                 });
             }
             else if (q.Type == QuestionType.Coding)

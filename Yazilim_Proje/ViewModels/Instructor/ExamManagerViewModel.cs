@@ -32,6 +32,9 @@ public class ExamManagerViewModel : ObservableObject
     public ObservableCollection<Exam> Exams { get; } = new();
     public ObservableCollection<SelectableQuestion> Choices { get; } = new();
 
+    public string ServerIpInfo => $"{AppServices.GetLocalIpAddress()}:{AppServices.DefaultPort}";
+    public string ConnectedClientsText => $"{AppServices.TcpServer.ClientCount} Öğrenci Bağlı";
+
     private string _newTitle = "";
     public string NewTitle { get => _newTitle; set => Set(ref _newTitle, value); }
 
@@ -153,6 +156,16 @@ public class ExamManagerViewModel : ObservableObject
 
         ReloadQuestions();
         Reload();
+
+        // TCP dinleyiciyi başlat ve bağlı öğrenci sayısını canlı takip et
+        AppServices.TcpServer.ClientCountChanged += count =>
+        {
+            Application.Current?.Dispatcher?.Invoke(() =>
+            {
+                OnPropertyChanged(nameof(ConnectedClientsText));
+            });
+        };
+        _ = AppServices.Server.StartAsync(AppServices.DefaultPort);
     }
 
     private void RecalculateDurationFromTimes()
@@ -383,6 +396,9 @@ public class ExamManagerViewModel : ObservableObject
 
             exam.IsPublished = true;
             AppServices.Exams.Update(exam);
+
+            // TCP sunucuyu garantiye alıp tüm öğrencilere aynı anda gönder
+            await AppServices.Server.StartAsync(AppServices.DefaultPort);
             await AppServices.Server.BroadcastExamAsync(exam);
 
             AppServices.Logs.Log($"Sınav yayınlandı: [ID: {exam.Id}] '{exam.Title}' ({exam.StartTime}-{exam.EndTime}, {exam.StartModeText})");
@@ -421,13 +437,16 @@ public class ExamManagerViewModel : ObservableObject
             exam.IsPublished = true;
             exam.IsStarted = true;
             AppServices.Exams.Update(exam);
+
+            // TCP sunucuyu garantiye alıp tüm öğrencilere başlatma bilgisini yayınla
+            await AppServices.Server.StartAsync(AppServices.DefaultPort);
             await AppServices.Server.BroadcastExamAsync(exam);
 
             AppServices.Logs.Log($"Sınav eğitmen tarafından başlatıldı: [ID: {exam.Id}] '{exam.Title}'");
             Reload(exam.Id);
             SetStatus($"'{exam.Title}' sınavı başlatıldı!", false);
             MessageBox.Show(
-                $"'{exam.Title}' sınavı başlatıldı. Öğrencilerin ekranında sınav başladı.",
+                $"'{exam.Title}' sınavı başlatıldı. Öğrencilerin ekranında sınav butonu aktifleşti.",
                 "Sınav Başlatıldı",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);

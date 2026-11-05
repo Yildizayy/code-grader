@@ -35,6 +35,8 @@ public class TcpNetworkClient : INetworkClient, IDisposable
     public event Action? SubmissionAccepted;
 
     public bool IsConnected => _isConnected;
+    public string CurrentIp => _ip;
+    public int CurrentPort => _port;
 
     // ------------------------------------------------------------------
     // Bağlantı
@@ -43,12 +45,19 @@ public class TcpNetworkClient : INetworkClient, IDisposable
     /// <summary>
     /// İlk bağlantı başarısız olursa istisna fırlatır (yanlış IP/port UI'da gösterilebilsin).
     /// Başarılı olursa sonraki kopmalarda otomatik yeniden bağlanır.
+    /// Farklı bir IP girilirse eski bağlantıyı kapatıp yenisine bağlanır.
     /// </summary>
     public async Task ConnectAsync(string ip, int port)
     {
-        if (_started) return;
+        if (_started)
+        {
+            if (_ip == ip && _port == port && _isConnected)
+                return;
 
-        _ip = ip;
+            Disconnect();
+        }
+
+        _ip = ip.Trim();
         _port = port;
 
         await OpenConnectionAsync();
@@ -74,7 +83,15 @@ public class TcpNetworkClient : INetworkClient, IDisposable
         var client = new TcpClient();
         try
         {
-            await client.ConnectAsync(_ip, _port);
+            var connectTask = client.ConnectAsync(_ip, _port);
+            var delayTask = Task.Delay(4000);
+            var completedTask = await Task.WhenAny(connectTask, delayTask);
+            if (completedTask != connectTask)
+            {
+                client.Dispose();
+                throw new TimeoutException($"Sunucuya ({_ip}:{_port}) 4 saniye içinde ulaşılamadı.");
+            }
+            await connectTask;
         }
         catch
         {

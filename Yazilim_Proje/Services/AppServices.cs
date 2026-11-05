@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using ProgLab.Data;
 using ProgLab.Evaluation;
 using ProgLab.Models;
@@ -12,7 +14,7 @@ namespace ProgLab.Services;
 public static class AppServices
 {
     public const int DefaultPort = 5000;
-    public const string DefaultServerIp = "127.0.0.1";
+    public static string ServerIp { get; set; } = "127.0.0.1";
 
     public static IAuthService Auth { get; } = new SqliteAuthService();
     public static IQuestionRepository Questions { get; } = new SqliteQuestionRepository();
@@ -36,6 +38,37 @@ public static class AppServices
     {
         // TCP ağı üzerinden sunucuya gelen her öğrenci gönderimini kaydet
         _server.SubmissionReceived += s => Submissions.Add(s);
+    }
+
+    /// <summary>
+    /// Eğitmenin yerel ağdaki (Wi-Fi / Ethernet) IP adresini döner.
+    /// Öğrenciler aynı ağdan bağlanırken bu IP adresini kullanır.
+    /// </summary>
+    public static string GetLocalIpAddress()
+    {
+        try
+        {
+            using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, 0);
+            socket.Connect("8.8.8.8", 65530);
+            if (socket.LocalEndPoint is IPEndPoint endPoint)
+                return endPoint.Address.ToString();
+        }
+        catch { }
+
+        try
+        {
+            var host = Dns.GetHostEntry(Dns.GetHostName());
+            foreach (var ip in host.AddressList)
+            {
+                if (ip.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ip))
+                {
+                    return ip.ToString();
+                }
+            }
+        }
+        catch { }
+
+        return "127.0.0.1";
     }
 
     /// <summary>Giriş yapmış kullanıcı (oturum).</summary>

@@ -71,4 +71,5 @@ public interface ICodeEvaluator
 public interface IScoringService
 {
     double Score(Exam exam, IEnumerable<Question> questions, IEnumerable<Answer> answers, ScoreWeights weights);
+    double CalculateClassicScore(string studentAnswer, string answerKey);
 }
