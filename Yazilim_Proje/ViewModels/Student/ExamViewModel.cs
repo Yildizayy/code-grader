@@ -314,6 +314,7 @@ public class ExamViewModel : ObservableObject
             Score = score
         };
 
+        try { AppServices.Submissions.Add(submission); } catch { }
         _ = AppServices.Client.SubmitAsync(submission);
         AppServices.Logs.Log($"Sınav gönderimi: [Öğrenci: {user.Username} - {user.FullName}] [Sınav: {_exam.Title}] [Tarih-Saat: {now:yyyy-MM-dd HH:mm:ss}] [Puan: {score:F1}] (Otomatik: {auto})");
 
