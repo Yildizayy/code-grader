@@ -12,7 +12,7 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- 1. BÖLGE: ÜST BAR (ExamView ile Birebir Aynı Tasarım) -->
+        <!-- 1. BÖLGE: ÜST BAR -->
         <Border Grid.Row="0" Background="#2C3E50" Padding="15,0">
             <Grid>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -40,7 +40,7 @@
                 <TextBlock DockPanel.Dock="Top" Text="Aktif ve Yayındaki Sınavlar" FontSize="16" FontWeight="Bold" Foreground="#2C3E50" Margin="0,0,0,15"/>
 
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <ItemsControl ItemsSource="{Binding ActiveExams}">
+                    <ItemsControl ItemsSource="{Binding Exams}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Border Background="White" CornerRadius="8" Padding="15" Margin="0,0,0,12" BorderBrush="#E2E8F0" BorderThickness="1">
@@ -61,23 +61,30 @@
                                                         <Run Text=" Dk"/>
                                                     </TextBlock>
                                                 </Border>
-                                                <Border Background="#FEF9E7" CornerRadius="4" Padding="6,2">
+                                                <Border Background="#FEF9E7" CornerRadius="4" Padding="6,2" Margin="0,0,8,0">
                                                     <TextBlock FontSize="12" Foreground="#D68910" FontWeight="SemiBold">
                                                         <Run Text="📝 Soru Sayısı: "/>
                                                         <Run Text="{Binding QuestionIds.Count, Mode=OneWay}"/>
                                                     </TextBlock>
                                                 </Border>
+                                                <Border Background="#E8F8F5" CornerRadius="4" Padding="6,2">
+                                                    <TextBlock FontSize="12" Foreground="#16A085" FontWeight="SemiBold">
+                                                        <Run Text="🕒 Saat: "/>
+                                                        <Run Text="{Binding TimeRangeText, Mode=OneWay}"/>
+                                                    </TextBlock>
+                                                </Border>
                                             </StackPanel>
                                         </StackPanel>
 
-                                        <!-- Sınava Başla Butonu -->
+                                        <!-- Sınava Başla / Bekliyor Butonu -->
                                         <Button Grid.Column="1" 
-                                                Content="Sınava Başla 🚀" 
-                                                Command="{Binding DataContext.StartExamCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" 
+                                                Content="{Binding StudentActionText}" 
+                                                IsEnabled="{Binding CanStudentClickStart}"
+                                                Command="{Binding DataContext.StartCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" 
                                                 CommandParameter="{Binding}"
-                                                Width="130" Height="38" 
+                                                Width="140" Height="38" 
                                                 Background="#2ECC71" Foreground="White" 
-                                                FontWeight="Bold" FontSize="13" 
+                                                FontWeight="Bold" FontSize="12" 
                                                 VerticalAlignment="Center">
                                             <Button.Resources>
                                                 <Style TargetType="Border">
@@ -99,13 +106,13 @@
                     <TextBlock Text="📌 Sınav Kuralları &amp; Bilgilendirme" FontSize="15" FontWeight="Bold" Foreground="#2C3E50" Margin="0,0,0,15"/>
 
                     <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="#7F8C8D" Margin="0,0,0,10">
-                        • Sınava başla butonuna bastığınız an süreniz geriye doğru saymaya başlar.
+- Sınava başla butonuna bastığınız an süreniz geriye doğru saymaya başlar.
                     </TextBlock>
                     <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="#7F8C8D" Margin="0,0,0,10">
-                        • Cevaplarınız ve şık seçimleriniz sorular arasında gezindikçe hafızada güvenle tutulur.
+- Cevaplarınız ve şık seçimleriniz sorular arasında gezindikçe hafızada güvenle tutulur.
                     </TextBlock>
                     <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="#7F8C8D" Margin="0,0,0,10">
-                        • Sol paneldeki soru haritası durum takibi sağlar:
+- Sol paneldeki soru haritası durum takibi sağlar:
                     </TextBlock>
                     <StackPanel Margin="10,0,0,10">
                         <TextBlock Text="• Mavi: Aktif Soru" Foreground="#3498DB" FontSize="12" FontWeight="SemiBold"/>
@@ -114,7 +121,7 @@
                         <TextBlock Text="• Gri: Bakılmayan Soru" Foreground="#95A5A6" FontSize="12" FontWeight="SemiBold" Margin="0,2,0,0"/>
                     </StackPanel>
                     <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="#7F8C8D">
-                        • Sınav süresi bittiğinde sistem cevaplarınızı otomatik olarak sunucuya iletir.
+- Sınav süresi bittiğinde sistem cevaplarınızı otomatik olarak sunucuya iletir.
                     </TextBlock>
                 </StackPanel>
             </Border>

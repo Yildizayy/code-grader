@@ -181,6 +181,7 @@ public class ExamViewModel : ObservableObject
     private readonly Exam _exam;
     private readonly Action _onFinished;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly bool _hasScheduledEndTime;
     private TimeSpan _remaining;
     private bool _submitted;
 
@@ -214,6 +215,12 @@ public class ExamViewModel : ObservableObject
 
     public ExamViewModel(Exam exam, Action onFinished)
     {
+        if (AppServices.CurrentUser != null && AppServices.CurrentUser.Role != UserRole.Student)
+        {
+            AppServices.Logs.Log($"Yetkisiz erişim engellendi: '{AppServices.CurrentUser.Username}' Sınav çözme ekranına erişmeye çalıştı!");
+            throw new UnauthorizedAccessException("Sınav çözme ekranına yalnızca öğrenciler erişebilir.");
+        }
+
         _exam = exam;
         _onFinished = onFinished;
 
@@ -236,17 +243,39 @@ public class ExamViewModel : ObservableObject
         if (Items.Count > 0) Items[0].IsVisited = true;
 
         _remaining = TimeSpan.FromMinutes(exam.DurationMinutes);
+        _hasScheduledEndTime = TimeSpan.TryParse(exam.StartTime, out _) && TimeSpan.TryParse(exam.EndTime, out _);
+        _remaining = exam.CalculateRemainingTime(DateTime.Now);
         UpdateRemainingText();
+
         _timer.Tick += (_, _) =>
         {
-            _remaining -= TimeSpan.FromSeconds(1);
+            if (AppServices.CurrentUser == null)
+            {
+                _timer.Stop();
+                return;
+            }
+
+            if (_hasScheduledEndTime)
+            {
+                _remaining = _exam.CalculateRemainingTime(DateTime.Now);
+            }
+            else
+            {
+                _remaining -= TimeSpan.FromSeconds(1);
+            }
+
             UpdateRemainingText();
             if (_remaining <= TimeSpan.Zero) Submit(auto: true);
         };
         _timer.Start();
     }
 
-    private void UpdateRemainingText() => RemainingText = $"Kalan süre: {_remaining:mm\\:ss}";
+    private void UpdateRemainingText()
+    {
+        int mins = (int)Math.Max(0, Math.Floor(_remaining.TotalMinutes));
+        int secs = Math.Max(0, _remaining.Seconds);
+        RemainingText = $"Kalan süre: {mins:D2}:{secs:D2}";
+    }
 
     private void Submit(bool auto)
     {
@@ -258,18 +287,20 @@ public class ExamViewModel : ObservableObject
         var answers = Items.Select(i => i.ToAnswer()).ToList();
         var questions = Items.Select(i => i.Question).ToList();
         var score = AppServices.Scoring.Score(_exam, questions, answers, AppServices.Weights);
+        var now = DateTime.Now;
 
         var submission = new Submission
         {
             ExamId = _exam.Id,
             StudentId = user.Id,
             StudentName = user.FullName,
+            SubmittedAt = now,
             Answers = answers,
             Score = score
         };
 
         _ = AppServices.Client.SubmitAsync(submission);
-        AppServices.Logs.Log($"Gönderim: {user.Username} -> {_exam.Title} (otomatik: {auto})");
+        AppServices.Logs.Log($"Sınav gönderimi: [Öğrenci: {user.Username} - {user.FullName}] [Sınav: {_exam.Title}] [Tarih-Saat: {now:yyyy-MM-dd HH:mm:ss}] [Puan: {score:F1}] (Otomatik: {auto})");
 
         int totalQuestions = Items.Count;
         int answeredCount = Items.Count(q => q.IsAnswered);

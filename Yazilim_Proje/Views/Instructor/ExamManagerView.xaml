@@ -1,52 +1,195 @@
 <UserControl x:Class="ProgLab.Views.Instructor.ExamManagerView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+    </UserControl.Resources>
+
     <Grid>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="340"/>
+            <ColumnDefinition Width="420"/>
         </Grid.ColumnDefinitions>
 
+        <!-- Sol Taraf: Mevcut Sınavlar Listesi, Yayınlama ve Başlatma -->
         <DockPanel Margin="0,0,16,0">
-            <TextBlock DockPanel.Dock="Top" Text="Sınavlar" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,8"/>
-            <StackPanel DockPanel.Dock="Bottom">
-                <StackPanel Orientation="Horizontal">
-                    <Button Content="Öğrencilere Gönder" Command="{Binding BroadcastCommand}"/>
-                    <Button Content="Sil" Command="{Binding DeleteCommand}"/>
-                </StackPanel>
-                <TextBlock Text="{Binding Status}" Foreground="DimGray" TextWrapping="Wrap"/>
+            <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                <TextBlock Text="Sınav Yönetimi" FontSize="20" FontWeight="SemiBold" Foreground="#FF2B2F3A"/>
+                <TextBlock Text="Oluşturulan sınavları listeleme, düzenleme, silme, yayınlama ve başlatma." Foreground="#FF666666" FontSize="12" Margin="0,2,0,0"/>
             </StackPanel>
-            <ListBox ItemsSource="{Binding Exams}" SelectedItem="{Binding Selected}">
-                <ListBox.ItemTemplate>
-                    <DataTemplate>
-                        <StackPanel Margin="2">
-                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold"/>
-                            <TextBlock Foreground="Gray">
-                                <Run Text="{Binding DurationMinutes, Mode=OneWay}"/> dk · <Run Text="{Binding QuestionIds.Count, Mode=OneWay}"/> soru
-                            </TextBlock>
-                        </StackPanel>
-                    </DataTemplate>
-                </ListBox.ItemTemplate>
-            </ListBox>
+
+            <!-- Alt Durum ve Aksiyonlar -->
+            <Border DockPanel.Dock="Bottom" Background="#FFF9F9F9" Padding="8,6" Margin="0,8,0,0" BorderBrush="#FFE5E5E5" BorderThickness="1" CornerRadius="4">
+                <StackPanel>
+                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,4">
+                        <Button Content="Sınavı Yayınla" Command="{Binding BroadcastCommand}" IsEnabled="{Binding HasSelectedExam}"
+                                Background="#FF2563EB" Foreground="White" FontWeight="Bold" Padding="10,5" Margin="0,0,8,4"/>
+                        <Button Content="Başlat" Command="{Binding StartExamCommand}" IsEnabled="{Binding HasSelectedExam}"
+                                Background="#FF16A34A" Foreground="White" FontWeight="Bold" Padding="10,5" Margin="0,0,8,4"/>
+                        <Button Content="Düzenle" Command="{Binding EditSelectedCommand}" IsEnabled="{Binding HasSelectedExam}"
+                                Background="#FFEBF5FF" BorderBrush="#FF0066CC" Foreground="#FF0066CC" FontWeight="SemiBold" Padding="10,5" Margin="0,0,8,4"/>
+                        <Button Content="Sil" Command="{Binding DeleteCommand}" IsEnabled="{Binding HasSelectedExam}"
+                                Background="#FFFBEBEB" BorderBrush="#FFDC3545" Foreground="#FFDC3545" FontWeight="SemiBold" Padding="10,5" Margin="0,0,8,4"/>
+                    </WrapPanel>
+                    <TextBlock Text="{Binding Status}" VerticalAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="#FF28A745"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsErrorStatus}" Value="True">
+                                        <Setter Property="Foreground" Value="#FFDC3545"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </StackPanel>
+            </Border>
+
+            <!-- Sınav Listesi -->
+            <Border BorderBrush="#FFE0E0E0" BorderThickness="1" CornerRadius="4" Background="White">
+                <ListBox ItemsSource="{Binding Exams}" SelectedItem="{Binding Selected}" BorderThickness="0" Background="Transparent">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Padding" Value="10,8"/>
+                            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+                            <Setter Property="BorderBrush" Value="#FFF0F0F0"/>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="2">
+                                <WrapPanel Orientation="Horizontal">
+                                    <Border Background="#FFE8F4FD" CornerRadius="3" Padding="6,2" Margin="0,0,6,2" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding DurationMinutes, StringFormat='Süre: {0} dk'}" FontSize="11" FontWeight="Bold" Foreground="#FF0066CC"/>
+                                    </Border>
+                                    <Border Background="#FFF1F5F9" CornerRadius="3" Padding="6,2" Margin="0,0,6,2" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding TimeRangeText, StringFormat='Saat: {0}'}" FontSize="11" FontWeight="SemiBold" Foreground="#FF334155"/>
+                                    </Border>
+                                    <Border Background="#FFFEF3C7" CornerRadius="3" Padding="6,2" Margin="0,0,6,2" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding StartModeText}" FontSize="11" FontWeight="SemiBold" Foreground="#FFB45309"/>
+                                    </Border>
+                                    <Border Background="#FFDCFCE7" CornerRadius="3" Padding="6,2" Margin="0,0,6,2" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding PublishStatusText}" FontSize="11" FontWeight="SemiBold" Foreground="#FF15803D"/>
+                                    </Border>
+                                    <TextBlock Text="{Binding QuestionIds.Count, StringFormat='Soru Sayısı: {0}'}" Foreground="#FF777777" FontSize="11" VerticalAlignment="Center"/>
+                                </WrapPanel>
+                                <TextBlock Text="{Binding Title}" FontWeight="Bold" FontSize="14" Foreground="#FF2B2F3A" Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Border>
         </DockPanel>
 
-        <DockPanel Grid.Column="1">
-            <TextBlock DockPanel.Dock="Top" Text="Yeni Sınav" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8"/>
-            <StackPanel DockPanel.Dock="Top">
-                <TextBlock Text="Başlık"/>
-                <TextBox Text="{Binding NewTitle}"/>
-                <TextBlock Text="Süre (dakika)"/>
-                <TextBox Text="{Binding NewDuration}"/>
-                <TextBlock Text="Sorular"/>
-            </StackPanel>
-            <Button DockPanel.Dock="Bottom" Content="Sınavı Oluştur" Command="{Binding CreateCommand}"/>
-            <ListBox ItemsSource="{Binding Choices}">
-                <ListBox.ItemTemplate>
-                    <DataTemplate>
-                        <CheckBox IsChecked="{Binding IsSelected}" Content="{Binding Question.Text}" Margin="2"/>
-                    </DataTemplate>
-                </ListBox.ItemTemplate>
-            </ListBox>
-        </DockPanel>
+        <!-- Sağ Taraf: Sınav Oluşturma / Düzenleme Formu -->
+        <Border Grid.Column="1" Background="#FFFAFAFA" BorderBrush="#FFE0E0E0" BorderThickness="1" CornerRadius="6" Padding="14">
+            <DockPanel>
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                    <TextBlock Text="{Binding FormTitle}" FontSize="16" FontWeight="Bold" Foreground="#FF2B2F3A" VerticalAlignment="Center"/>
+                    <Button DockPanel.Dock="Right" Content="İptal" Command="{Binding CancelEditCommand}" Visibility="{Binding IsEditMode, Converter={StaticResource BoolToVis}}"
+                            Padding="8,2" HorizontalAlignment="Right"/>
+                </DockPanel>
+
+                <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <TextBlock Text="Sınav Başlığı:" FontWeight="SemiBold" Margin="0,0,0,3"/>
+                    <TextBox Text="{Binding NewTitle, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" ToolTip="Örn: 2026 Güz Dönemi Vize Sınavı"/>
+
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="90"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Başlangıç Saati:" FontWeight="SemiBold" Margin="0,0,0,3"/>
+                            <TextBox Text="{Binding NewStartTime, UpdateSourceTrigger=PropertyChanged}" ToolTip="Örn: 14:00"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Bitiş Saati:" FontWeight="SemiBold" Margin="0,0,0,3"/>
+                            <TextBox Text="{Binding NewEndTime, UpdateSourceTrigger=PropertyChanged}" ToolTip="Örn: 14:30"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="4">
+                            <TextBlock Text="Süre (Dk):" FontWeight="SemiBold" Margin="0,0,0,3"/>
+                            <TextBox Text="{Binding NewDuration, Mode=OneWay}" IsReadOnly="True" Background="#FFF1F5F9"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <TextBlock Text="Sınavı Kim Başlatsın?" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <RadioButton Content="Hoca Başlatsın" IsChecked="{Binding IsInstructorStarted}" Margin="0,0,16,0" FontWeight="Medium"/>
+                        <RadioButton Content="Öğrenciler Başlatsın" IsChecked="{Binding IsStudentStarted}" FontWeight="Medium"/>
+                    </StackPanel>
+
+                    <DockPanel Margin="0,4,0,4">
+                        <TextBlock Text="{Binding SelectedCountSummary}" FontWeight="Bold" Foreground="#FF0066CC" VerticalAlignment="Center"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button Content="Tümünü Seç" Command="{Binding SelectAllQuestionsCommand}" Padding="6,2" Margin="0,0,4,0" FontSize="11"/>
+                            <Button Content="Temizle" Command="{Binding DeselectAllQuestionsCommand}" Padding="6,2" FontSize="11"/>
+                        </StackPanel>
+                    </DockPanel>
+                </StackPanel>
+
+                <Button DockPanel.Dock="Bottom" Content="{Binding SaveButtonText}" Command="{Binding SaveCommand}"
+                        Background="#FF0066CC" Foreground="White" FontWeight="Bold" Padding="0,8" Margin="0,8,0,0"/>
+
+                <!-- Soru Seçim Listesi (Tür ve Kategori Rozetleriyle) -->
+                <Border BorderBrush="#FFE0E0E0" BorderThickness="1" CornerRadius="4" Background="White">
+                    <ListBox ItemsSource="{Binding Choices}" BorderThickness="0" Background="Transparent">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="Padding" Value="6,4"/>
+                                <Setter Property="BorderThickness" Value="0,0,0,1"/>
+                                <Setter Property="BorderBrush" Value="#FFF5F5F5"/>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <CheckBox IsChecked="{Binding IsSelected}" VerticalContentAlignment="Top" Margin="2">
+                                    <StackPanel Margin="4,0,0,0">
+                                        <DockPanel>
+                                            <Border CornerRadius="2" Padding="4,1" Margin="0,0,6,0">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="#FFE8F4FD"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Question.Type}" Value="Classic">
+                                                                <Setter Property="Background" Value="#FFFDF2E9"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding Question.Type}" Value="Coding">
+                                                                <Setter Property="Background" Value="#FFEAFBF0"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <TextBlock Text="{Binding Question.Type}" FontSize="10" FontWeight="Bold">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="#FF0066CC"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Question.Type}" Value="Classic">
+                                                                    <Setter Property="Foreground" Value="#FFD97706"/>
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding Question.Type}" Value="Coding">
+                                                                    <Setter Property="Foreground" Value="#FF16A34A"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </Border>
+                                            <TextBlock Text="{Binding Question.Category, StringFormat='[{0}]'}" Foreground="#FF777777" FontSize="10" VerticalAlignment="Center"/>
+                                        </DockPanel>
+                                        <TextBlock Text="{Binding Question.Text}" TextWrapping="Wrap" FontSize="12" Foreground="#FF333333" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </CheckBox>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Border>
+            </DockPanel>
+        </Border>
     </Grid>
 </UserControl>
