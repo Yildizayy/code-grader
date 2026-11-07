@@ -1,3 +1,4 @@
+using System;
 using System.Windows.Input;
 using System.Windows.Threading;
 using ProgLab.Core;
@@ -7,10 +8,18 @@ using ProgLab.Services;
 namespace ProgLab.ViewModels;
 
 /// <summary>
-/// Giriş, Kayıt ve Şifremi Unuttum (Yeni Şifre Oluştur) ekranı ViewModel'i (Kişi 1).
+/// Rol Tabanlı Giriş (Öğrenci / Eğitmen), Kayıt (Öğrenci + Yetki Kodlu Eğitmen)
+/// ve Şifremi Unuttum ekranı ViewModel'i (Kişi 1).
 /// </summary>
 public class LoginViewModel : ObservableObject
 {
+    /// <summary>
+    /// Eğitmen hesabı oluşturabilmek için gereken kurum/bölüm doğrulama anahtarı.
+    /// Öğrencilerin yetkisiz şekilde eğitmen hesabı açmasını engeller.
+    /// </summary>
+    public const string InstructorAccessKey = "PROGLAB2026";
+
+    private UserRole _selectedRole = UserRole.Student;
     private string _username = "";
     private string _error = "";
     private string _info = "";
@@ -32,6 +41,45 @@ public class LoginViewModel : ObservableObject
     private DateTime? _lockoutEndTime;
     private readonly DispatcherTimer _lockoutTimer;
     private int _remainingLockoutSeconds;
+
+    public UserRole SelectedRole
+    {
+        get => _selectedRole;
+        set
+        {
+            if (Set(ref _selectedRole, value))
+            {
+                Error = "";
+                Info = "";
+                NotifyRolePropertiesChanged();
+            }
+        }
+    }
+
+    public bool IsStudentSelected => SelectedRole == UserRole.Student;
+    public bool IsInstructorSelected => SelectedRole == UserRole.Instructor;
+
+    // Rol bazlı dinamik metin ve renkler
+    public string LoginTitle => IsInstructorSelected ? "Eğitmen Girişi" : "Öğrenci Girişi";
+    public string LoginSubtitle => IsInstructorSelected
+        ? "Soru bankası, sınav yönetimi ve sonuç paneli için giriş yapın"
+        : "Programlama Laboratuvarı sınav sistemine öğrenci olarak giriş yapın";
+    public string LoginButtonText => IsInstructorSelected ? "Eğitmen Olarak Giriş Yap" : "Öğrenci Olarak Giriş Yap";
+    public string PrimaryButtonColor => IsInstructorSelected ? "#1E3A8A" : "#2563EB";
+    public string SwitchRegisterText => IsInstructorSelected
+        ? "Hesabınız yok mu? Yetki Kodu ile Eğitmen Kaydı Yapın"
+        : "Hesabınız yok mu? Öğrenci Kaydı Yapın";
+
+    public string RegisterTitle => IsInstructorSelected ? "Yeni Eğitmen Kaydı" : "Yeni Öğrenci Kaydı";
+    public string RegisterSubtitle => IsInstructorSelected
+        ? "Kurum yetki anahtarınız ile eğitmen hesabı oluşturun"
+        : "Laboratuvar sınav sistemine öğrenci olarak kayıt olun";
+    public string RegisterButtonText => IsInstructorSelected ? "Eğitmen Kaydını Tamamla" : "Öğrenci Kaydını Tamamla";
+
+    public string StudentTabBackground => IsStudentSelected ? "#2563EB" : "Transparent";
+    public string StudentTabForeground => IsStudentSelected ? "White" : "#475569";
+    public string InstructorTabBackground => IsInstructorSelected ? "#1E3A8A" : "Transparent";
+    public string InstructorTabForeground => IsInstructorSelected ? "White" : "#475569";
 
     public string Username { get => _username; set => Set(ref _username, value); }
     public string Password { get; set; } = "";
@@ -80,12 +128,15 @@ public class LoginViewModel : ObservableObject
     public string RegClassName { get => _regClassName; set => Set(ref _regClassName, value); }
     public string RegPassword { get; set; } = "";
     public string RegConfirmPassword { get; set; } = "";
+    public string RegInstructorCode { get; set; } = "";
 
     // Yeni Şifre Oluşturma Özellikleri
     public string ResetUsername { get => _resetUsername; set => Set(ref _resetUsername, value); }
     public string ResetNewPassword { get; set; } = "";
     public string ResetConfirmPassword { get; set; } = "";
 
+    public ICommand SelectStudentRoleCommand { get; }
+    public ICommand SelectInstructorRoleCommand { get; }
     public ICommand LoginCommand { get; }
     public ICommand RegisterCommand { get; }
     public ICommand ResetPasswordCommand { get; }
@@ -98,6 +149,9 @@ public class LoginViewModel : ObservableObject
 
     public LoginViewModel()
     {
+        SelectStudentRoleCommand = new RelayCommand(() => SelectedRole = UserRole.Student);
+        SelectInstructorRoleCommand = new RelayCommand(() => SelectedRole = UserRole.Instructor);
+
         LoginCommand = new RelayCommand(DoLogin);
         RegisterCommand = new RelayCommand(DoRegister);
         ResetPasswordCommand = new RelayCommand(DoResetPassword);
@@ -121,6 +175,24 @@ public class LoginViewModel : ObservableObject
 
         _lockoutTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _lockoutTimer.Tick += LockoutTimer_Tick;
+    }
+
+    private void NotifyRolePropertiesChanged()
+    {
+        OnPropertyChanged(nameof(IsStudentSelected));
+        OnPropertyChanged(nameof(IsInstructorSelected));
+        OnPropertyChanged(nameof(LoginTitle));
+        OnPropertyChanged(nameof(LoginSubtitle));
+        OnPropertyChanged(nameof(LoginButtonText));
+        OnPropertyChanged(nameof(PrimaryButtonColor));
+        OnPropertyChanged(nameof(SwitchRegisterText));
+        OnPropertyChanged(nameof(RegisterTitle));
+        OnPropertyChanged(nameof(RegisterSubtitle));
+        OnPropertyChanged(nameof(RegisterButtonText));
+        OnPropertyChanged(nameof(StudentTabBackground));
+        OnPropertyChanged(nameof(StudentTabForeground));
+        OnPropertyChanged(nameof(InstructorTabBackground));
+        OnPropertyChanged(nameof(InstructorTabForeground));
     }
 
     private void DoLogin()
@@ -168,12 +240,29 @@ public class LoginViewModel : ObservableObject
             return;
         }
 
+        // Rol Tabanlı Giriş Doğrulaması: Seçilen giriş ekranı ile kullanıcının rolü eşleşmelidir
+        if (user.Role != SelectedRole)
+        {
+            if (SelectedRole == UserRole.Instructor && user.Role == UserRole.Student)
+            {
+                Error = "Yetkisiz Giriş: Öğrenci hesabıyla Eğitmen Girişi yapılamaz! Lütfen 'Öğrenci Girişi' sekmesini seçin.";
+                AppServices.Logs.Log($"Rol uyuşmazlığı engellendi: '{user.Username}' öğrenci hesabıyla Eğitmen Girişi denedi.");
+            }
+            else
+            {
+                Error = "Rol Uyuşmazlığı: Bu hesap bir eğitmen hesabıdır. Lütfen üstten 'Eğitmen Girişi' sekmesini seçin.";
+                AppServices.Logs.Log($"Rol uyuşmazlığı engellendi: '{user.Username}' eğitmen hesabıyla Öğrenci Girişi denedi.");
+            }
+            return;
+        }
+
         _failedAttempts = 0;
         _lockoutEndTime = null;
         _lockoutTimer.Stop();
 
         AppServices.CurrentUser = user;
-        AppServices.Logs.Log($"Başarılı giriş: {user.Username} - {user.FullName} ({user.Role})");
+        string roleLabel = user.Role == UserRole.Instructor ? "Eğitmen" : "Öğrenci";
+        AppServices.Logs.Log($"Başarılı giriş ({roleLabel}): {user.Username} - {user.FullName}");
         LoginSucceeded?.Invoke(user);
     }
 
@@ -200,10 +289,26 @@ public class LoginViewModel : ObservableObject
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(RegClassName))
+        if (IsStudentSelected && string.IsNullOrWhiteSpace(RegClassName))
         {
             Error = "Lütfen öğrenci numaranızı girin.";
             return;
+        }
+
+        if (IsInstructorSelected)
+        {
+            if (string.IsNullOrWhiteSpace(RegInstructorCode))
+            {
+                Error = "Eğitmen kaydı için lütfen Eğitmen Yetki Kodunu girin.";
+                return;
+            }
+
+            if (!string.Equals(RegInstructorCode.Trim(), InstructorAccessKey, StringComparison.Ordinal))
+            {
+                Error = "Eğitmen Yetki Kodu hatalı! Yetkisiz eğitmen kaydı engellendi.";
+                AppServices.Logs.Log($"Yetkisiz eğitmen kayıt denemesi engellendi: '{RegUsername.Trim()}' (Hatalı yetki kodu)");
+                return;
+            }
         }
 
         if (string.IsNullOrWhiteSpace(RegUsername))
@@ -225,13 +330,15 @@ public class LoginViewModel : ObservableObject
         }
 
         string fullName = $"{RegFirstName.Trim()} {RegLastName.Trim()}";
+        UserRole targetRole = SelectedRole;
+        string? classOrDept = IsStudentSelected ? RegClassName : null;
 
         var (success, message) = AppServices.Auth.Register(
             RegUsername,
             RegPassword,
             fullName,
-            UserRole.Student,
-            RegClassName,
+            targetRole,
+            classOrDept,
             RegEmail);
 
         if (!success)
@@ -240,10 +347,21 @@ public class LoginViewModel : ObservableObject
             return;
         }
 
-        Username = RegUsername.Trim();
+        string savedUsername = RegUsername.Trim();
+        Username = savedUsername;
         IsRegisterMode = false;
-        Info = message;
-        AppServices.Logs.Log($"Yeni öğrenci kaydoldu: {RegUsername} ({fullName}, Öğrenci No: {RegClassName}, {RegEmail})");
+        Info = targetRole == UserRole.Instructor
+            ? "Eğitmen kaydı başarıyla oluşturuldu. Eğitmen olarak giriş yapabilirsiniz."
+            : message;
+
+        if (targetRole == UserRole.Instructor)
+        {
+            AppServices.Logs.Log($"Yeni eğitmen kaydoldu: {savedUsername} ({fullName}, {RegEmail})");
+        }
+        else
+        {
+            AppServices.Logs.Log($"Yeni öğrenci kaydoldu: {savedUsername} ({fullName}, Öğrenci No: {RegClassName}, {RegEmail})");
+        }
 
         RegUsername = "";
         RegFirstName = "";
@@ -252,6 +370,7 @@ public class LoginViewModel : ObservableObject
         RegClassName = "";
         RegPassword = "";
         RegConfirmPassword = "";
+        RegInstructorCode = "";
         ClearPasswordBoxesRequested?.Invoke();
     }
 

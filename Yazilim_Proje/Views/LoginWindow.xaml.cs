@@ -20,6 +20,7 @@ public partial class LoginWindow : Window
                 PwdBox.Password = "";
                 RegPwdBox.Password = "";
                 RegConfirmPwdBox.Password = "";
+                RegInstructorCodeBox.Password = "";
                 ResetPwdBox.Password = "";
                 ResetConfirmPwdBox.Password = "";
             };
@@ -42,6 +43,12 @@ public partial class LoginWindow : Window
     {
         if (DataContext is LoginViewModel vm)
             vm.RegConfirmPassword = RegConfirmPwdBox.Password;
+    }
+
+    private void RegInstructorCodeBox_PasswordChanged(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is LoginViewModel vm)
+            vm.RegInstructorCode = RegInstructorCodeBox.Password;
     }
 
     private void ResetPwdBox_PasswordChanged(object sender, RoutedEventArgs e)

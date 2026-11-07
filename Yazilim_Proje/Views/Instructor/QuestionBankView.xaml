@@ -14,23 +14,64 @@
         <!-- Sol Taraf: Soru Listesi, Arama, Filtre ve Yönetim -->
         <DockPanel Margin="0,0,16,0">
             <!-- Başlık -->
-            <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-                <TextBlock Text="Soru Bankası" FontSize="20" FontWeight="SemiBold" Foreground="#FF2B2F3A"/>
-                <TextBlock Text="Soru arama, kategoriye göre filtreleme, düzenleme ve silme işlemleri." Foreground="#FF666666" FontSize="12" Margin="0,2,0,0"/>
-            </StackPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                <Border DockPanel.Dock="Right" Background="#FFEFF6FF" BorderBrush="#FFBFDBFE" BorderThickness="1" CornerRadius="5" Padding="10,4" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding FilteredCountText}" FontSize="12.5" FontWeight="Bold" Foreground="#FF1D4ED8"/>
+                </Border>
+                <StackPanel>
+                    <TextBlock Text="Soru Bankası" FontSize="20" FontWeight="SemiBold" Foreground="#FF2B2F3A"/>
+                    <TextBlock Text="Soru arama, kategoriye göre filtreleme, düzenleme ve silme işlemleri." Foreground="#FF666666" FontSize="12" Margin="0,2,0,0"/>
+                </StackPanel>
+            </DockPanel>
 
-            <!-- Arama ve Filtreleme Çubuğu (Hafta 2) -->
-            <Border DockPanel.Dock="Top" Background="#FFF5F6F8" CornerRadius="4" Padding="8" Margin="0,0,0,10" BorderBrush="#FFE0E0E0" BorderThickness="1">
+            <!-- Arama ve Kategoriye Göre Filtreleme Çubuğu (Büyütülmüş ve Başlıklı) -->
+            <Border DockPanel.Dock="Top" Background="#FFF1F5F9" CornerRadius="6" Padding="14,12" Margin="0,0,0,12" BorderBrush="#FFCBD5E1" BorderThickness="1">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="130"/>
+                        <ColumnDefinition Width="260"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
-                    <TextBox Grid.Column="0" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,6,0" Padding="6,4" ToolTip="Metinde, kategoride veya türde ara..."/>
-                    <ComboBox Grid.Column="1" ItemsSource="{Binding FilterCategories}" SelectedItem="{Binding SelectedFilterCategory}" Margin="0,0,6,0" ToolTip="Kategori Filtresi"/>
-                    <Button Grid.Column="2" Content="Temizle" Command="{Binding ClearFilterCommand}" Padding="8,4"/>
+                    <!-- Soru Arama Alanı -->
+                    <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                        <TextBlock Text="🔍 Soru Ara (Metin / Kategori / Tür):" FontSize="13" FontWeight="Bold" Foreground="#FF1E293B" Margin="0,0,0,5"/>
+                        <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                                 Height="38"
+                                 FontSize="14"
+                                 VerticalContentAlignment="Center"
+                                 Padding="10,0"
+                                 BorderBrush="#FF94A3B8"
+                                 ToolTip="Soru metninde, kategoride veya soru türünde canlı arama yapın..."/>
+                    </StackPanel>
+
+                    <!-- Kategoriye Göre Filtreleme Alanı -->
+                    <StackPanel Grid.Column="1" Margin="0,0,12,0">
+                        <TextBlock Text="📂 Kategoriye Göre Filtrele:" FontSize="13" FontWeight="Bold" Foreground="#FF1E293B" Margin="0,0,0,5"/>
+                        <ComboBox ItemsSource="{Binding FilterCategories}"
+                                  SelectedItem="{Binding SelectedFilterCategory, Mode=TwoWay}"
+                                  Height="38"
+                                  FontSize="14"
+                                  FontWeight="SemiBold"
+                                  VerticalContentAlignment="Center"
+                                  Padding="10,0"
+                                  BorderBrush="#FF94A3B8"
+                                  ToolTip="Soruları seçilen kategoriye göre filtreleyin"/>
+                    </StackPanel>
+
+                    <!-- Filtreyi Temizle Butonu -->
+                    <Button Grid.Column="2"
+                            Content="Filtreyi Temizle"
+                            Command="{Binding ClearFilterCommand}"
+                            Height="38"
+                            Padding="16,0"
+                            FontSize="13"
+                            FontWeight="SemiBold"
+                            VerticalAlignment="Bottom"
+                            Background="White"
+                            BorderBrush="#FF94A3B8"
+                            Foreground="#FF334155"
+                            Cursor="Hand"/>
                 </Grid>
             </Border>
 
@@ -63,7 +104,7 @@
                 <ListBox ItemsSource="{Binding Questions}" SelectedItem="{Binding Selected}" BorderThickness="0" Background="Transparent">
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
-                            <Setter Property="Padding" Value="10,8"/>
+                            <Setter Property="Padding" Value="12,10"/>
                             <Setter Property="BorderThickness" Value="0,0,0,1"/>
                             <Setter Property="BorderBrush" Value="#FFF0F0F0"/>
                         </Style>
@@ -71,8 +112,9 @@
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <StackPanel Margin="2">
-                                <DockPanel>
-                                    <Border CornerRadius="3" Padding="6,2" Margin="0,0,8,4" VerticalAlignment="Center">
+                                <WrapPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                    <!-- Soru Türü Rozeti -->
+                                    <Border CornerRadius="4" Padding="8,3" Margin="0,0,8,2" VerticalAlignment="Center">
                                         <Border.Style>
                                             <Style TargetType="Border">
                                                 <Setter Property="Background" Value="#FFE8F4FD"/>
@@ -86,7 +128,7 @@
                                                 </Style.Triggers>
                                             </Style>
                                         </Border.Style>
-                                        <TextBlock Text="{Binding Type}" FontSize="11" FontWeight="Bold">
+                                        <TextBlock Text="{Binding Type}" FontSize="12" FontWeight="Bold">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">
                                                     <Setter Property="Foreground" Value="#FF0066CC"/>
@@ -102,9 +144,22 @@
                                             </TextBlock.Style>
                                         </TextBlock>
                                     </Border>
-                                    <TextBlock Text="{Binding Category, StringFormat='Kategori: {0}'}" Foreground="#FF777777" FontSize="11" VerticalAlignment="Center"/>
-                                </DockPanel>
-                                <TextBlock Text="{Binding DisplayText}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="13" Foreground="#FF222222" Margin="0,2,0,0"/>
+
+                                    <!-- Belirgin Kategori Rozeti -->
+                                    <Border Background="#FFF3E8FF"
+                                            BorderBrush="#FFC084FC"
+                                            BorderThickness="1"
+                                            CornerRadius="4"
+                                            Padding="10,3"
+                                            Margin="0,0,8,2"
+                                            VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="📂 Kategori: " Foreground="#FF7E22CE" FontSize="12" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{Binding Category}" Foreground="#FF581C87" FontSize="12.5" FontWeight="Bold"/>
+                                        </StackPanel>
+                                    </Border>
+                                </WrapPanel>
+                                <TextBlock Text="{Binding DisplayText}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="13.5" Foreground="#FF1E293B" Margin="0,2,0,0"/>
                             </StackPanel>
                         </DataTemplate>
                     </ListBox.ItemTemplate>

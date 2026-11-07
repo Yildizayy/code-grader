@@ -30,6 +30,11 @@ public class MainViewModel : ObservableObject
         User = user;
         LogoutCommand = new RelayCommand(() =>
         {
+            if (User.Role == UserRole.Student)
+            {
+                AppServices.TcpClient.Disconnect();
+            }
+
             AppServices.Logs.Log($"Kullanıcı çıkış yaptı: {User.Username} ({User.FullName})");
             AppServices.CurrentUser = null;
             logout();

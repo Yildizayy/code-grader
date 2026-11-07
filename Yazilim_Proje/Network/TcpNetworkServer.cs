@@ -21,6 +21,13 @@ internal sealed class ClientConnection
     public StreamWriter Writer { get; }
     public string Endpoint { get; }
 
+    public int StudentId { get; set; }
+    public string FullName { get; set; } = "";
+    public string StudentNumber { get; set; } = "";
+    public string Username { get; set; } = "";
+    public DateTime ConnectedAt { get; } = DateTime.Now;
+    public bool HasSubmitted { get; set; }
+
     public ClientConnection(TcpClient client)
     {
         Client = client;
@@ -73,10 +80,29 @@ public class TcpNetworkServer : INetworkServer, IDisposable
 
     public event Action<Submission>? SubmissionReceived;
     public event Action<int>? ClientCountChanged;
+    public event Action? ConnectedStudentsChanged;
 
     public int ClientCount
     {
         get { lock (_lock) { return _clients.Count; } }
+    }
+
+    public IReadOnlyList<ConnectedStudentInfo> GetConnectedStudents()
+    {
+        lock (_lock)
+        {
+            return _clients
+                .Select(c => new ConnectedStudentInfo
+                {
+                    Endpoint = c.Endpoint,
+                    StudentId = c.StudentId,
+                    FullName = c.FullName,
+                    StudentNumber = c.StudentNumber,
+                    ConnectedAt = c.ConnectedAt,
+                    HasSubmitted = c.HasSubmitted
+                })
+                .ToList();
+        }
     }
 
     // ------------------------------------------------------------------
@@ -114,6 +140,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
 
         foreach (var c in snapshot) c.Close();
         ClientCountChanged?.Invoke(0);
+        ConnectedStudentsChanged?.Invoke();
     }
 
     public void Dispose() => Stop();
@@ -141,6 +168,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
 
                 AppServices.Logs.Log($"Öğrenci bağlandı: {conn.Endpoint}");
                 ClientCountChanged?.Invoke(count);
+                ConnectedStudentsChanged?.Invoke();
 
                 // Her öğrenci için ayrı dinleme görevi (çoklu istemci)
                 _ = HandleClientAsync(conn);
@@ -211,10 +239,42 @@ public class TcpNetworkServer : INetworkServer, IDisposable
                 await SendAsync(conn, NetworkMessageType.BaglantiKontrol, "pong");
                 break;
 
+            case NetworkMessageType.OgrenciTanit:
+                HandleStudentIdentity(conn, message.Payload);
+                break;
+
             case NetworkMessageType.CevapGonder:
                 await HandleSubmissionAsync(conn, message.Payload);
                 break;
         }
+    }
+
+    private void HandleStudentIdentity(ClientConnection conn, string payload)
+    {
+        var dto = JsonSerializer.Deserialize<StudentIdentityDto>(payload);
+        if (dto == null) return;
+
+        conn.StudentId = dto.StudentId;
+        conn.FullName = dto.FullName?.Trim() ?? "";
+        conn.StudentNumber = dto.StudentNumber?.Trim() ?? "";
+        conn.Username = dto.Username?.Trim() ?? "";
+
+        try
+        {
+            var activeExamIds = AppServices.Exams.GetAll().Where(e => e.IsPublished).Select(e => e.Id).ToList();
+            if (activeExamIds.Count > 0)
+            {
+                conn.HasSubmitted = activeExamIds.Any(eid =>
+                    AppServices.Submissions.GetByExam(eid).Any(s =>
+                        (conn.StudentId > 0 && s.StudentId == conn.StudentId) ||
+                        (!string.IsNullOrWhiteSpace(conn.FullName) && string.Equals(s.StudentName, conn.FullName, StringComparison.OrdinalIgnoreCase))));
+            }
+        }
+        catch { }
+
+        string noLabel = string.IsNullOrWhiteSpace(conn.StudentNumber) ? "-" : conn.StudentNumber;
+        AppServices.Logs.Log($"Öğrenci ağa katıldı: {conn.FullName} (Öğrenci No: {noLabel}, IP: {conn.Endpoint})");
+        ConnectedStudentsChanged?.Invoke();
     }
 
     private async Task HandleSubmissionAsync(ClientConnection conn, string payload)
@@ -256,6 +316,11 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         {
             // AppServices veritabanına kaydeder ve Sonuçlar ekranını canlı tetikler.
             SubmissionReceived?.Invoke(submission);
+
+            conn.HasSubmitted = true;
+            if (string.IsNullOrWhiteSpace(conn.FullName) && !string.IsNullOrWhiteSpace(submission.StudentName))
+                conn.FullName = submission.StudentName;
+            ConnectedStudentsChanged?.Invoke();
 
             // Öğrenci cevaplarını merkezi cevap toplama log dosyasına (cevap_toplama.log) ve sistem loglarına yaz
             SqliteLogService.LogCollectedSubmission(submission, exam, questions, conn.Endpoint);
@@ -375,8 +440,12 @@ public class TcpNetworkServer : INetworkServer, IDisposable
 
         if (removed)
         {
-            AppServices.Logs.Log($"Öğrenci bağlantısı koptu: {conn.Endpoint}");
+            string studentDesc = string.IsNullOrWhiteSpace(conn.FullName)
+                ? conn.Endpoint
+                : $"{conn.FullName} (No: {(string.IsNullOrWhiteSpace(conn.StudentNumber) ? "-" : conn.StudentNumber)}, IP: {conn.Endpoint})";
+            AppServices.Logs.Log($"Öğrenci bağlantısı koptu: {studentDesc}");
             ClientCountChanged?.Invoke(count);
+            ConnectedStudentsChanged?.Invoke();
         }
     }
 

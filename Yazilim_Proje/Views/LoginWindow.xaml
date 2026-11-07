@@ -2,12 +2,14 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="ProgLab - Giriş ve Kayıt"
-        Width="1000" Height="680"
+        Width="1000" Height="720"
         WindowState="Maximized"
         WindowStartupLocation="CenterScreen"
         ResizeMode="CanResize"
         Background="#F1F5F9">
     <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+
         <Style x:Key="LoginPanelStyle" TargetType="FrameworkElement">
             <Setter Property="Visibility" Value="Collapsed"/>
             <Style.Triggers>
@@ -36,7 +38,7 @@
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <Grid Margin="24">
-            <Border Width="440"
+            <Border Width="460"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
                     Background="White"
@@ -49,10 +51,56 @@
                 </Border.Effect>
 
                 <Grid>
-                    <!-- GİRİŞ FORMU -->
+                    <!-- 1. GİRİŞ FORMU (ROL SEÇİMLİ: ÖĞRENCİ / EĞİTMEN) -->
                     <StackPanel Style="{StaticResource LoginPanelStyle}">
-                        <TextBlock Text="ProgLab" FontSize="26" FontWeight="Bold" Foreground="#1E293B" Margin="0,0,0,2"/>
-                        <TextBlock Text="Programlama Laboratuvarı Giriş" FontSize="13" Foreground="#64748B" Margin="0,0,0,20"/>
+                        <TextBlock Text="ProgLab" FontSize="26" FontWeight="Bold" Foreground="#0F172A" HorizontalAlignment="Center" Margin="0,0,0,2"/>
+                        <TextBlock Text="Programlama Laboratuvarı Değerlendirme Sistemi" FontSize="12" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,0,0,18"/>
+
+                        <!-- Rol Seçici Sekmeler -->
+                        <Border Background="#F1F5F9" CornerRadius="8" Padding="4" Margin="0,0,0,20" BorderBrush="#E2E8F0" BorderThickness="1">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="4"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <Button Grid.Column="0"
+                                        Content="🎓 Öğrenci Girişi"
+                                        Command="{Binding SelectStudentRoleCommand}"
+                                        Background="{Binding StudentTabBackground}"
+                                        Foreground="{Binding StudentTabForeground}"
+                                        BorderThickness="0"
+                                        FontWeight="SemiBold"
+                                        Padding="10,8"
+                                        Cursor="Hand">
+                                    <Button.Resources>
+                                        <Style TargetType="Border">
+                                            <Setter Property="CornerRadius" Value="6"/>
+                                        </Style>
+                                    </Button.Resources>
+                                </Button>
+
+                                <Button Grid.Column="2"
+                                        Content="👨‍🏫 Eğitmen Girişi"
+                                        Command="{Binding SelectInstructorRoleCommand}"
+                                        Background="{Binding InstructorTabBackground}"
+                                        Foreground="{Binding InstructorTabForeground}"
+                                        BorderThickness="0"
+                                        FontWeight="SemiBold"
+                                        Padding="10,8"
+                                        Cursor="Hand">
+                                    <Button.Resources>
+                                        <Style TargetType="Border">
+                                            <Setter Property="CornerRadius" Value="6"/>
+                                        </Style>
+                                    </Button.Resources>
+                                </Button>
+                            </Grid>
+                        </Border>
+
+                        <TextBlock Text="{Binding LoginTitle}" FontSize="20" FontWeight="Bold" Foreground="#1E293B" Margin="0,0,0,2"/>
+                        <TextBlock Text="{Binding LoginSubtitle}" FontSize="12.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,16"/>
 
                         <TextBlock Text="Kullanıcı Adı" FontWeight="Medium" Foreground="#334155"/>
                         <TextBox Text="{Binding Username, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,12" Padding="8,6"/>
@@ -70,19 +118,68 @@
                         <TextBlock Text="{Binding Info}" Foreground="#16A34A" TextWrapping="Wrap" Margin="0,4,0,4"
                                    FontWeight="SemiBold"/>
 
-                        <Button Content="Giriş Yap" Command="{Binding LoginCommand}"
-                                Background="#2563EB" Foreground="White" FontWeight="SemiBold"
-                                Padding="12,10" Margin="0,8,0,8" Cursor="Hand"/>
+                        <Button Content="{Binding LoginButtonText}" Command="{Binding LoginCommand}"
+                                Background="{Binding PrimaryButtonColor}" Foreground="White" FontWeight="SemiBold"
+                                Padding="12,10" Margin="0,8,0,10" Cursor="Hand">
+                            <Button.Resources>
+                                <Style TargetType="Border">
+                                    <Setter Property="CornerRadius" Value="6"/>
+                                </Style>
+                            </Button.Resources>
+                        </Button>
 
-                        <Button Content="Hesabınız yok mu? Öğrenci Kaydı Yapın" Command="{Binding SwitchToRegisterCommand}"
+                        <Button Content="{Binding SwitchRegisterText}" Command="{Binding SwitchToRegisterCommand}"
                                 Background="Transparent" BorderBrush="Transparent" Foreground="#2563EB"
-                                Cursor="Hand" Margin="0,4,0,0" HorizontalAlignment="Center"/>
+                                Cursor="Hand" Margin="0,2,0,0" HorizontalAlignment="Center"/>
                     </StackPanel>
 
-                    <!-- ÖĞRENCİ KAYIT FORMU -->
+                    <!-- 2. KAYIT FORMU (ÖĞRENCİ KAYDI & YETKİ KODLU EĞİTMEN KAYDI) -->
                     <StackPanel Style="{StaticResource RegisterPanelStyle}">
-                        <TextBlock Text="Yeni Öğrenci Kaydı" FontSize="24" FontWeight="Bold" Foreground="#1E293B" Margin="0,0,0,2"/>
-                        <TextBlock Text="Laboratuvar sistemine kayıt olun" FontSize="13" Foreground="#64748B" Margin="0,0,0,16"/>
+                        <!-- Rol Seçici Sekmeler -->
+                        <Border Background="#F1F5F9" CornerRadius="8" Padding="4" Margin="0,0,0,16" BorderBrush="#E2E8F0" BorderThickness="1">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="4"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <Button Grid.Column="0"
+                                        Content="🎓 Öğrenci Kaydı"
+                                        Command="{Binding SelectStudentRoleCommand}"
+                                        Background="{Binding StudentTabBackground}"
+                                        Foreground="{Binding StudentTabForeground}"
+                                        BorderThickness="0"
+                                        FontWeight="SemiBold"
+                                        Padding="10,8"
+                                        Cursor="Hand">
+                                    <Button.Resources>
+                                        <Style TargetType="Border">
+                                            <Setter Property="CornerRadius" Value="6"/>
+                                        </Style>
+                                    </Button.Resources>
+                                </Button>
+
+                                <Button Grid.Column="2"
+                                        Content="👨‍🏫 Eğitmen Kaydı"
+                                        Command="{Binding SelectInstructorRoleCommand}"
+                                        Background="{Binding InstructorTabBackground}"
+                                        Foreground="{Binding InstructorTabForeground}"
+                                        BorderThickness="0"
+                                        FontWeight="SemiBold"
+                                        Padding="10,8"
+                                        Cursor="Hand">
+                                    <Button.Resources>
+                                        <Style TargetType="Border">
+                                            <Setter Property="CornerRadius" Value="6"/>
+                                        </Style>
+                                    </Button.Resources>
+                                </Button>
+                            </Grid>
+                        </Border>
+
+                        <TextBlock Text="{Binding RegisterTitle}" FontSize="22" FontWeight="Bold" Foreground="#1E293B" Margin="0,0,0,2"/>
+                        <TextBlock Text="{Binding RegisterSubtitle}" FontSize="12.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,14"/>
 
                         <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
@@ -103,8 +200,22 @@
                         <TextBlock Text="E-posta" FontWeight="Medium" Foreground="#334155"/>
                         <TextBox Text="{Binding RegEmail, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,8" Padding="6"/>
 
-                        <TextBlock Text="Öğrenci Numarası" FontWeight="Medium" Foreground="#334155"/>
-                        <TextBox Text="{Binding RegClassName, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,8" Padding="6"/>
+                        <!-- Sadece Öğrenci Seçiliyse: Öğrenci Numarası -->
+                        <StackPanel Visibility="{Binding IsStudentSelected, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="Öğrenci Numarası" FontWeight="Medium" Foreground="#334155"/>
+                            <TextBox Text="{Binding RegClassName, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,8" Padding="6"/>
+                        </StackPanel>
+
+                        <!-- Sadece Eğitmen Seçiliyse: Eğitmen Yetki Kodu -->
+                        <StackPanel Visibility="{Binding IsInstructorSelected, Converter={StaticResource BoolToVis}}">
+                            <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <TextBlock Text="🔑 Eğitmen Doğrulama / Yetki Kodu" FontWeight="SemiBold" Foreground="#1E3A8A"/>
+                                    <TextBlock Text="Yetkisiz eğitmen kaydını önlemek için bölüm/kurum yetki anahtarını girin." FontSize="11" Foreground="#475569" TextWrapping="Wrap" Margin="0,1,0,4"/>
+                                    <PasswordBox x:Name="RegInstructorCodeBox" Padding="6" PasswordChanged="RegInstructorCodeBox_PasswordChanged"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
 
                         <TextBlock Text="Kullanıcı Adı" FontWeight="Medium" Foreground="#334155"/>
                         <TextBox Text="{Binding RegUsername, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,8" Padding="6"/>
@@ -121,16 +232,22 @@
                         <TextBlock Text="{Binding Info}" Foreground="#16A34A" TextWrapping="Wrap" Margin="0,4,0,4"
                                    FontWeight="SemiBold"/>
 
-                        <Button Content="Kaydı Tamamla" Command="{Binding RegisterCommand}"
+                        <Button Content="{Binding RegisterButtonText}" Command="{Binding RegisterCommand}"
                                 Background="#16A34A" Foreground="White" FontWeight="SemiBold"
-                                Padding="12,10" Margin="0,8,0,8" Cursor="Hand"/>
+                                Padding="12,10" Margin="0,8,0,8" Cursor="Hand">
+                            <Button.Resources>
+                                <Style TargetType="Border">
+                                    <Setter Property="CornerRadius" Value="6"/>
+                                </Style>
+                            </Button.Resources>
+                        </Button>
 
                         <Button Content="Zaten hesabınız var mı? Giriş Yapın" Command="{Binding SwitchToLoginCommand}"
                                 Background="Transparent" BorderBrush="Transparent" Foreground="#2563EB"
                                 Cursor="Hand" Margin="0,2,0,0" HorizontalAlignment="Center"/>
                     </StackPanel>
 
-                    <!-- YENİ ŞİFRE OLUŞTUR FORMU -->
+                    <!-- 3. YENİ ŞİFRE OLUŞTUR FORMU -->
                     <StackPanel Style="{StaticResource ResetPasswordPanelStyle}">
                         <TextBlock Text="Yeni Şifre Oluştur" FontSize="24" FontWeight="Bold" Foreground="#1E293B" Margin="0,0,0,2"/>
                         <TextBlock Text="Kullanıcı adınızı girerek yeni şifrenizi belirleyin" FontSize="13" Foreground="#64748B" Margin="0,0,0,16"/>
@@ -152,7 +269,13 @@
 
                         <Button Content="Yeni Şifre Oluştur" Command="{Binding ResetPasswordCommand}"
                                 Background="#2563EB" Foreground="White" FontWeight="SemiBold"
-                                Padding="12,10" Margin="0,8,0,8" Cursor="Hand"/>
+                                Padding="12,10" Margin="0,8,0,8" Cursor="Hand">
+                            <Button.Resources>
+                                <Style TargetType="Border">
+                                    <Setter Property="CornerRadius" Value="6"/>
+                                </Style>
+                            </Button.Resources>
+                        </Button>
 
                         <Button Content="Giriş Ekranına Dön" Command="{Binding SwitchToLoginCommand}"
                                 Background="Transparent" BorderBrush="Transparent" Foreground="#2563EB"

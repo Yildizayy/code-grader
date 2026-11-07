@@ -8,23 +8,36 @@
     <Grid>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="420"/>
+            <ColumnDefinition Width="410"/>
+            <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
 
         <!-- Sol Taraf: Mevcut Sınavlar Listesi, Yayınlama ve Başlatma -->
-        <DockPanel Margin="0,0,16,0">
+        <DockPanel Grid.Column="0" Margin="0,0,16,0">
             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
                 <DockPanel>
                     <TextBlock Text="Sınav Yönetimi" FontSize="20" FontWeight="SemiBold" Foreground="#FF2B2F3A" VerticalAlignment="Center"/>
-                    <Border DockPanel.Dock="Right" HorizontalAlignment="Right" Background="#FFEBF5FF" BorderBrush="#FF0066CC" BorderThickness="1" CornerRadius="4" Padding="8,4">
+                    <Border DockPanel.Dock="Right" HorizontalAlignment="Right" Background="#FFEBF5FF" BorderBrush="#FF0066CC" BorderThickness="1" CornerRadius="5" Padding="10,5">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="📡 Sunucu IP: " FontWeight="Bold" Foreground="#FF0066CC" FontSize="12"/>
-                            <TextBlock Text="{Binding ServerIpOnly}" FontWeight="Bold" Foreground="#FF0F172A" FontSize="12" Margin="0,0,4,0"/>
-                            <TextBlock Text="(Port: " FontWeight="SemiBold" Foreground="#64748B" FontSize="12"/>
-                            <TextBlock Text="{Binding ServerPort}" FontWeight="Bold" Foreground="#64748B" FontSize="12"/>
-                            <TextBlock Text=")  " FontWeight="SemiBold" Foreground="#64748B" FontSize="12" Margin="0,0,8,0"/>
-                            <TextBlock Text="👥 " FontSize="12"/>
-                            <TextBlock Text="{Binding ConnectedClientsText}" FontWeight="SemiBold" Foreground="#FF16A34A" FontSize="12"/>
+                            <TextBlock Text="📡 Sunucu IP: " FontWeight="Bold" Foreground="#FF0066CC" FontSize="12" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding ServerIpOnly}" FontWeight="Bold" Foreground="#FF0F172A" FontSize="12" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="(Port: " FontWeight="SemiBold" Foreground="#64748B" FontSize="12" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding ServerPort}" FontWeight="Bold" Foreground="#64748B" FontSize="12" VerticalAlignment="Center"/>
+                            <TextBlock Text=")  " FontWeight="SemiBold" Foreground="#64748B" FontSize="12" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="👥 " FontSize="12" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding ConnectedClientsText}" FontWeight="Bold" Foreground="#FF16A34A" FontSize="12" VerticalAlignment="Center"/>
+                            <Button Content="{Binding ToggleStudentsButtonText}"
+                                    Command="{Binding ToggleStudentsPanelCommand}"
+                                    Background="#FF2563EB"
+                                    Foreground="White"
+                                    BorderBrush="#FF1D4ED8"
+                                    BorderThickness="1"
+                                    FontWeight="SemiBold"
+                                    FontSize="11.5"
+                                    Padding="10,3"
+                                    Margin="10,0,0,0"
+                                    Cursor="Hand"
+                                    ToolTip="Bağlanan öğrencileri Ad Soyad ve Öğrenci Numarasıyla yan panelde göster veya gizle"/>
                         </StackPanel>
                     </Border>
                 </DockPanel>
@@ -95,7 +108,7 @@
             </Border>
         </DockPanel>
 
-        <!-- Sağ Taraf: Sınav Oluşturma / Düzenleme Formu -->
+        <!-- Orta / Sağ Form: Sınav Oluşturma / Düzenleme Formu -->
         <Border Grid.Column="1" Background="#FFFAFAFA" BorderBrush="#FFE0E0E0" BorderThickness="1" CornerRadius="6" Padding="14">
             <DockPanel>
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
@@ -148,12 +161,12 @@
                 <Button DockPanel.Dock="Bottom" Content="{Binding SaveButtonText}" Command="{Binding SaveCommand}"
                         Background="#FF0066CC" Foreground="White" FontWeight="Bold" Padding="0,8" Margin="0,8,0,0"/>
 
-                <!-- Soru Seçim Listesi (Tür ve Kategori Rozetleriyle) -->
+                <!-- Soru Seçim Listesi (Tür ve Belirgin Kategori Rozetleriyle) -->
                 <Border BorderBrush="#FFE0E0E0" BorderThickness="1" CornerRadius="4" Background="White">
                     <ListBox ItemsSource="{Binding Choices}" BorderThickness="0" Background="Transparent">
                         <ListBox.ItemContainerStyle>
                             <Style TargetType="ListBoxItem">
-                                <Setter Property="Padding" Value="6,4"/>
+                                <Setter Property="Padding" Value="6,5"/>
                                 <Setter Property="BorderThickness" Value="0,0,0,1"/>
                                 <Setter Property="BorderBrush" Value="#FFF5F5F5"/>
                             </Style>
@@ -162,8 +175,8 @@
                             <DataTemplate>
                                 <CheckBox IsChecked="{Binding IsSelected}" VerticalContentAlignment="Top" Margin="2">
                                     <StackPanel Margin="4,0,0,0">
-                                        <DockPanel>
-                                            <Border CornerRadius="2" Padding="4,1" Margin="0,0,6,0">
+                                        <WrapPanel Orientation="Horizontal">
+                                            <Border CornerRadius="3" Padding="5,1" Margin="0,0,6,2" VerticalAlignment="Center">
                                                 <Border.Style>
                                                     <Style TargetType="Border">
                                                         <Setter Property="Background" Value="#FFE8F4FD"/>
@@ -177,7 +190,7 @@
                                                         </Style.Triggers>
                                                     </Style>
                                                 </Border.Style>
-                                                <TextBlock Text="{Binding Question.Type}" FontSize="10" FontWeight="Bold">
+                                                <TextBlock Text="{Binding Question.Type}" FontSize="10.5" FontWeight="Bold">
                                                     <TextBlock.Style>
                                                         <Style TargetType="TextBlock">
                                                             <Setter Property="Foreground" Value="#FF0066CC"/>
@@ -193,8 +206,10 @@
                                                     </TextBlock.Style>
                                                 </TextBlock>
                                             </Border>
-                                            <TextBlock Text="{Binding Question.Category, StringFormat='[{0}]'}" Foreground="#FF777777" FontSize="10" VerticalAlignment="Center"/>
-                                        </DockPanel>
+                                            <Border Background="#FFF3E8FF" BorderBrush="#FFD8B4FE" BorderThickness="1" CornerRadius="3" Padding="6,1" Margin="0,0,4,2" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Question.Category, StringFormat='📂 {0}'}" Foreground="#FF6B21A8" FontSize="10.5" FontWeight="Bold"/>
+                                            </Border>
+                                        </WrapPanel>
                                         <TextBlock Text="{Binding Question.Text}" TextWrapping="Wrap" FontSize="12" Foreground="#FF333333" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </CheckBox>
@@ -202,6 +217,109 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
                 </Border>
+            </DockPanel>
+        </Border>
+
+        <!-- En Sağ Yan Panel: Bağlı Öğrenciler Canlı Listesi (Açılır / Kapanır) -->
+        <Border Grid.Column="2"
+                Width="310"
+                Margin="12,0,0,0"
+                Background="#FFF8FAFC"
+                BorderBrush="#FFCBD5E1"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="12"
+                Visibility="{Binding IsStudentsPanelOpen, Converter={StaticResource BoolToVis}}">
+            <DockPanel>
+                <!-- Yan Panel Başlığı -->
+                <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right"
+                                Content="✕"
+                                Command="{Binding ToggleStudentsPanelCommand}"
+                                Background="Transparent"
+                                BorderBrush="#FFCBD5E1"
+                                BorderThickness="1"
+                                Foreground="#FF475569"
+                                FontWeight="Bold"
+                                Padding="6,1"
+                                Cursor="Hand"
+                                ToolTip="Öğrenci panelini gizle"/>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="👥 Bağlı Öğrenciler" FontSize="15" FontWeight="Bold" Foreground="#FF1E293B" VerticalAlignment="Center"/>
+                            <Border Background="#FFDCFCE7" BorderBrush="#FF86EFAC" BorderThickness="1" CornerRadius="10" Padding="7,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding ConnectedStudentCount}" FontSize="11.5" FontWeight="Bold" Foreground="#FF15803D"/>
+                            </Border>
+                        </StackPanel>
+                    </DockPanel>
+                    <TextBlock Text="Sınava / sunucuya bağlanan öğrencilerin Ad Soyad ve Öğrenci Numaraları."
+                               Foreground="#FF64748B" FontSize="11.5" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                </StackPanel>
+
+                <!-- Boş Durum (Hiç öğrenci bağlı değilken) -->
+                <Border DockPanel.Dock="Top"
+                        Background="White"
+                        BorderBrush="#FFE2E8F0"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="16"
+                        Margin="0,4,0,0"
+                        Visibility="{Binding HasNoConnectedStudents, Converter={StaticResource BoolToVis}}">
+                    <StackPanel HorizontalAlignment="Center">
+                        <TextBlock Text="⏳" FontSize="26" HorizontalAlignment="Center" Margin="0,0,0,6"/>
+                        <TextBlock Text="Henüz Bağlı Öğrenci Yok" FontWeight="Bold" FontSize="13" Foreground="#FF334155" HorizontalAlignment="Center"/>
+                        <TextBlock Text="Öğrenciler giriş yapıp sunucu IP adresine bağlandığında burada Ad Soyad ve Öğrenci Numaralarıyla görünecektir."
+                                   Foreground="#FF64748B" FontSize="11.5" TextWrapping="Wrap" TextAlignment="Center" Margin="0,4,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Bağlı Öğrenci Kartları -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              Visibility="{Binding HasConnectedStudents, Converter={StaticResource BoolToVis}}">
+                    <ItemsControl ItemsSource="{Binding ConnectedStudents}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Background="White"
+                                        BorderBrush="#FFE2E8F0"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="10,8"
+                                        Margin="0,0,0,8">
+                                    <StackPanel>
+                                        <DockPanel>
+                                            <Border DockPanel.Dock="Right"
+                                                    Background="{Binding StatusBackground}"
+                                                    CornerRadius="4"
+                                                    Padding="6,2"
+                                                    Margin="6,0,0,0"
+                                                    VerticalAlignment="Top">
+                                                <TextBlock Text="{Binding StatusText}"
+                                                           Foreground="{Binding StatusForeground}"
+                                                           FontSize="10.5"
+                                                           FontWeight="Bold"/>
+                                            </Border>
+                                            <TextBlock Text="{Binding DisplayName}"
+                                                       FontWeight="Bold"
+                                                       FontSize="13.5"
+                                                       Foreground="#FF0F172A"
+                                                       TextWrapping="Wrap"
+                                                       VerticalAlignment="Center"/>
+                                        </DockPanel>
+
+                                        <StackPanel Orientation="Horizontal" Margin="0,5,0,2">
+                                            <TextBlock Text="🎓 Öğrenci No: " FontSize="12" FontWeight="SemiBold" Foreground="#FF475569"/>
+                                            <TextBlock Text="{Binding DisplayNumber}" FontSize="12" FontWeight="Bold" Foreground="#FF1D4ED8"/>
+                                        </StackPanel>
+
+                                        <TextBlock Text="{Binding ConnectedTimeText, StringFormat='🕒 Bağlantı: {0}'}"
+                                                   FontSize="11"
+                                                   Foreground="#FF64748B"/>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
             </DockPanel>
         </Border>
     </Grid>

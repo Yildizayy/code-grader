@@ -86,7 +86,10 @@ public class TcpNetworkClient : INetworkClient, IDisposable
         if (_started)
         {
             if (_ip == parsedHost && _port == parsedPort && _isConnected)
+            {
+                await SendStudentIdentityAsync();
                 return;
+            }
 
             Disconnect();
         }
@@ -140,6 +143,39 @@ public class TcpNetworkClient : INetworkClient, IDisposable
         _writer = writer;
         Volatile.Write(ref _lastReceivedTick, Environment.TickCount64);
         SetState(true);
+
+        // Bağlantı kurulur kurulmaz (veya yeniden bağlanınca) öğrenci kimliğini sunucuya tanıt
+        await SendStudentIdentityAsync();
+    }
+
+    /// <summary>
+    /// Bağlanan öğrencinin Ad Soyad ve Öğrenci Numarası kimlik bilgisini eğitmen sunucusuna bildirir.
+    /// </summary>
+    public async Task SendStudentIdentityAsync()
+    {
+        if (!_isConnected || AppServices.CurrentUser is not { Role: UserRole.Student } u)
+            return;
+
+        try
+        {
+            var identity = new StudentIdentityDto
+            {
+                StudentId = u.Id,
+                FullName = u.FullName,
+                StudentNumber = u.StudentNumber,
+                Username = u.Username
+            };
+
+            await SendAsync(new NetworkMessage
+            {
+                Type = NetworkMessageType.OgrenciTanit,
+                Payload = JsonSerializer.Serialize(identity)
+            });
+        }
+        catch
+        {
+            // Anlık ağ hatasında ana döngü yeniden bağlandığında kimliği tekrar gönderecektir
+        }
     }
 
     private void CloseCurrentConnection()

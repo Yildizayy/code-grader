@@ -18,6 +18,8 @@ namespace ProgLab.ViewModels.Instructor;
 /// </summary>
 public class QuestionBankViewModel : ObservableObject
 {
+    public const string AllCategoriesLabel = "Tüm Kategoriler";
+
     public const string DefaultCodingAnswerKey =
         "#include <stdio.h>\r\n\r\nint main() {\r\n    \r\n    return 0;\r\n}";
 
@@ -27,6 +29,7 @@ public class QuestionBankViewModel : ObservableObject
     private readonly IQuestionRepository _repo = AppServices.Questions;
     private readonly List<Question> _allQuestions = new();
     private bool _isUpdatingTemplate;
+    private bool _isReloading;
 
     public ObservableCollection<Question> Questions { get; } = new();
     public ObservableCollection<string> ExistingCategories { get; } = new();
@@ -61,21 +64,23 @@ public class QuestionBankViewModel : ObservableObject
         get => _searchText;
         set
         {
-            if (Set(ref _searchText, value))
+            if (Set(ref _searchText, value) && !_isReloading)
                 ApplyFilter();
         }
     }
 
-    private string _selectedFilterCategory = "Tümü";
+    private string _selectedFilterCategory = AllCategoriesLabel;
     public string SelectedFilterCategory
     {
         get => _selectedFilterCategory;
         set
         {
-            if (Set(ref _selectedFilterCategory, value))
+            if (Set(ref _selectedFilterCategory, value) && !_isReloading)
                 ApplyFilter();
         }
     }
+
+    public string FilteredCountText => $"Listelenen Soru: {Questions.Count} / {_allQuestions.Count}";
 
     // Düzenleme (Edit) Durumu
     private bool _isEditMode;
@@ -368,11 +373,14 @@ public class QuestionBankViewModel : ObservableObject
 
     private void Reload()
     {
+        string previousFilter = _selectedFilterCategory;
+        _isReloading = true;
+
         _allQuestions.Clear();
         ExistingCategories.Clear();
         FilterCategories.Clear();
 
-        FilterCategories.Add("Tümü");
+        FilterCategories.Add(AllCategoriesLabel);
         var categories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var q in _repo.GetAll())
@@ -388,6 +396,14 @@ public class QuestionBankViewModel : ObservableObject
             FilterCategories.Add(cat);
         }
 
+        _isReloading = false;
+
+        string targetFilter = (!string.IsNullOrWhiteSpace(previousFilter) && FilterCategories.Contains(previousFilter))
+            ? previousFilter
+            : AllCategoriesLabel;
+
+        _selectedFilterCategory = targetFilter;
+        OnPropertyChanged(nameof(SelectedFilterCategory));
         ApplyFilter();
     }
 
@@ -395,9 +411,11 @@ public class QuestionBankViewModel : ObservableObject
     {
         IEnumerable<Question> query = _allQuestions;
 
-        if (!string.IsNullOrWhiteSpace(SelectedFilterCategory) && SelectedFilterCategory != "Tümü")
+        if (!string.IsNullOrWhiteSpace(SelectedFilterCategory) &&
+            SelectedFilterCategory != AllCategoriesLabel &&
+            SelectedFilterCategory != "Tümü")
         {
-            query = query.Where(q => string.Equals(q.Category, SelectedFilterCategory, StringComparison.OrdinalIgnoreCase));
+            query = query.Where(q => string.Equals(q.Category?.Trim(), SelectedFilterCategory.Trim(), StringComparison.OrdinalIgnoreCase));
         }
 
         if (!string.IsNullOrWhiteSpace(SearchText))
@@ -412,12 +430,14 @@ public class QuestionBankViewModel : ObservableObject
         Questions.Clear();
         foreach (var q in query)
             Questions.Add(q);
+
+        OnPropertyChanged(nameof(FilteredCountText));
     }
 
     private void ClearFilter()
     {
         SearchText = "";
-        SelectedFilterCategory = "Tümü";
+        SelectedFilterCategory = AllCategoriesLabel;
     }
 
     private void LoadSelectedForEdit()

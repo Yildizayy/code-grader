@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Input;
 using ProgLab.Core;
 using ProgLab.Models;
+using ProgLab.Network;
 using ProgLab.Services;
 
 namespace ProgLab.ViewModels.Instructor;
@@ -25,17 +26,37 @@ public class SelectableQuestion : ObservableObject
 }
 
 /// <summary>
-/// KİŞİ 3: Sınav Oluşturma, Düzenleme, Yayınlama ve Başlatma.
+/// KİŞİ 3: Sınav Oluşturma, Düzenleme, Yayınlama, Başlatma ve Bağlı Öğrencileri Canlı İzleme.
 /// </summary>
 public class ExamManagerViewModel : ObservableObject
 {
     public ObservableCollection<Exam> Exams { get; } = new();
     public ObservableCollection<SelectableQuestion> Choices { get; } = new();
+    public ObservableCollection<ConnectedStudentInfo> ConnectedStudents { get; } = new();
 
     public string ServerIpOnly => AppServices.GetLocalIpAddress();
     public int ServerPort => AppServices.DefaultPort;
     public string ServerIpInfo => $"{ServerIpOnly}:{ServerPort}";
     public string ConnectedClientsText => $"{AppServices.TcpServer.ClientCount} Öğrenci Bağlı";
+
+    public int ConnectedStudentCount => ConnectedStudents.Count;
+    public bool HasConnectedStudents => ConnectedStudents.Count > 0;
+    public bool HasNoConnectedStudents => ConnectedStudents.Count == 0;
+
+    private bool _isStudentsPanelOpen;
+    public bool IsStudentsPanelOpen
+    {
+        get => _isStudentsPanelOpen;
+        set
+        {
+            if (Set(ref _isStudentsPanelOpen, value))
+            {
+                OnPropertyChanged(nameof(ToggleStudentsButtonText));
+            }
+        }
+    }
+
+    public string ToggleStudentsButtonText => IsStudentsPanelOpen ? "Öğrencileri Gizle ✕" : "Öğrencileri Göster ▸";
 
     private string _newTitle = "";
     public string NewTitle { get => _newTitle; set => Set(ref _newTitle, value); }
@@ -138,6 +159,7 @@ public class ExamManagerViewModel : ObservableObject
     public ICommand StartExamCommand { get; }
     public ICommand SelectAllQuestionsCommand { get; }
     public ICommand DeselectAllQuestionsCommand { get; }
+    public ICommand ToggleStudentsPanelCommand { get; }
 
     public ExamManagerViewModel()
     {
@@ -155,19 +177,37 @@ public class ExamManagerViewModel : ObservableObject
         StartExamCommand = new RelayCommand(async () => await StartExamAsync());
         SelectAllQuestionsCommand = new RelayCommand(() => ToggleAllQuestions(true));
         DeselectAllQuestionsCommand = new RelayCommand(() => ToggleAllQuestions(false));
+        ToggleStudentsPanelCommand = new RelayCommand(() => IsStudentsPanelOpen = !IsStudentsPanelOpen);
 
         ReloadQuestions();
         Reload();
+        RefreshConnectedStudents();
 
-        // TCP dinleyiciyi başlat ve bağlı öğrenci sayısını canlı takip et
-        AppServices.TcpServer.ClientCountChanged += count =>
+        // TCP dinleyiciyi başlat ve bağlı öğrencileri canlı takip et
+        AppServices.TcpServer.ClientCountChanged += _ =>
         {
-            Application.Current?.Dispatcher?.Invoke(() =>
-            {
-                OnPropertyChanged(nameof(ConnectedClientsText));
-            });
+            Application.Current?.Dispatcher?.InvokeAsync(RefreshConnectedStudents);
+        };
+        AppServices.TcpServer.ConnectedStudentsChanged += () =>
+        {
+            Application.Current?.Dispatcher?.InvokeAsync(RefreshConnectedStudents);
         };
         _ = AppServices.Server.StartAsync(AppServices.DefaultPort);
+    }
+
+    private void RefreshConnectedStudents()
+    {
+        var snapshot = AppServices.TcpServer.GetConnectedStudents();
+        ConnectedStudents.Clear();
+        foreach (var student in snapshot)
+        {
+            ConnectedStudents.Add(student);
+        }
+
+        OnPropertyChanged(nameof(ConnectedClientsText));
+        OnPropertyChanged(nameof(ConnectedStudentCount));
+        OnPropertyChanged(nameof(HasConnectedStudents));
+        OnPropertyChanged(nameof(HasNoConnectedStudents));
     }
 
     private void RecalculateDurationFromTimes()
