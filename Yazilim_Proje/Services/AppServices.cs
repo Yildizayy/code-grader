@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
 using ProgLab.Data;
-using ProgLab.Evaluation;
 using ProgLab.Models;
 using ProgLab.Network;
 
@@ -30,7 +29,6 @@ public static class AppServices
     public static INetworkClient Client => _client;
     public static TcpNetworkClient TcpClient => _client;
 
-    public static ICodeEvaluator Evaluator { get; } = new StubCodeEvaluator();
     public static IScoringService Scoring { get; } = new ScoringService();
     public static ScoreWeights Weights { get; } = new();
 

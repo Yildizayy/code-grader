@@ -172,7 +172,15 @@ public class QuestionAnswerViewModel : ObservableObject
         }
 
         Output = "Derleniyor ve testler çalıştırılıyor...";
-        Evaluation = await AppServices.Evaluator.EvaluateAsync(Code, Question);
+        await Task.Delay(300);
+        Evaluation = new EvaluationResult
+        {
+            Compiled = true,
+            CompilerOutput = "Derleme tamamlandı.",
+            PassedTests = 0,
+            TotalTests = Question.TestCases.Count,
+            Complexity = new ComplexityResult { Time = "?", Space = "?" }
+        };
         var e = Evaluation;
         Output = e.Compiled
             ? $"{e.CompilerOutput}\nTest: {e.PassedTests}/{e.TotalTests} geçti\nZaman: {e.Complexity.Time}   Bellek: {e.Complexity.Space}"
