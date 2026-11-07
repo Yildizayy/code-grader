@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Text;
 using Microsoft.Data.Sqlite;
 using ProgLab.Models;
 using ProgLab.Services;
@@ -8,26 +10,27 @@ using ProgLab.Services;
 namespace ProgLab.Data;
 
 /// <summary>
-/// Olay kayıtları servisi (SQLite + Fiziksel Dosya - Kişi 1).
+/// Olay kayıtları ve Merkezi Cevap Toplama Log servisi (SQLite + Fiziksel Dosyalar - Kişi 1).
 /// 1. SQLite: Logs tablosuna kaydeder (Id, Time, UserId, Action, Detail).
-/// 2. Dosya: %LocalAppData%\ProgLab\logs\proglab.log dosyasına satır satır ekler.
-/// - Öğrenci sınav gönderimleri (tarih-saat, sınav, puan, durum)
-/// - Giriş / çıkış
-/// - Soru ekleme / silme
-/// - Sınav oluşturma / silme / dağıtma
-/// - Başarısız giriş denemeleri ve kilitlenmeler
-/// - Yetkisiz rol erişim denemeleri
+/// 2. Sistem Log Dosyası: %LocalAppData%\ProgLab\logs\proglab.log
+/// 3. Merkezi Cevap Toplama Log Dosyası: %LocalAppData%\ProgLab\logs\cevap_toplama.log
 /// </summary>
 public class SqliteLogService : ILogService
 {
-    /// <summary>Fiziksel log dosyası yolu (öğrenci gönderimleri ve olaylar metin olarak da burada tutulur).</summary>
+    private static readonly object FileLock = new();
+
+    /// <summary>Fiziksel genel sistem log dosyası yolu.</summary>
     public static string LogFilePath { get; set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ProgLab", "logs", "proglab.log");
+
+    /// <summary>Öğrenci cevaplarının merkezi olarak toplandığı fiziksel log dosyası yolu.</summary>
+    public static string AnswerCollectionLogFilePath { get; set; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ProgLab", "logs", "cevap_toplama.log");
 
     public SqliteLogService()
     {
         DbConnectionFactory.EnsureInitialized();
-        EnsureLogFileExists();
+        EnsureLogFilesExist();
     }
 
     /// <summary>
@@ -82,32 +85,137 @@ public class SqliteLogService : ILogService
             }
         }
 
-        // 2. Fiziksel Metin Log Dosyasına Yaz (Vize gereksinimi: log dosyalarında tutulması)
+        // 2. Fiziksel Metin Log Dosyasına Yaz
         AppendToFile(logTime, userId, action, detail);
+    }
+
+    /// <summary>
+    /// Öğrenciden gelen sınav kağıdını ve tüm soru cevaplarını merkezi cevap toplama log dosyasına
+    /// (cevap_toplama.log) detaylı şekilde yazar ve aynı zamanda sistem loglarına özet kayıt düşer.
+    /// </summary>
+    public static void LogCollectedSubmission(
+        Submission submission,
+        Exam? exam,
+        IReadOnlyList<Question>? questions,
+        string sourceEndpoint = "Yerel")
+    {
+        var now = DateTime.Now;
+        string examTitle = exam?.Title ?? $"Sınav #{submission.ExamId}";
+        var qDict = (questions ?? Array.Empty<Question>()).ToDictionary(q => q.Id);
+
+        var sb = new StringBuilder();
+        sb.AppendLine("================================================================================");
+        sb.AppendLine($"[MERKEZİ CEVAP TOPLAMA KAYDI] - {now:yyyy-MM-dd HH:mm:ss}");
+        sb.AppendLine($"Öğrenci       : {submission.StudentName} (Öğrenci ID: {submission.StudentId})");
+        sb.AppendLine($"Kaynak Adres  : {sourceEndpoint}");
+        sb.AppendLine($"Sınav         : {examTitle} (Sınav ID: {submission.ExamId})");
+        sb.AppendLine($"Gönderim Saati: {submission.SubmittedAt:yyyy-MM-dd HH:mm:ss}");
+        sb.AppendLine($"Toplam Puan   : {submission.Score:F1} / 100");
+        sb.AppendLine($"Soru Sayısı   : {submission.Answers.Count}");
+        sb.AppendLine("--------------------------------------------------------------------------------");
+
+        var shortAnswerSummaries = new List<string>();
+
+        for (int i = 0; i < submission.Answers.Count; i++)
+        {
+            var ans = submission.Answers[i];
+            qDict.TryGetValue(ans.QuestionId, out var q);
+            var qType = q?.Type ?? QuestionType.Classic;
+            string qTitle = q != null ? FirstLine(q.Text, 80) : $"Soru ID #{ans.QuestionId}";
+
+            sb.AppendLine($"  Soru {i + 1} [{qType}] (ID: {ans.QuestionId}): {qTitle}");
+
+            if (qType == QuestionType.MultipleChoice)
+            {
+                if (ans.SelectedOptionIndex >= 0)
+                {
+                    char letter = (char)('A' + ans.SelectedOptionIndex);
+                    string optText = (q != null && ans.SelectedOptionIndex < q.Options.Count)
+                        ? q.Options[ans.SelectedOptionIndex]
+                        : "";
+                    sb.AppendLine($"    -> Öğrenci Cevabı : {letter}) {optText}");
+                    shortAnswerSummaries.Add($"S{i + 1}:{letter}");
+                }
+                else
+                {
+                    sb.AppendLine("    -> Öğrenci Cevabı : [Boş Bırakıldı]");
+                    shortAnswerSummaries.Add($"S{i + 1}:Boş");
+                }
+            }
+            else if (qType == QuestionType.Classic)
+            {
+                string txt = string.IsNullOrWhiteSpace(ans.Text) ? "[Boş Bırakıldı]" : ans.Text.Trim();
+                sb.AppendLine($"    -> Öğrenci Cevabı : {txt}");
+                shortAnswerSummaries.Add($"S{i + 1}:{(string.IsNullOrWhiteSpace(ans.Text) ? "Boş" : FirstLine(txt, 25))}");
+            }
+            else if (qType == QuestionType.Coding)
+            {
+                string code = string.IsNullOrWhiteSpace(ans.Code) ? "[Boş Bırakıldı]" : ans.Code.Trim();
+                sb.AppendLine("    -> Öğrenci Kodu   :");
+                foreach (var line in code.Split('\n'))
+                {
+                    sb.AppendLine($"       {line.TrimEnd('\r')}");
+                }
+                if (ans.Evaluation != null)
+                {
+                    sb.AppendLine($"    -> Kod Analizi    : Derlendi={ans.Evaluation.Compiled}, Test={ans.Evaluation.PassedTests}/{ans.Evaluation.TotalTests}, Zaman={ans.Evaluation.Complexity?.Time}, Bellek={ans.Evaluation.Complexity?.Space}");
+                }
+                shortAnswerSummaries.Add($"S{i + 1}:Kod({(ans.Evaluation != null ? $"{ans.Evaluation.PassedTests}/{ans.Evaluation.TotalTests}" : "Gönderildi")})");
+            }
+        }
+
+        sb.AppendLine("================================================================================");
+        sb.AppendLine();
+
+        lock (FileLock)
+        {
+            try
+            {
+                EnsureLogFilesExist();
+                File.AppendAllText(AnswerCollectionLogFilePath, sb.ToString(), Encoding.UTF8);
+            }
+            catch
+            {
+                // Dosya yazma hatası ana akışı engellememeli
+            }
+        }
+
+        string joinedSummary = shortAnswerSummaries.Count > 0
+            ? string.Join(", ", shortAnswerSummaries)
+            : "Cevap yok";
+
+        AppServices.Logs.Log(
+            $"Merkezi Cevap Toplama (Sınav Gönderimi): [Öğrenci: {submission.StudentName}] [Kaynak: {sourceEndpoint}] " +
+            $"[Sınav: {examTitle} (No:{submission.ExamId})] [Puan: {submission.Score:F1}] [Cevaplar: {joinedSummary}]");
+    }
+
+    private static string FirstLine(string text, int maxLen)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return "";
+        string single = text.Replace("\r", " ").Replace("\n", " ").Trim();
+        return single.Length <= maxLen ? single : single.Substring(0, maxLen) + "...";
     }
 
     private static void AppendToFile(DateTime logTime, int? userId, string action, string detail)
     {
-        try
+        lock (FileLock)
         {
-            var dir = Path.GetDirectoryName(LogFilePath);
-            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+            try
             {
-                Directory.CreateDirectory(dir);
+                EnsureLogFilesExist();
+                string userStr = userId.HasValue ? $"[User: {userId.Value}]" : "[User: -]";
+                string detailStr = string.IsNullOrWhiteSpace(detail) ? "" : $" -> {detail}";
+                string line = $"[{logTime:yyyy-MM-dd HH:mm:ss}] {userStr} [{action}]{detailStr}";
+                File.AppendAllText(LogFilePath, line + Environment.NewLine, Encoding.UTF8);
             }
-
-            string userStr = userId.HasValue ? $"[User: {userId.Value}]" : "[User: -]";
-            string detailStr = string.IsNullOrWhiteSpace(detail) ? "" : $" -> {detail}";
-            string line = $"[{logTime:yyyy-MM-dd HH:mm:ss}] {userStr} [{action}]{detailStr}";
-            File.AppendAllText(LogFilePath, line + Environment.NewLine);
-        }
-        catch
-        {
-            // Dosyaya yazma hatası ana akışı engellememeli
+            catch
+            {
+                // Dosyaya yazma hatası ana akışı engellememeli
+            }
         }
     }
 
-    private static void EnsureLogFileExists()
+    public static void EnsureLogFilesExist()
     {
         try
         {
@@ -118,7 +226,17 @@ public class SqliteLogService : ILogService
             }
             if (!File.Exists(LogFilePath))
             {
-                File.WriteAllText(LogFilePath, $"# ProgLab Sistem Olay Günlüğü ({DateTime.Now:yyyy-MM-dd HH:mm:ss}){Environment.NewLine}");
+                File.WriteAllText(LogFilePath, $"# ProgLab Sistem Olay Günlüğü ({DateTime.Now:yyyy-MM-dd HH:mm:ss}){Environment.NewLine}", Encoding.UTF8);
+            }
+
+            var ansDir = Path.GetDirectoryName(AnswerCollectionLogFilePath);
+            if (!string.IsNullOrEmpty(ansDir) && !Directory.Exists(ansDir))
+            {
+                Directory.CreateDirectory(ansDir);
+            }
+            if (!File.Exists(AnswerCollectionLogFilePath))
+            {
+                File.WriteAllText(AnswerCollectionLogFilePath, $"# ProgLab Merkezi Öğrenci Cevap Toplama Günlüğü ({DateTime.Now:yyyy-MM-dd HH:mm:ss}){Environment.NewLine}{Environment.NewLine}", Encoding.UTF8);
             }
         }
         catch { }

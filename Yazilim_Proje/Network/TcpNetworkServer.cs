@@ -2,6 +2,7 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
+using ProgLab.Data;
 using ProgLab.Models;
 using ProgLab.Services;
 
@@ -225,13 +226,16 @@ public class TcpNetworkServer : INetworkServer, IDisposable
             return;
         }
 
+        Exam? exam = null;
+        List<Question> questions = new();
+
         // Sunucu tarafındaki soru ve cevap anahtarı ile puanı doğrula / yeniden hesapla
         try
         {
-            var exam = AppServices.Exams.GetAll().FirstOrDefault(e => e.Id == submission.ExamId);
+            exam = AppServices.Exams.GetAll().FirstOrDefault(e => e.Id == submission.ExamId);
             if (exam != null)
             {
-                var questions = exam.QuestionIds
+                questions = exam.QuestionIds
                     .Select(id => AppServices.Questions.GetById(id))
                     .Where(q => q != null)
                     .Cast<Question>()
@@ -252,7 +256,9 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         {
             // AppServices veritabanına kaydeder ve Sonuçlar ekranını canlı tetikler.
             SubmissionReceived?.Invoke(submission);
-            AppServices.Logs.Log($"Öğrenci sınav kağıdı alındı: {submission.StudentName} (Sınav No: {submission.ExamId}, Puan: {submission.Score:F1})");
+
+            // Öğrenci cevaplarını merkezi cevap toplama log dosyasına (cevap_toplama.log) ve sistem loglarına yaz
+            SqliteLogService.LogCollectedSubmission(submission, exam, questions, conn.Endpoint);
         }
         catch (Exception ex)
         {

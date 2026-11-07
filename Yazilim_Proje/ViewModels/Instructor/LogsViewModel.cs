@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Windows;
 using System.Windows.Input;
 using ProgLab.Core;
 using ProgLab.Data;
@@ -13,11 +14,11 @@ using ProgLab.Services;
 namespace ProgLab.ViewModels.Instructor;
 
 /// <summary>
-/// Eğitmen Log Yönetimi ViewModel'i (Kişi 1).
-/// - Öğrencilerin sınav gönderim tarih ve saatlerinin listelenmesi
-/// - Giriş / çıkış, soru ve sınav işlemleri
-/// - Arama ve "Yalnızca Sınav Gönderimleri" filtreleme
-/// - Fiziksel .log dosyasını doğrudan açma ve klasörünü gösterme
+/// Eğitmen Log ve Merkezi Cevap Toplama Yönetimi ViewModel'i (Kişi 1).
+/// - Öğrencilerin sınav gönderim tarih/saatleri ve toplanan cevap özetlerinin listelenmesi
+/// - Giriş / çıkış, ağ bağlantısı, soru ve sınav işlemleri
+/// - Arama ve "Sadece Sınav Gönderimleri" filtreleme
+/// - Fiziksel proglab.log ve cevap_toplama.log dosyalarını doğrudan açma ve klasörünü gösterme
 /// </summary>
 public class LogsViewModel : ObservableObject
 {
@@ -37,8 +38,16 @@ public class LogsViewModel : ObservableObject
     public LogEntry? SelectedLog
     {
         get => _selectedLog;
-        set => Set(ref _selectedLog, value);
+        set
+        {
+            if (Set(ref _selectedLog, value))
+            {
+                OnPropertyChanged(nameof(HasSelectedLog));
+            }
+        }
     }
+
+    public bool HasSelectedLog => SelectedLog != null;
 
     public string SearchText
     {
@@ -65,6 +74,7 @@ public class LogsViewModel : ObservableObject
     }
 
     public string LogFilePath => SqliteLogService.LogFilePath;
+    public string AnswerCollectionLogFilePath => SqliteLogService.AnswerCollectionLogFilePath;
 
     public string Status
     {
@@ -78,6 +88,7 @@ public class LogsViewModel : ObservableObject
 
     public ICommand RefreshCommand { get; }
     public ICommand OpenLogFileCommand { get; }
+    public ICommand OpenAnswerLogFileCommand { get; }
     public ICommand OpenLogFolderCommand { get; }
     public ICommand ClearFilterCommand { get; }
 
@@ -92,8 +103,15 @@ public class LogsViewModel : ObservableObject
 
         RefreshCommand = new RelayCommand(Reload);
         OpenLogFileCommand = new RelayCommand(OpenLogFile);
+        OpenAnswerLogFileCommand = new RelayCommand(OpenAnswerLogFile);
         OpenLogFolderCommand = new RelayCommand(OpenLogFolder);
         ClearFilterCommand = new RelayCommand(ClearFilter);
+
+        // Ağ üzerinden yeni öğrenci cevabı toplandığında log ekranını canlı güncelle
+        AppServices.TcpServer.SubmissionReceived += _ =>
+        {
+            Application.Current?.Dispatcher?.InvokeAsync(Reload);
+        };
 
         Reload();
     }
@@ -107,7 +125,7 @@ public class LogsViewModel : ObservableObject
             _allLogs.AddRange(logs);
 
             ApplyFilter();
-            Status = $"Loglar başarıyla yüklendi ({DateTime.Now:HH:mm:ss}).";
+            Status = $"Loglar yüklendi ({DateTime.Now:HH:mm:ss}) | Cevap Logu: {Path.GetFileName(AnswerCollectionLogFilePath)}";
         }
         catch (Exception ex)
         {
@@ -123,6 +141,8 @@ public class LogsViewModel : ObservableObject
         {
             query = query.Where(l =>
                 l.Action.Contains("gönderim", StringComparison.OrdinalIgnoreCase) ||
+                l.Action.Contains("cevap toplama", StringComparison.OrdinalIgnoreCase) ||
+                l.Action.Contains("sınav kağıdı", StringComparison.OrdinalIgnoreCase) ||
                 l.Action.Contains("submission", StringComparison.OrdinalIgnoreCase) ||
                 l.Detail.Contains("gönderim", StringComparison.OrdinalIgnoreCase) ||
                 l.Message.Contains("gönderim", StringComparison.OrdinalIgnoreCase));
@@ -155,19 +175,13 @@ public class LogsViewModel : ObservableObject
     {
         try
         {
-            if (!File.Exists(LogFilePath))
-            {
-                var dir = Path.GetDirectoryName(LogFilePath);
-                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                File.WriteAllText(LogFilePath, $"# ProgLab Log Başlangıcı ({DateTime.Now:yyyy-MM-dd HH:mm:ss}){Environment.NewLine}");
-            }
-
+            SqliteLogService.EnsureLogFilesExist();
             Process.Start(new ProcessStartInfo
             {
                 FileName = LogFilePath,
                 UseShellExecute = true
             });
-            Status = "Log dosyası açıldı.";
+            Status = "Sistem log dosyası (proglab.log) açıldı.";
         }
         catch (Exception ex)
         {
@@ -175,17 +189,36 @@ public class LogsViewModel : ObservableObject
         }
     }
 
+    private void OpenAnswerLogFile()
+    {
+        try
+        {
+            SqliteLogService.EnsureLogFilesExist();
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = AnswerCollectionLogFilePath,
+                UseShellExecute = true
+            });
+            Status = "Merkezi cevap toplama log dosyası (cevap_toplama.log) açıldı.";
+        }
+        catch (Exception ex)
+        {
+            Status = $"Cevap log dosyası açılamadı: {ex.Message}";
+        }
+    }
+
     private void OpenLogFolder()
     {
         try
         {
-            var dir = Path.GetDirectoryName(LogFilePath);
+            SqliteLogService.EnsureLogFilesExist();
+            var dir = Path.GetDirectoryName(AnswerCollectionLogFilePath);
             if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
             {
                 Process.Start(new ProcessStartInfo
                 {
                     FileName = "explorer.exe",
-                    Arguments = $"/select,\"{LogFilePath}\"",
+                    Arguments = $"/select,\"{AnswerCollectionLogFilePath}\"",
                     UseShellExecute = true
                 });
                 Status = "Log klasörü açıldı.";

@@ -1,7 +1,8 @@
 <Window x:Class="ProgLab.Views.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Programlama Laboratuvarı" Width="1000" Height="650" WindowStartupLocation="CenterScreen">
+        Title="Programlama Laboratuvarı" Width="1000" Height="650"
+        WindowState="Maximized" WindowStartupLocation="CenterScreen">
     <DockPanel>
         <Border DockPanel.Dock="Left" Width="180" Background="#FF2B2F3A">
             <DockPanel Margin="10">

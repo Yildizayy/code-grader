@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
 using ProgLab.Core;
+using ProgLab.Data;
 using ProgLab.Models;
 using ProgLab.Services;
 
@@ -357,7 +358,14 @@ public class ExamViewModel : ObservableObject
         // 2. Yerel veritabanına da kaydet
         try { AppServices.Submissions.Add(submission); } catch { }
 
-        AppServices.Logs.Log($"Sınav gönderimi: [Öğrenci: {user.Username} - {user.FullName}] [Sınav: {_exam.Title}] [Tarih-Saat: {now:yyyy-MM-dd HH:mm:ss}] [Puan: {score:F1}] (Otomatik: {auto}, Sunucu: {sentToServer})");
+        if (!sentToServer)
+        {
+            SqliteLogService.LogCollectedSubmission(submission, _exam, questions, "Yerel Oturum");
+        }
+        else
+        {
+            AppServices.Logs.Log($"Sınav gönderimi: [Öğrenci: {user.Username} - {user.FullName}] [Sınav: {_exam.Title}] [Tarih-Saat: {now:yyyy-MM-dd HH:mm:ss}] [Puan: {score:F1}] (Otomatik: {auto}, Sunucu: {sentToServer})");
+        }
 
         int totalQuestions = Items.Count;
         int answeredCount = Items.Count(q => q.IsAnswered);
