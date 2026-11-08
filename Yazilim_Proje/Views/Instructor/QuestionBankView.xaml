@@ -1,240 +1,346 @@
 <UserControl x:Class="ProgLab.Views.Instructor.QuestionBankView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="Transparent"
+             FontFamily="Segoe UI">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+
+        <Style x:Key="QuestionListItemStyle" TargetType="ListBoxItem">
+            <Setter Property="Margin" Value="0,0,0,6"/>
+            <Setter Property="Padding" Value="14,12"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="ItemBorder"
+                                CornerRadius="12"
+                                Background="Transparent"
+                                BorderThickness="1"
+                                BorderBrush="Transparent"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ItemBorder" Property="Background" Value="#E8EDF4"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="ItemBorder" Property="Background" Value="#F3F7FB"/>
+                                <Setter TargetName="ItemBorder" Property="BorderBrush" Value="#FFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
 
     <Grid>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="380"/>
+            <ColumnDefinition Width="355"/>
         </Grid.ColumnDefinitions>
 
-        <!-- Sol Taraf: Soru Listesi, Arama, Filtre ve Yönetim -->
-        <DockPanel Margin="0,0,16,0">
+        <!-- SOL TARAF: Soru Listesi, Arama, Filtre ve Yönetim -->
+        <DockPanel Grid.Column="0" Margin="0,0,18,0">
             <!-- Başlık -->
-            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-                <Border DockPanel.Dock="Right" Background="#FFEFF6FF" BorderBrush="#FFBFDBFE" BorderThickness="1" CornerRadius="5" Padding="10,4" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding FilteredCountText}" FontSize="12.5" FontWeight="Bold" Foreground="#FF1D4ED8"/>
-                </Border>
+            <DockPanel DockPanel.Dock="Top" Margin="2,0,0,14">
+                <Grid DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <Border Background="#EAEFF5" CornerRadius="14" Effect="{StaticResource NeuShadowSubtle}"/>
+                    <Border Background="#EAEFF5"
+                            BorderBrush="#F8FAFC"
+                            BorderThickness="1,1,0,0"
+                            CornerRadius="14"
+                            Padding="14,7">
+                        <TextBlock Text="{Binding FilteredCountText}"
+                                   FontSize="12"
+                                   FontWeight="Bold"
+                                   Foreground="#0F766E"/>
+                    </Border>
+                </Grid>
                 <StackPanel>
-                    <TextBlock Text="Soru Bankası" FontSize="20" FontWeight="SemiBold" Foreground="#FF2B2F3A"/>
-                    <TextBlock Text="Soru arama, kategoriye göre filtreleme, düzenleme ve silme işlemleri." Foreground="#FF666666" FontSize="12" Margin="0,2,0,0"/>
+                    <TextBlock Text="Soru Bankası" FontSize="22" FontWeight="Bold" Foreground="#0F172A"/>
+                    <TextBlock Text="Soru arama, kategoriye göre filtreleme, düzenleme ve silme işlemleri."
+                               Foreground="#64748B" FontSize="12" Margin="0,2,0,0"/>
                 </StackPanel>
             </DockPanel>
 
-            <!-- Arama ve Kategoriye Göre Filtreleme Çubuğu (Büyütülmüş ve Başlıklı) -->
-            <Border DockPanel.Dock="Top" Background="#FFF1F5F9" CornerRadius="6" Padding="14,12" Margin="0,0,0,12" BorderBrush="#FFCBD5E1" BorderThickness="1">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="260"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
+            <!-- Arama ve Kategoriye Göre Filtreleme Kartı -->
+            <Grid DockPanel.Dock="Top" Margin="2,0,2,14">
+                <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowDark}"/>
+                <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowLight}"/>
 
-                    <!-- Soru Arama Alanı -->
-                    <StackPanel Grid.Column="0" Margin="0,0,12,0">
-                        <TextBlock Text="🔍 Soru Ara (Metin / Kategori / Tür):" FontSize="13" FontWeight="Bold" Foreground="#FF1E293B" Margin="0,0,0,5"/>
-                        <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                                 Height="38"
-                                 FontSize="14"
-                                 VerticalContentAlignment="Center"
-                                 Padding="10,0"
-                                 BorderBrush="#FF94A3B8"
-                                 ToolTip="Soru metninde, kategoride veya soru türünde canlı arama yapın..."/>
-                    </StackPanel>
+                <Border Background="#EAEFF5"
+                        BorderBrush="#F8FAFC"
+                        BorderThickness="1,1,0,0"
+                        CornerRadius="16"
+                        Padding="16,14">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="240"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
 
-                    <!-- Kategoriye Göre Filtreleme Alanı -->
-                    <StackPanel Grid.Column="1" Margin="0,0,12,0">
-                        <TextBlock Text="📂 Kategoriye Göre Filtrele:" FontSize="13" FontWeight="Bold" Foreground="#FF1E293B" Margin="0,0,0,5"/>
-                        <ComboBox ItemsSource="{Binding FilterCategories}"
-                                  SelectedItem="{Binding SelectedFilterCategory, Mode=TwoWay}"
-                                  Height="38"
-                                  FontSize="14"
-                                  FontWeight="SemiBold"
-                                  VerticalContentAlignment="Center"
-                                  Padding="10,0"
-                                  BorderBrush="#FF94A3B8"
-                                  ToolTip="Soruları seçilen kategoriye göre filtreleyin"/>
-                    </StackPanel>
+                        <!-- Soru Arama Alanı -->
+                        <StackPanel Grid.Column="0" Margin="0,0,14,0">
+                            <TextBlock Text="🔍 Soru Ara (Metin / Kategori / Tür)"
+                                       FontSize="12" FontWeight="SemiBold" Foreground="#334155" Margin="2,0,0,6"/>
+                            <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource NeuTextBoxStyle}"
+                                     Height="38"
+                                     Margin="0"
+                                     ToolTip="Soru metninde, kategoride veya soru türünde canlı arama yapın..."/>
+                        </StackPanel>
 
-                    <!-- Filtreyi Temizle Butonu -->
-                    <Button Grid.Column="2"
-                            Content="Filtreyi Temizle"
-                            Command="{Binding ClearFilterCommand}"
-                            Height="38"
-                            Padding="16,0"
-                            FontSize="13"
-                            FontWeight="SemiBold"
-                            VerticalAlignment="Bottom"
-                            Background="White"
-                            BorderBrush="#FF94A3B8"
-                            Foreground="#FF334155"
-                            Cursor="Hand"/>
-                </Grid>
-            </Border>
+                        <!-- Kategoriye Göre Filtreleme Alanı -->
+                        <StackPanel Grid.Column="1" Margin="0,0,14,0">
+                            <TextBlock Text="📂 Kategoriye Göre Filtrele"
+                                       FontSize="12" FontWeight="SemiBold" Foreground="#334155" Margin="2,0,0,6"/>
+                            <ComboBox ItemsSource="{Binding FilterCategories}"
+                                      SelectedItem="{Binding SelectedFilterCategory, Mode=TwoWay}"
+                                      Style="{StaticResource NeuComboBoxStyle}"
+                                      Height="38"
+                                      FontWeight="SemiBold"
+                                      ToolTip="Soruları seçilen kategoriye göre filtreleyin"/>
+                        </StackPanel>
+
+                        <!-- Filtreyi Temizle Butonu -->
+                        <Button Grid.Column="2"
+                                Content="Filtreyi Temizle"
+                                Command="{Binding ClearFilterCommand}"
+                                Style="{StaticResource NeuButtonStyle}"
+                                Height="38"
+                                Padding="16,0"
+                                VerticalAlignment="Bottom"
+                                Margin="0"/>
+                    </Grid>
+                </Border>
+            </Grid>
 
             <!-- Alt Durum ve Butonlar Çubuğu -->
-            <Border DockPanel.Dock="Bottom" Background="#FFF9F9F9" Padding="8,6" Margin="0,8,0,0" BorderBrush="#FFE5E5E5" BorderThickness="1" CornerRadius="4">
-                <DockPanel>
-                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-                        <Button Content="Düzenle" Command="{Binding EditSelectedCommand}" IsEnabled="{Binding HasSelectedQuestion}"
-                                Background="#FFEBF5FF" BorderBrush="#FF0066CC" Foreground="#FF0066CC" FontWeight="SemiBold" Margin="0,0,8,0"/>
-                        <Button Content="Sil" Command="{Binding DeleteCommand}" IsEnabled="{Binding HasSelectedQuestion}"
-                                Background="#FFFBEBEB" BorderBrush="#FFDC3545" Foreground="#FFDC3545" FontWeight="SemiBold" Margin="0,0,12,0"/>
-                    </StackPanel>
-                    <TextBlock Text="{Binding Status}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontWeight="SemiBold">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                                <Setter Property="Foreground" Value="#FF28A745"/>
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsErrorStatus}" Value="True">
-                                        <Setter Property="Foreground" Value="#FFDC3545"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
-                </DockPanel>
-            </Border>
+            <DockPanel DockPanel.Dock="Bottom" Margin="2,14,2,2">
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                    <Button Command="{Binding EditSelectedCommand}"
+                            IsEnabled="{Binding HasSelectedQuestion}"
+                            Style="{StaticResource NeuButtonStyle}"
+                            Foreground="#0284C7"
+                            Padding="16,9"
+                            Margin="0,0,12,0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="✏️ " FontSize="12"/>
+                            <TextBlock Text="Düzenle" FontWeight="Bold"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Command="{Binding DeleteCommand}"
+                            IsEnabled="{Binding HasSelectedQuestion}"
+                            Style="{StaticResource NeuButtonStyle}"
+                            Foreground="#DC2626"
+                            Padding="16,9"
+                            Margin="0,0,14,0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="🗑️ " FontSize="12"/>
+                            <TextBlock Text="Sil" FontWeight="Bold"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
 
-            <!-- Soru Listesi -->
-            <Border BorderBrush="#FFE0E0E0" BorderThickness="1" CornerRadius="4" Background="White">
-                <ListBox ItemsSource="{Binding Questions}" SelectedItem="{Binding Selected}" BorderThickness="0" Background="Transparent">
-                    <ListBox.ItemContainerStyle>
-                        <Style TargetType="ListBoxItem">
-                            <Setter Property="Padding" Value="12,10"/>
-                            <Setter Property="BorderThickness" Value="0,0,0,1"/>
-                            <Setter Property="BorderBrush" Value="#FFF0F0F0"/>
+                <TextBlock Text="{Binding Status}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="12.5">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="#0D9488"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsErrorStatus}" Value="True">
+                                    <Setter Property="Foreground" Value="#DC2626"/>
+                                </DataTrigger>
+                            </Style.Triggers>
                         </Style>
-                    </ListBox.ItemContainerStyle>
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <StackPanel Margin="2">
-                                <WrapPanel Orientation="Horizontal" Margin="0,0,0,4">
-                                    <!-- Soru Türü Rozeti -->
-                                    <Border CornerRadius="4" Padding="8,3" Margin="0,0,8,2" VerticalAlignment="Center">
-                                        <Border.Style>
-                                            <Style TargetType="Border">
-                                                <Setter Property="Background" Value="#FFE8F4FD"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Type}" Value="Classic">
-                                                        <Setter Property="Background" Value="#FFFDF2E9"/>
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding Type}" Value="Coding">
-                                                        <Setter Property="Background" Value="#FFEAFBF0"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Border.Style>
-                                        <TextBlock Text="{Binding Type}" FontSize="12" FontWeight="Bold">
-                                            <TextBlock.Style>
-                                                <Style TargetType="TextBlock">
-                                                    <Setter Property="Foreground" Value="#FF0066CC"/>
+                    </TextBlock.Style>
+                </TextBlock>
+            </DockPanel>
+
+            <!-- Soru Listesi (Yumuşak Gömülü Konteyner) -->
+            <Border CornerRadius="16"
+                    Background="{StaticResource InsetBackgroundBrush}"
+                    BorderBrush="#F8FAFC"
+                    BorderThickness="0,0,1.2,1.2"
+                    Margin="2,0,2,0">
+                <Border CornerRadius="16"
+                        BorderBrush="#B8C4D4"
+                        BorderThickness="1.2,1.2,0,0"
+                        Padding="8">
+                    <ListBox ItemsSource="{Binding Questions}"
+                             SelectedItem="{Binding Selected}"
+                             ItemContainerStyle="{StaticResource QuestionListItemStyle}"
+                             BorderThickness="0"
+                             Background="Transparent"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+                                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                        <!-- Soru Türü Rozeti -->
+                                        <Border CornerRadius="6" Padding="9,3" Margin="0,0,8,2" VerticalAlignment="Center">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="#DBEAFE"/>
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding Type}" Value="Classic">
-                                                            <Setter Property="Foreground" Value="#FFD97706"/>
+                                                            <Setter Property="Background" Value="#FEF3C7"/>
                                                         </DataTrigger>
                                                         <DataTrigger Binding="{Binding Type}" Value="Coding">
-                                                            <Setter Property="Foreground" Value="#FF16A34A"/>
+                                                            <Setter Property="Background" Value="#DCFCE7"/>
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
-                                            </TextBlock.Style>
-                                        </TextBlock>
-                                    </Border>
+                                            </Border.Style>
+                                            <TextBlock Text="{Binding Type}" FontSize="11.5" FontWeight="Bold">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="#1D4ED8"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Type}" Value="Classic">
+                                                                <Setter Property="Foreground" Value="#B45309"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding Type}" Value="Coding">
+                                                                <Setter Property="Foreground" Value="#15803D"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </Border>
 
-                                    <!-- Belirgin Kategori Rozeti -->
-                                    <Border Background="#FFF3E8FF"
-                                            BorderBrush="#FFC084FC"
-                                            BorderThickness="1"
-                                            CornerRadius="4"
-                                            Padding="10,3"
-                                            Margin="0,0,8,2"
-                                            VerticalAlignment="Center">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="📂 Kategori: " Foreground="#FF7E22CE" FontSize="12" FontWeight="SemiBold"/>
-                                            <TextBlock Text="{Binding Category}" Foreground="#FF581C87" FontSize="12.5" FontWeight="Bold"/>
-                                        </StackPanel>
-                                    </Border>
-                                </WrapPanel>
-                                <TextBlock Text="{Binding DisplayText}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="13.5" Foreground="#FF1E293B" Margin="0,2,0,0"/>
-                            </StackPanel>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
+                                        <!-- Belirgin Kategori Rozeti -->
+                                        <Border Background="#EDE9FE"
+                                                CornerRadius="6"
+                                                Padding="9,3"
+                                                Margin="0,0,8,2"
+                                                VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="📂 Kategori: " Foreground="#7C3AED" FontSize="11.5" FontWeight="SemiBold"/>
+                                                <TextBlock Text="{Binding Category}" Foreground="#5B21B6" FontSize="11.5" FontWeight="Bold"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </WrapPanel>
+
+                                    <TextBlock Text="{Binding DisplayText}"
+                                               TextWrapping="Wrap"
+                                               FontWeight="SemiBold"
+                                               FontSize="13"
+                                               Foreground="#1E293B"
+                                               LineHeight="19"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Border>
             </Border>
         </DockPanel>
 
-        <!-- Sağ Taraf: Soru Ekleme / Düzenleme Formu -->
-        <Border Grid.Column="1" Background="#FFFAFAFA" BorderBrush="#FFE0E0E0" BorderThickness="1" CornerRadius="6" Padding="14">
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel>
-                    <DockPanel Margin="0,0,0,10">
-                        <TextBlock Text="{Binding FormTitle}" FontSize="16" FontWeight="Bold" Foreground="#FF2B2F3A" VerticalAlignment="Center"/>
-                        <Button DockPanel.Dock="Right" Content="İptal" Command="{Binding CancelEditCommand}" Visibility="{Binding IsEditMode, Converter={StaticResource BoolToVis}}"
-                                Padding="8,2" HorizontalAlignment="Right"/>
-                    </DockPanel>
+        <!-- SAĞ TARAF: Soru Ekleme / Düzenleme Neumorphic Kartı -->
+        <Grid Grid.Column="1" Margin="2,2,4,2">
+            <Border Background="#EAEFF5" CornerRadius="20" Effect="{StaticResource NeuShadowDark}"/>
+            <Border Background="#EAEFF5" CornerRadius="20" Effect="{StaticResource NeuShadowLight}"/>
 
-                    <TextBlock Text="Soru Türü:" FontWeight="SemiBold" Margin="0,0,0,3"/>
-                    <ComboBox ItemsSource="{Binding Types}" SelectedItem="{Binding NewType}" Margin="0,0,0,8"/>
+            <Border Background="#EAEFF5"
+                    BorderBrush="#F8FAFC"
+                    BorderThickness="1,1,0,0"
+                    CornerRadius="20"
+                    Padding="20">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,16">
+                            <Button DockPanel.Dock="Right"
+                                    Content="İptal"
+                                    Command="{Binding CancelEditCommand}"
+                                    Visibility="{Binding IsEditMode, Converter={StaticResource BoolToVis}}"
+                                    Style="{StaticResource NeuButtonStyle}"
+                                    Padding="12,5"
+                                    FontSize="12"
+                                    HorizontalAlignment="Right"/>
+                            <TextBlock Text="{Binding FormTitle}" FontSize="17" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center"/>
+                        </DockPanel>
 
-                    <TextBlock Text="Kategori (Yazın veya Seçin):" FontWeight="SemiBold" Margin="0,0,0,3"/>
-                    <ComboBox ItemsSource="{Binding ExistingCategories}" Text="{Binding NewCategory, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" Margin="0,0,0,8"/>
+                        <TextBlock Text="Soru Türü" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,5"/>
+                        <ComboBox ItemsSource="{Binding Types}"
+                                  SelectedItem="{Binding NewType}"
+                                  Style="{StaticResource NeuComboBoxStyle}"
+                                  Margin="0,0,0,12"/>
 
-                    <!-- Çoktan Seçmeli: Şık Sayısı Seçimi -->
-                    <StackPanel Visibility="{Binding IsMultipleChoice, Converter={StaticResource BoolToVis}}" Margin="0,0,0,8">
-                        <TextBlock Text="Şık Sayısı:" FontWeight="SemiBold" Margin="0,0,0,3"/>
-                        <ComboBox ItemsSource="{Binding OptionCounts}" SelectedItem="{Binding SelectedOptionCount}" ToolTip="Soru için şık sayısını seçin (örn: 4 -> A, B, C, D)"/>
-                    </StackPanel>
+                        <TextBlock Text="Kategori (Yazın veya Seçin)" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,5"/>
+                        <ComboBox ItemsSource="{Binding ExistingCategories}"
+                                  Text="{Binding NewCategory, UpdateSourceTrigger=PropertyChanged}"
+                                  IsEditable="True"
+                                  Style="{StaticResource NeuComboBoxStyle}"
+                                  Margin="0,0,0,12"/>
 
-                    <TextBlock Text="Soru Metni:" FontWeight="SemiBold" Margin="0,0,0,3"/>
-                    <TextBox Text="{Binding NewText, UpdateSourceTrigger=PropertyChanged}"
-                             AcceptsReturn="True"
-                             MinHeight="110"
-                             TextWrapping="Wrap"
-                             VerticalScrollBarVisibility="Auto"
-                             Margin="0,0,0,10"
-                             ToolTip="Çoktan seçmeli sorularda üst satıra soruyu, A) B) C) D) satırlarına şıkları yazın."/>
+                        <!-- Çoktan Seçmeli: Şık Sayısı Seçimi -->
+                        <StackPanel Visibility="{Binding IsMultipleChoice, Converter={StaticResource BoolToVis}}" Margin="0,0,0,12">
+                            <TextBlock Text="Şık Sayısı" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,5"/>
+                            <ComboBox ItemsSource="{Binding OptionCounts}"
+                                      SelectedItem="{Binding SelectedOptionCount}"
+                                      Style="{StaticResource NeuComboBoxStyle}"
+                                      ToolTip="Soru için şık sayısını seçin (örn: 4 -> A, B, C, D)"/>
+                        </StackPanel>
 
-                    <!-- Çoktan Seçmeli: Cevap Anahtarı (A, B, C, D Formatında) -->
-                    <StackPanel Visibility="{Binding IsMultipleChoice, Converter={StaticResource BoolToVis}}">
-                        <TextBlock Text="Cevap Anahtarı (Doğru Şık):" FontWeight="SemiBold" Margin="0,0,0,3"/>
-                        <ComboBox ItemsSource="{Binding AnswerChoiceOptions}"
-                                  SelectedIndex="{Binding SelectedCorrectOptionIndex, Mode=TwoWay}"
-                                  Margin="0,0,0,10"
-                                  ToolTip="Doğru şıkkı seçin (A, B, C, D...)"/>
-                    </StackPanel>
-
-                    <!-- Klasik Soru: Cevap Anahtarı -->
-                    <StackPanel Visibility="{Binding IsClassic, Converter={StaticResource BoolToVis}}">
-                        <TextBlock Text="Cevap Anahtarı Metni (Puanlama Kriteri):" FontWeight="SemiBold" Margin="0,0,0,3"/>
-                        <TextBox Text="{Binding NewAnswerKey, UpdateSourceTrigger=PropertyChanged}"
+                        <TextBlock Text="Soru Metni" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,5"/>
+                        <TextBox Text="{Binding NewText, UpdateSourceTrigger=PropertyChanged}"
+                                 Style="{StaticResource NeuTextBoxStyle}"
                                  AcceptsReturn="True"
-                                 MinHeight="80"
+                                 VerticalContentAlignment="Top"
+                                 MinHeight="120"
                                  TextWrapping="Wrap"
-                                 VerticalScrollBarVisibility="Auto"
-                                 Margin="0,0,0,10"
-                                 ToolTip="Puanlamada anahtar kelime eşleşmesinde kullanılacak doğru cevap özeti"/>
-                    </StackPanel>
+                                 Padding="12,10"
+                                 Margin="0,0,0,12"
+                                 ToolTip="Çoktan seçmeli sorularda üst satıra soruyu, A) B) C) D) satırlarına şıkları yazın."/>
 
-                    <!-- Kodlama Sorusu: Cevap Anahtarı (Öğrenci arayüzündeki hazır C kodu başlangıcıyla) -->
-                    <StackPanel Visibility="{Binding IsCoding, Converter={StaticResource BoolToVis}}">
-                        <TextBlock Text="Cevap Anahtarı Metni (C Kodu):" FontWeight="SemiBold" Margin="0,0,0,3"/>
-                        <TextBox Text="{Binding NewAnswerKey, UpdateSourceTrigger=PropertyChanged}"
-                                 AcceptsReturn="True"
-                                 MinHeight="130"
-                                 TextWrapping="Wrap"
-                                 VerticalScrollBarVisibility="Auto"
-                                 FontFamily="Consolas"
-                                 Margin="0,0,0,10"
-                                 ToolTip="Kodlama sorusu için doğru C kodu cevap anahtarı"/>
-                    </StackPanel>
+                        <!-- Çoktan Seçmeli: Cevap Anahtarı -->
+                        <StackPanel Visibility="{Binding IsMultipleChoice, Converter={StaticResource BoolToVis}}" Margin="0,0,0,14">
+                            <TextBlock Text="Cevap Anahtarı (Doğru Şık)" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,5"/>
+                            <ComboBox ItemsSource="{Binding AnswerChoiceOptions}"
+                                      SelectedIndex="{Binding SelectedCorrectOptionIndex, Mode=TwoWay}"
+                                      Style="{StaticResource NeuComboBoxStyle}"
+                                      ToolTip="Doğru şıkkı seçin (A, B, C, D...)"/>
+                        </StackPanel>
 
-                    <Button Content="{Binding SaveButtonText}" Command="{Binding AddCommand}" Background="#FF0066CC" Foreground="White" FontWeight="Bold" Padding="0,8" Margin="0,6,0,0"/>
-                </StackPanel>
-            </ScrollViewer>
-        </Border>
+                        <!-- Klasik Soru: Cevap Anahtarı -->
+                        <StackPanel Visibility="{Binding IsClassic, Converter={StaticResource BoolToVis}}" Margin="0,0,0,14">
+                            <TextBlock Text="Cevap Anahtarı Metni (Puanlama Kriteri)" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,5"/>
+                            <TextBox Text="{Binding NewAnswerKey, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource NeuTextBoxStyle}"
+                                     AcceptsReturn="True"
+                                     VerticalContentAlignment="Top"
+                                     MinHeight="90"
+                                     TextWrapping="Wrap"
+                                     Padding="12,10"
+                                     ToolTip="Puanlamada anahtar kelime eşleşmesinde kullanılacak doğru cevap özeti"/>
+                        </StackPanel>
+
+                        <!-- Kodlama Sorusu: Cevap Anahtarı -->
+                        <StackPanel Visibility="{Binding IsCoding, Converter={StaticResource BoolToVis}}" Margin="0,0,0,14">
+                            <TextBlock Text="Cevap Anahtarı Metni (C Kodu)" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,5"/>
+                            <TextBox Text="{Binding NewAnswerKey, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource NeuTextBoxStyle}"
+                                     AcceptsReturn="True"
+                                     VerticalContentAlignment="Top"
+                                     MinHeight="135"
+                                     TextWrapping="Wrap"
+                                     FontFamily="Consolas"
+                                     Padding="12,10"
+                                     ToolTip="Kodlama sorusu için doğru C kodu cevap anahtarı"/>
+                        </StackPanel>
+
+                        <Button Content="{Binding SaveButtonText}"
+                                Command="{Binding AddCommand}"
+                                Style="{StaticResource TealButtonStyle}"
+                                Height="44"
+                                Margin="0,4,0,0"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
     </Grid>
 </UserControl>
