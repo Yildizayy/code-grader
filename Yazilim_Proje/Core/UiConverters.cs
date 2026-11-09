@@ -1,0 +1,92 @@
+using System;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Data;
+using System.Windows.Media;
+using ProgLab.Models;
+using ProgLab.ViewModels.Instructor;
+using ProgLab.ViewModels.Student;
+
+namespace ProgLab.Core;
+
+public sealed class InitialsConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        if (value is not string fullName || string.IsNullOrWhiteSpace(fullName))
+            return "?";
+
+        var parts = fullName.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 1)
+            return char.ToUpper(parts[0][0], new CultureInfo("tr-TR")).ToString();
+
+        char first = char.ToUpper(parts[0][0], new CultureInfo("tr-TR"));
+        char last = char.ToUpper(parts[^1][0], new CultureInfo("tr-TR"));
+        return $"{first}{last}";
+    }
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => Binding.DoNothing;
+}
+
+public sealed class RoleDisplayConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        if (value is UserRole role)
+            return role == UserRole.Instructor ? "Eğitmen" : "Öğrenci";
+        return "";
+    }
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => Binding.DoNothing;
+}
+
+public sealed class IsActiveNavConverter : IMultiValueConverter
+{
+    public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (values.Length < 2 || values[0] is not string title || values[1] == null || values[1] == DependencyProperty.UnsetValue)
+            return false;
+
+        return values[1] switch
+        {
+            QuestionBankViewModel => title == "Soru Bankası",
+            ExamManagerViewModel => title == "Sınavlar",
+            ResultsViewModel => title == "Sonuçlar",
+            LogsViewModel => title == "Sistem Logları",
+            StudentHomeViewModel => title == "Sınavlarım",
+            ExamViewModel => title == "Sınavlarım",
+            _ => false
+        };
+    }
+
+    public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture)
+        => Array.Empty<object>();
+}
+
+public sealed class NavIconGeometryConverter : IValueConverter
+{
+    // Basit, net Material-tarzı vektör ikon yolları
+    private static readonly Geometry QuestionBankIcon = Geometry.Parse("M4,6H2V20A2,2 0 0,0 4,22H18V20H4V6M20,2H8A2,2 0 0,0 6,4V16A2,2 0 0,0 8,18H20A2,2 0 0,0 22,16V4A2,2 0 0,0 20,2M20,16H8V4H20V16M10,9H18V11H10V9M10,12H15V14H10V12M10,6H18V8H10V6Z");
+    private static readonly Geometry ExamIcon = Geometry.Parse("M19,3H14.82C14.4,1.84 13.3,1 12,1C10.7,1 9.6,1.84 9.18,3H5A2,2 0 0,0 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5A2,2 0 0,0 19,3M12,3A1,1 0 0,1 13,4A1,1 0 0,1 12,5A1,1 0 0,1 11,4A1,1 0 0,1 12,3M7,7H17V5H19V19H5V5H7V7M7,11H17V13H7V11M7,15H14V17H7V15Z");
+    private static readonly Geometry ResultsIcon = Geometry.Parse("M19,3H5C3.9,3 3,3.9 3,5V19C3,20.1 3.9,21 5,21H19C20.1,21 21,20.1 21,19V5C21,3.9 20.1,3 19,3M9,17H7V10H9V17M13,17H11V7H13V17M17,17H15V13H17V17Z");
+    private static readonly Geometry LogsIcon = Geometry.Parse("M14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2M18,20H6V4H13V9H18V20M8,12H16V14H8V12M8,16H13V18H8V16Z");
+    private static readonly Geometry StudentExamsIcon = Geometry.Parse("M12,3L1,9L12,15L21,10.09V17H23V9M5,13.18V17.18L12,21L19,17.18V13.18L12,17L5,13.18Z");
+
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        return (value as string) switch
+        {
+            "Soru Bankası" => QuestionBankIcon,
+            "Sınavlar" => ExamIcon,
+            "Sonuçlar" => ResultsIcon,
+            "Sistem Logları" => LogsIcon,
+            "Sınavlarım" => StudentExamsIcon,
+            _ => ExamIcon
+        };
+    }
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => Binding.DoNothing;
+}

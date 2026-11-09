@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Input;
 using ProgLab.Core;
 using ProgLab.Models;
+using ProgLab.Network;
 using ProgLab.Services;
 
 namespace ProgLab.ViewModels.Instructor;
@@ -35,12 +36,37 @@ public class SelectableQuestion : ObservableObject
 }
 
 /// <summary>
-/// KİŞİ 3: Sınav Oluşturma, Düzenleme, Soru Başına Puan Hesabı, Yayınlama ve Başlatma (Hafta 2, 3 ve 4).
+/// KİŞİ 3: Sınav Oluşturma, Düzenleme, Yayınlama, Başlatma ve Bağlı Öğrencileri Canlı İzleme.
 /// </summary>
 public class ExamManagerViewModel : ObservableObject
 {
     public ObservableCollection<Exam> Exams { get; } = new();
     public ObservableCollection<SelectableQuestion> Choices { get; } = new();
+    public ObservableCollection<ConnectedStudentInfo> ConnectedStudents { get; } = new();
+
+    public string ServerIpOnly => AppServices.GetLocalIpAddress();
+    public int ServerPort => AppServices.DefaultPort;
+    public string ServerIpInfo => $"{ServerIpOnly}:{ServerPort}";
+    public string ConnectedClientsText => $"{AppServices.TcpServer.ClientCount} Öğrenci Bağlı";
+
+    public int ConnectedStudentCount => ConnectedStudents.Count;
+    public bool HasConnectedStudents => ConnectedStudents.Count > 0;
+    public bool HasNoConnectedStudents => ConnectedStudents.Count == 0;
+
+    private bool _isStudentsPanelOpen;
+    public bool IsStudentsPanelOpen
+    {
+        get => _isStudentsPanelOpen;
+        set
+        {
+            if (Set(ref _isStudentsPanelOpen, value))
+            {
+                OnPropertyChanged(nameof(ToggleStudentsButtonText));
+            }
+        }
+    }
+
+    public string ToggleStudentsButtonText => IsStudentsPanelOpen ? "Öğrencileri Gizle ✕" : "Öğrencileri Göster ▸";
 
     private bool _suppressAutoEqualPoints;
 
@@ -148,6 +174,7 @@ public class ExamManagerViewModel : ObservableObject
     public ICommand SelectAllQuestionsCommand { get; }
     public ICommand DeselectAllQuestionsCommand { get; }
     public ICommand DistributeEqualPointsCommand { get; }
+    public ICommand ToggleStudentsPanelCommand { get; }
 
     public ExamManagerViewModel()
     {
@@ -166,9 +193,37 @@ public class ExamManagerViewModel : ObservableObject
         SelectAllQuestionsCommand = new RelayCommand(() => ToggleAllQuestions(true));
         DeselectAllQuestionsCommand = new RelayCommand(() => ToggleAllQuestions(false));
         DistributeEqualPointsCommand = new RelayCommand(DistributeEqualPoints);
+        ToggleStudentsPanelCommand = new RelayCommand(() => IsStudentsPanelOpen = !IsStudentsPanelOpen);
 
         ReloadQuestions();
         Reload();
+        RefreshConnectedStudents();
+
+        // TCP dinleyiciyi başlat ve bağlı öğrencileri canlı takip et
+        AppServices.TcpServer.ClientCountChanged += _ =>
+        {
+            Application.Current?.Dispatcher?.InvokeAsync(RefreshConnectedStudents);
+        };
+        AppServices.TcpServer.ConnectedStudentsChanged += () =>
+        {
+            Application.Current?.Dispatcher?.InvokeAsync(RefreshConnectedStudents);
+        };
+        _ = AppServices.Server.StartAsync(AppServices.DefaultPort);
+    }
+
+    private void RefreshConnectedStudents()
+    {
+        var snapshot = AppServices.TcpServer.GetConnectedStudents();
+        ConnectedStudents.Clear();
+        foreach (var student in snapshot)
+        {
+            ConnectedStudents.Add(student);
+        }
+
+        OnPropertyChanged(nameof(ConnectedClientsText));
+        OnPropertyChanged(nameof(ConnectedStudentCount));
+        OnPropertyChanged(nameof(HasConnectedStudents));
+        OnPropertyChanged(nameof(HasNoConnectedStudents));
     }
 
     private void RecalculateDurationFromTimes()
@@ -464,7 +519,11 @@ public class ExamManagerViewModel : ObservableObject
             }
 
             exam.IsPublished = true;
+            exam.Questions = exam.QuestionIds.Select(id => AppServices.Questions.GetById(id)).Where(q => q != null).ToList()!;
             AppServices.Exams.Update(exam);
+
+            // TCP sunucuyu garantiye alıp tüm öğrencilere aynı anda gönder
+            await AppServices.Server.StartAsync(AppServices.DefaultPort);
             await AppServices.Server.BroadcastExamAsync(exam);
 
             AppServices.Logs.Log($"Sınav yayınlandı: [ID: {exam.Id}] '{exam.Title}' ({exam.StartTime}-{exam.EndTime}, {exam.StartModeText})");
@@ -502,14 +561,18 @@ public class ExamManagerViewModel : ObservableObject
 
             exam.IsPublished = true;
             exam.IsStarted = true;
+            exam.Questions = exam.QuestionIds.Select(id => AppServices.Questions.GetById(id)).Where(q => q != null).ToList()!;
             AppServices.Exams.Update(exam);
+
+            // TCP sunucuyu garantiye alıp tüm öğrencilere başlatma bilgisini yayınla
+            await AppServices.Server.StartAsync(AppServices.DefaultPort);
             await AppServices.Server.BroadcastExamAsync(exam);
 
             AppServices.Logs.Log($"Sınav eğitmen tarafından başlatıldı: [ID: {exam.Id}] '{exam.Title}'");
             Reload(exam.Id);
             SetStatus($"'{exam.Title}' sınavı başlatıldı!", false);
             MessageBox.Show(
-                $"'{exam.Title}' sınavı başlatıldı. Öğrencilerin ekranında sınav başladı.",
+                $"'{exam.Title}' sınavı başlatıldı. Öğrencilerin ekranında sınav butonu aktifleşti.",
                 "Sınav Başlatıldı",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);

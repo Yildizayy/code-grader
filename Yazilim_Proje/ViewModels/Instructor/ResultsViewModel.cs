@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Windows;
+using System.Linq;
 using System.Windows.Input;
 using System.Windows.Threading;
 using ProgLab.Core;
@@ -8,63 +9,35 @@ using ProgLab.Services;
 
 namespace ProgLab.ViewModels.Instructor;
 
-public class ExamFilterItem
+/// <summary>
+/// Öğrencinin sınav kağıdındaki tek bir sorunun detaylı görünüm modeli.
+/// </summary>
+public class SubmissionQuestionItemViewModel
 {
-    public int? ExamId { get; init; }
-    public string Title { get; init; } = "";
-    public override string ToString() => Title;
-}
-
-public class SubmissionRowViewModel
-{
-    public Submission Submission { get; init; } = null!;
-    public int Id => Submission.Id;
-    public int ExamId => Submission.ExamId;
-    public string ExamTitle { get; init; } = "";
-    public string StudentName => Submission.StudentName;
-    public double Score => Submission.Score;
-    public DateTime SubmittedAt => Submission.SubmittedAt;
-    public int AnswerCount => Submission.Answers.Count;
-}
-
-public class QuestionBreakdownItem
-{
-    public int OrderNo { get; init; }
+    public int QuestionNumber { get; init; }
+    public string QuestionTypeBadge { get; init; } = "";
     public string QuestionText { get; init; } = "";
-    public string QuestionType { get; init; } = "";
     public string StudentAnswer { get; init; } = "";
-    public string ExpectedAnswer { get; init; } = "";
-    public string EarnedPointsText { get; init; } = "";
-    public bool IsFullScore { get; init; }
+    public string CorrectAnswer { get; init; } = "";
+    public bool HasCorrectAnswer => !string.IsNullOrWhiteSpace(CorrectAnswer);
+    public bool IsCoding { get; init; }
+    public string CompilerOutput { get; init; } = "";
+    public bool HasCompilerOutput => !string.IsNullOrWhiteSpace(CompilerOutput);
+    public string StatusText { get; init; } = "";
+    public string StatusBackground { get; init; } = "#FFE8F4FD";
+    public string StatusForeground { get; init; } = "#FF0066CC";
 }
 
 /// <summary>
-/// KİŞİ 3: Sonuç Görüntüleme, Sınav Bazlı Filtreleme, Gerçek Zamanlı Yenileme ve Cevap Detayı.
+/// KİŞİ 3: Sonuç listesi ve seçilen öğrencinin detaylı sınav kağıdı görünümü.
 /// </summary>
 public class ResultsViewModel : ObservableObject
 {
-    private readonly DispatcherTimer _autoRefreshTimer;
-    private int _lastKnownSubmissionCount = -1;
+    public ObservableCollection<Submission> Submissions { get; } = new();
+    public ObservableCollection<SubmissionQuestionItemViewModel> SelectedPaperItems { get; } = new();
 
-    public ObservableCollection<ExamFilterItem> ExamFilters { get; } = new();
-    public ObservableCollection<SubmissionRowViewModel> Submissions { get; } = new();
-    public ObservableCollection<QuestionBreakdownItem> SelectedBreakdown { get; } = new();
-
-    private ExamFilterItem? _selectedExamFilter;
-    public ExamFilterItem? SelectedExamFilter
-    {
-        get => _selectedExamFilter;
-        set
-        {
-            if (Set(ref _selectedExamFilter, value))
-            {
-                ReloadSubmissions();
-            }
-        }
-    }
-
-    private SubmissionRowViewModel? _selectedSubmission;
-    public SubmissionRowViewModel? SelectedSubmission
+    private Submission? _selectedSubmission;
+    public Submission? SelectedSubmission
     {
         get => _selectedSubmission;
         set
@@ -72,7 +45,8 @@ public class ResultsViewModel : ObservableObject
             if (Set(ref _selectedSubmission, value))
             {
                 OnPropertyChanged(nameof(HasSelectedSubmission));
-                BuildSelectedBreakdown();
+                OnPropertyChanged(nameof(HasNoSelectedSubmission));
+                BuildExamPaper(value);
             }
         }
     }
@@ -88,6 +62,21 @@ public class ResultsViewModel : ObservableObject
 
     private string _status = "";
     public string Status { get => _status; set => Set(ref _status, value); }
+    public bool HasNoSelectedSubmission => SelectedSubmission == null;
+
+    private string _selectedExamTitle = "";
+    public string SelectedExamTitle
+    {
+        get => _selectedExamTitle;
+        set => Set(ref _selectedExamTitle, value);
+    }
+
+    private string _selectedPaperSummary = "";
+    public string SelectedPaperSummary
+    {
+        get => _selectedPaperSummary;
+        set => Set(ref _selectedPaperSummary, value);
+    }
 
     public ICommand RefreshCommand { get; }
     public ICommand RunUnitTestsCommand { get; }
@@ -124,146 +113,226 @@ public class ResultsViewModel : ObservableObject
             }
         };
         _autoRefreshTimer.Start();
+        RefreshCommand = new RelayCommand(Reload);
+
+        // Ağ üzerinden yeni bir öğrenci gönderimi geldiğinde Sonuçlar ekranını canlı olarak yenile
+        AppServices.TcpServer.SubmissionReceived += _ =>
+        {
+            System.Windows.Application.Current?.Dispatcher?.Invoke(Reload);
+        };
+
+        Reload();
     }
 
     private void OnSubmissionReceived(Submission s)
     {
-        Application.Current?.Dispatcher?.Invoke(ReloadSubmissions);
-    }
-
-    private void FullReload()
-    {
-        int? currentFilterExamId = SelectedExamFilter?.ExamId;
-
-        ExamFilters.Clear();
-        var allItem = new ExamFilterItem { ExamId = null, Title = "Tüm Sınavlar" };
-        ExamFilters.Add(allItem);
-
-        foreach (var exam in AppServices.Exams.GetAll())
-        {
-            ExamFilters.Add(new ExamFilterItem
-            {
-                ExamId = exam.Id,
-                Title = $"{exam.Title} (#{exam.Id})"
-            });
-        }
-
-        _selectedExamFilter = ExamFilters.FirstOrDefault(f => f.ExamId == currentFilterExamId) ?? allItem;
-        OnPropertyChanged(nameof(SelectedExamFilter));
-
-        ReloadSubmissions();
-        Status = $"Son güncelleme: {DateTime.Now:HH:mm:ss}";
-    }
-
-    private void ReloadSubmissions()
-    {
-        int? selectedSubId = SelectedSubmission?.Id;
-        var examsById = AppServices.Exams.GetAll().ToDictionary(e => e.Id, e => e.Title);
-
-        var allSubs = AppServices.Submissions.GetAll();
-        _lastKnownSubmissionCount = allSubs.Count;
-
-        IReadOnlyList<Submission> rawList = SelectedExamFilter?.ExamId is int examId
-            ? AppServices.Submissions.GetByExam(examId)
-            : allSubs;
-
+        int? previousId = SelectedSubmission?.Id;
         Submissions.Clear();
-        foreach (var s in rawList.OrderByDescending(x => x.SubmittedAt))
+
+        var allExams = AppServices.Exams.GetAll().ToDictionary(e => e.Id);
+        var allSubmissions = AppServices.Submissions.GetAll();
+
+        foreach (var s in allSubmissions)
         {
-            Submissions.Add(new SubmissionRowViewModel
+            // Eğer sınav ve sorular mevcutsa, klasik soru puanlamasıyla puanı güncelle
+            if (allExams.TryGetValue(s.ExamId, out var exam))
             {
-                Submission = s,
-                ExamTitle = examsById.TryGetValue(s.ExamId, out var title) ? title : $"Sınav #{s.ExamId}"
-            });
+                var questions = exam.QuestionIds
+                    .Select(id => AppServices.Questions.GetById(id))
+                    .Where(q => q != null)
+                    .Cast<Question>()
+                    .ToList();
+
+                if (questions.Count > 0)
+                {
+                    double recalculation = AppServices.Scoring.Score(exam, questions, s.Answers, AppServices.Weights);
+                    if (Math.Abs(s.Score - recalculation) > 0.05)
+                    {
+                        s.Score = recalculation;
+                        try { AppServices.Submissions.Add(s); } catch { }
+                    }
+                }
+            }
+
+            Submissions.Add(s);
         }
 
-        if (selectedSubId.HasValue)
-            SelectedSubmission = Submissions.FirstOrDefault(x => x.Id == selectedSubId.Value);
-        else if (Submissions.Count > 0 && SelectedSubmission == null)
-            SelectedSubmission = Submissions[0];
-
-        OnPropertyChanged(nameof(IsSubmissionsEmpty));
-        OnPropertyChanged(nameof(TotalCount));
-        OnPropertyChanged(nameof(AverageScoreText));
-        OnPropertyChanged(nameof(MaxScoreText));
-        OnPropertyChanged(nameof(MinScoreText));
+        if (previousId.HasValue)
+            SelectedSubmission = Submissions.FirstOrDefault(s => s.Id == previousId.Value);
     }
 
-    private void BuildSelectedBreakdown()
+    private void BuildExamPaper(Submission? submission)
     {
-        SelectedBreakdown.Clear();
-        if (SelectedSubmission == null) return;
+        SelectedPaperItems.Clear();
 
-        var sub = SelectedSubmission.Submission;
-        var exam = AppServices.Exams.GetAll().FirstOrDefault(e => e.Id == sub.ExamId);
-        var allQuestions = AppServices.Questions.GetAll().ToDictionary(q => q.Id, q => q);
-
-        var questionIds = exam?.QuestionIds.Count > 0
-            ? exam.QuestionIds
-            : sub.Answers.Select(a => a.QuestionId).ToList();
-
-        if (questionIds.Count == 0) return;
-
-        double defaultPt = 100.0 / questionIds.Count;
-        int order = 1;
-
-        foreach (var qid in questionIds)
+        if (submission == null)
         {
-            if (!allQuestions.TryGetValue(qid, out var q)) continue;
-            var ans = sub.Answers.FirstOrDefault(a => a.QuestionId == qid);
-            double maxPt = exam?.QuestionPoints != null && exam.QuestionPoints.TryGetValue(qid, out var cp) && cp > 0
-                ? cp
-                : defaultPt;
+            SelectedExamTitle = "";
+            SelectedPaperSummary = "";
+            return;
+        }
 
-            double ratio = ScoringService.ScoreQuestionRatio(q, ans, AppServices.Weights);
-            double earned = Math.Round(ratio * maxPt, 1);
+        var exam = AppServices.Exams.GetAll().FirstOrDefault(e => e.Id == submission.ExamId);
+        SelectedExamTitle = exam != null
+            ? $"{exam.Title} (Sınav #{submission.ExamId})"
+            : $"Sınav #{submission.ExamId}";
 
-            string studentAnsText = q.Type switch
+        SelectedPaperSummary =
+            $"Öğrenci: {submission.StudentName}   |   Toplam Puan: {submission.Score:F1}   |   Gönderim: {submission.SubmittedAt:dd.MM.yyyy HH:mm:ss}";
+
+        // Sınavdaki soru sırasını baz al; sınav silinmişse veya farklı soru varsa gönderimdeki cevapları da ekle
+        var questionIds = new List<int>();
+        if (exam != null)
+        {
+            questionIds.AddRange(exam.QuestionIds);
+        }
+        foreach (var ans in submission.Answers)
+        {
+            if (!questionIds.Contains(ans.QuestionId))
+                questionIds.Add(ans.QuestionId);
+        }
+
+        int number = 1;
+        foreach (var qId in questionIds)
+        {
+            var q = AppServices.Questions.GetById(qId);
+            var a = submission.Answers.FirstOrDefault(x => x.QuestionId == qId);
+
+            if (q == null)
             {
-                QuestionType.MultipleChoice => ans == null || ans.SelectedOptionIndex < 0
-                    ? "(Boş bırakıldı)"
-                    : (ans.SelectedOptionIndex < q.Options.Count
-                        ? $"{ans.SelectedOptionIndex + 1}. Şık: {q.Options[ans.SelectedOptionIndex]}"
-                        : $"Şık #{ans.SelectedOptionIndex + 1}"),
-                QuestionType.Classic => string.IsNullOrWhiteSpace(ans?.Text) ? "(Boş bırakıldı)" : ans.Text,
-                QuestionType.Coding => ans?.Evaluation is { } ev
-                    ? $"Derleme: {(ev.Compiled ? "Başarılı" : "Hata")} | Test: {ev.PassedTests}/{ev.TotalTests} | Zaman: {ev.Complexity.Time}, Bellek: {ev.Complexity.Space}"
-                    : (string.IsNullOrWhiteSpace(ans?.Code) ? "(Boş bırakıldı)" : "Kod gönderildi"),
-                _ => "-"
-            };
+                SelectedPaperItems.Add(new SubmissionQuestionItemViewModel
+                {
+                    QuestionNumber = number++,
+                    QuestionTypeBadge = "Soru",
+                    QuestionText = $"Soru #{qId}",
+                    StudentAnswer = a != null ? (!string.IsNullOrWhiteSpace(a.Text) ? a.Text : a.Code) : "(Cevap yok)",
+                    StatusText = "Cevaplandı",
+                    StatusBackground = "#FFF1F5F9",
+                    StatusForeground = "#FF475569"
+                });
+                continue;
+            }
 
-            string expectedText = q.Type switch
+            if (q.Type == QuestionType.MultipleChoice)
             {
-                QuestionType.MultipleChoice => q.CorrectOptionIndex >= 0 && q.CorrectOptionIndex < q.Options.Count
-                    ? $"{q.CorrectOptionIndex + 1}. Şık: {q.Options[q.CorrectOptionIndex]}"
-                    : "-",
-                QuestionType.Classic => q.AnswerKey,
-                QuestionType.Coding => $"Zaman: {q.ExpectedTimeComplexity}, Bellek: {q.ExpectedSpaceComplexity}",
-                _ => "-"
-            };
+                string studentChoice = "Boş Bırakıldı";
+                if (a != null && a.SelectedOptionIndex >= 0 && a.SelectedOptionIndex < q.Options.Count)
+                {
+                    studentChoice = FormatOption(q.Options[a.SelectedOptionIndex], a.SelectedOptionIndex);
+                }
 
-            SelectedBreakdown.Add(new QuestionBreakdownItem
+                string correctChoice = (q.CorrectOptionIndex >= 0 && q.CorrectOptionIndex < q.Options.Count)
+                    ? FormatOption(q.Options[q.CorrectOptionIndex], q.CorrectOptionIndex)
+                    : q.AnswerKey;
+
+                bool isEmpty = a == null || a.SelectedOptionIndex < 0;
+                bool isCorrect = !isEmpty && a!.SelectedOptionIndex == q.CorrectOptionIndex;
+
+                SelectedPaperItems.Add(new SubmissionQuestionItemViewModel
+                {
+                    QuestionNumber = number++,
+                    QuestionTypeBadge = "Çoktan Seçmeli",
+                    QuestionText = q.DisplayText,
+                    StudentAnswer = studentChoice,
+                    CorrectAnswer = correctChoice,
+                    StatusText = isEmpty ? "— Boş" : (isCorrect ? "✓ Doğru" : "✗ Yanlış"),
+                    StatusBackground = isEmpty ? "#FFFEF3C7" : (isCorrect ? "#FFDCFCE7" : "#FFFEE2E2"),
+                    StatusForeground = isEmpty ? "#FFB45309" : (isCorrect ? "#FF15803D" : "#FFB91C1C")
+                });
+            }
+            else if (q.Type == QuestionType.Classic)
             {
-                OrderNo = order++,
-                QuestionText = q.Text,
-                QuestionType = q.TypeDisplayName,
-                StudentAnswer = studentAnsText,
-                ExpectedAnswer = expectedText,
-                EarnedPointsText = $"{earned:F1} / {maxPt:F1} p",
-                IsFullScore = ratio >= 0.99
-            });
+                string studentText = a != null && !string.IsNullOrWhiteSpace(a.Text)
+                    ? a.Text.Trim()
+                    : "Boş Bırakıldı";
+                bool isEmpty = a == null || string.IsNullOrWhiteSpace(a.Text);
+
+                double similarity = isEmpty ? 0.0 : ScoringService.CalculateClassicScoreStatic(studentText, q.AnswerKey);
+                int percent = (int)Math.Round(similarity * 100);
+
+                string statusText;
+                string bg;
+                string fg;
+
+                if (isEmpty)
+                {
+                    statusText = "— Boş";
+                    bg = "#FFFEF3C7";
+                    fg = "#FFB45309";
+                }
+                else if (percent >= 85)
+                {
+                    statusText = $"✓ Yüksek Benzerlik (%{percent})";
+                    bg = "#FFDCFCE7";
+                    fg = "#FF15803D";
+                }
+                else if (percent > 0)
+                {
+                    statusText = $"~ Kısmi Benzerlik (%{percent})";
+                    bg = "#FFE8F4FD";
+                    fg = "#FF0066CC";
+                }
+                else
+                {
+                    statusText = "✗ Eşleşme Yok (%0)";
+                    bg = "#FFFEE2E2";
+                    fg = "#FFB91C1C";
+                }
+
+                SelectedPaperItems.Add(new SubmissionQuestionItemViewModel
+                {
+                    QuestionNumber = number++,
+                    QuestionTypeBadge = "Klasik",
+                    QuestionText = q.Text,
+                    StudentAnswer = studentText,
+                    CorrectAnswer = q.AnswerKey,
+                    StatusText = statusText,
+                    StatusBackground = bg,
+                    StatusForeground = fg
+                });
+            }
+            else if (q.Type == QuestionType.Coding)
+            {
+                string studentCode = a != null && !string.IsNullOrWhiteSpace(a.Code)
+                    ? a.Code.Trim()
+                    : "Kod Yazılmadı";
+                bool isEmpty = a == null || string.IsNullOrWhiteSpace(a.Code);
+
+                string evalSummary = "";
+                if (a?.Evaluation != null)
+                {
+                    var ev = a.Evaluation;
+                    evalSummary = ev.Compiled
+                        ? $"{ev.CompilerOutput} (Geçen Test: {ev.PassedTests}/{ev.TotalTests})"
+                        : $"Derleme Hatası: {ev.CompilerOutput}";
+                }
+
+                SelectedPaperItems.Add(new SubmissionQuestionItemViewModel
+                {
+                    QuestionNumber = number++,
+                    QuestionTypeBadge = "Kodlama",
+                    QuestionText = q.Text,
+                    StudentAnswer = studentCode,
+                    CorrectAnswer = q.AnswerKey,
+                    IsCoding = true,
+                    CompilerOutput = evalSummary,
+                    StatusText = isEmpty ? "— Boş" : (a?.Evaluation?.Compiled == true ? "✓ Derlendi" : "Kod Gönderildi"),
+                    StatusBackground = isEmpty ? "#FFFEF3C7" : "#FFEAFBF0",
+                    StatusForeground = isEmpty ? "#FFB45309" : "#FF16A34A"
+                });
+            }
         }
     }
 
-    private void ShowUnitTestResults()
+    private static string FormatOption(string rawOption, int index)
     {
-        var (passed, total, details) = ScoringService.RunUnitTests();
-        Status = $"Puanlama doğrulama testleri çalıştırıldı: {passed}/{total} başarılı.";
-
-        var win = new Views.Instructor.UnitTestResultsWindow(passed, total, details)
+        char letter = (char)('A' + index);
+        string trimmed = rawOption.Trim();
+        if (trimmed.StartsWith($"{letter})", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith($"{letter}.", StringComparison.OrdinalIgnoreCase))
         {
-            Owner = Application.Current.MainWindow
-        };
-        win.ShowDialog();
+            return trimmed;
+        }
+        return $"{letter}) {trimmed}";
     }
 }

@@ -1,6 +1,7 @@
 <Application x:Class="ProgLab.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:core="clr-namespace:ProgLab.Core"
              xmlns:vi="clr-namespace:ProgLab.ViewModels.Instructor"
              xmlns:vs="clr-namespace:ProgLab.ViewModels.Student"
              xmlns:wi="clr-namespace:ProgLab.Views.Instructor"
@@ -14,7 +15,417 @@
         <DataTemplate DataType="{x:Type vs:StudentHomeViewModel}"><ws:StudentHomeView/></DataTemplate>
         <DataTemplate DataType="{x:Type vs:ExamViewModel}"><ws:ExamView/></DataTemplate>
 
-        <!-- Modern Yuvarlatılmış Buton Stili -->
+        <!-- UI Converters -->
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+        <core:InitialsConverter x:Key="InitialsConverter"/>
+        <core:RoleDisplayConverter x:Key="RoleDisplayConverter"/>
+        <core:IsActiveNavConverter x:Key="IsActiveNavConverter"/>
+        <core:NavIconGeometryConverter x:Key="NavIconGeometryConverter"/>
+
+        <!-- LabRat Neumorphic Color Palette -->
+        <SolidColorBrush x:Key="BgCanvasBrush" Color="#E6ECF2"/>
+        <SolidColorBrush x:Key="CardSurfaceBrush" Color="#EAEFF5"/>
+        <SolidColorBrush x:Key="ActiveSurfaceBrush" Color="#F4F7FA"/>
+        <SolidColorBrush x:Key="InsetSurfaceBrush" Color="#DCE3EC"/>
+        <SolidColorBrush x:Key="TealPrimaryBrush" Color="#009688"/>
+        <SolidColorBrush x:Key="TealDarkBrush" Color="#00796B"/>
+        <SolidColorBrush x:Key="TextPrimaryBrush" Color="#0F172A"/>
+        <SolidColorBrush x:Key="TextSecondaryBrush" Color="#64748B"/>
+        <SolidColorBrush x:Key="DangerRedBrush" Color="#DC2626"/>
+
+        <LinearGradientBrush x:Key="TealGradientBrush" StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#00A699" Offset="0"/>
+            <GradientStop Color="#00897B" Offset="1"/>
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="TealGradientHoverBrush" StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#009688" Offset="0"/>
+            <GradientStop Color="#00796B" Offset="1"/>
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="InsetBackgroundBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#D6DEE9" Offset="0"/>
+            <GradientStop Color="#E2E8F0" Offset="0.45"/>
+            <GradientStop Color="#EAEFF5" Offset="1"/>
+        </LinearGradientBrush>
+
+        <!-- Neumorphic Gölge Efektleri -->
+        <DropShadowEffect x:Key="NeuShadowDark" Color="#B4C1D2" Direction="315" ShadowDepth="6" BlurRadius="16" Opacity="0.72"/>
+        <DropShadowEffect x:Key="NeuShadowLight" Color="#FFFFFF" Direction="135" ShadowDepth="5" BlurRadius="14" Opacity="0.92"/>
+        <DropShadowEffect x:Key="NeuShadowSubtle" Color="#B4C1D2" Direction="315" ShadowDepth="3" BlurRadius="10" Opacity="0.55"/>
+        <DropShadowEffect x:Key="TealButtonShadow" Color="#00796B" Direction="270" ShadowDepth="4" BlurRadius="14" Opacity="0.32"/>
+
+        <!-- İnce Modern Yuvarlak ScrollBar -->
+        <Style TargetType="ScrollBar">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Width" Value="8"/>
+            <Setter Property="MinWidth" Value="8"/>
+            <Style.Triggers>
+                <Trigger Property="Orientation" Value="Horizontal">
+                    <Setter Property="Height" Value="8"/>
+                    <Setter Property="MinHeight" Value="8"/>
+                    <Setter Property="Width" Value="Auto"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Neumorphic Gömülü TextBox Stili -->
+        <Style x:Key="NeuTextBoxStyle" TargetType="TextBox">
+            <Setter Property="Foreground" Value="#0F172A"/>
+            <Setter Property="CaretBrush" Value="#00897B"/>
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="Padding" Value="10,2"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border CornerRadius="12"
+                                Background="{StaticResource InsetBackgroundBrush}"
+                                BorderBrush="#F8FAFC"
+                                BorderThickness="0,0,1.2,1.2">
+                            <Border x:Name="InnerBorder"
+                                    CornerRadius="12"
+                                    BorderBrush="#B8C4D4"
+                                    BorderThickness="1.2,1.2,0,0">
+                                <ScrollViewer x:Name="PART_ContentHost"
+                                              Focusable="False"
+                                              HorizontalScrollBarVisibility="Hidden"
+                                              VerticalScrollBarVisibility="Auto"/>
+                            </Border>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsFocused" Value="True">
+                                <Setter TargetName="InnerBorder" Property="BorderBrush" Value="#009688"/>
+                                <Setter TargetName="InnerBorder" Property="BorderThickness" Value="1.4"/>
+                            </Trigger>
+                            <Trigger Property="IsReadOnly" Value="True">
+                                <Setter Property="Foreground" Value="#475569"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Neumorphic Gömülü PasswordBox Stili -->
+        <Style x:Key="NeuPasswordBoxStyle" TargetType="PasswordBox">
+            <Setter Property="Foreground" Value="#0F172A"/>
+            <Setter Property="CaretBrush" Value="#00897B"/>
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="Padding" Value="10,2"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="PasswordBox">
+                        <Border CornerRadius="12"
+                                Background="{StaticResource InsetBackgroundBrush}"
+                                BorderBrush="#F8FAFC"
+                                BorderThickness="0,0,1.2,1.2">
+                            <Border x:Name="InnerBorder"
+                                    CornerRadius="12"
+                                    BorderBrush="#B8C4D4"
+                                    BorderThickness="1.2,1.2,0,0">
+                                <ScrollViewer x:Name="PART_ContentHost"
+                                              Focusable="False"/>
+                            </Border>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsFocused" Value="True">
+                                <Setter TargetName="InnerBorder" Property="BorderBrush" Value="#009688"/>
+                                <Setter TargetName="InnerBorder" Property="BorderThickness" Value="1.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Neumorphic Gömülü ComboBox Stili (IsEditable=True tam uyumlu) -->
+        <Style x:Key="NeuComboBoxStyle" TargetType="ComboBox">
+            <Setter Property="Foreground" Value="#0F172A"/>
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="Padding" Value="12,0,32,0"/>
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <ToggleButton x:Name="ToggleButton"
+                                          Grid.Column="2"
+                                          Focusable="False"
+                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                          ClickMode="Press">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border CornerRadius="12"
+                                                Background="{StaticResource InsetBackgroundBrush}"
+                                                BorderBrush="#F8FAFC"
+                                                BorderThickness="0,0,1.2,1.2">
+                                            <Border x:Name="InnerBorder"
+                                                    CornerRadius="12"
+                                                    BorderBrush="#B8C4D4"
+                                                    BorderThickness="1.2,1.2,0,0">
+                                                <Grid>
+                                                    <Path Data="M 0 0 L 4.5 5 L 9 0 Z"
+                                                          Fill="#475569"
+                                                          HorizontalAlignment="Right"
+                                                          VerticalAlignment="Center"
+                                                          Margin="0,0,14,0"/>
+                                                </Grid>
+                                            </Border>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="InnerBorder" Property="BorderBrush" Value="#94A3B8"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+
+                            <ContentPresenter x:Name="ContentSite"
+                                              IsHitTestVisible="False"
+                                              Content="{TemplateBinding SelectionBoxItem}"
+                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                              ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
+                                              Margin="{TemplateBinding Padding}"
+                                              VerticalAlignment="Center"
+                                              HorizontalAlignment="Left"/>
+
+                            <TextBox x:Name="PART_EditableTextBox"
+                                     Style="{x:Null}"
+                                     HorizontalAlignment="Stretch"
+                                     VerticalAlignment="Center"
+                                     Margin="12,0,32,0"
+                                     Focusable="True"
+                                     Background="Transparent"
+                                     BorderThickness="0"
+                                     Foreground="#0F172A"
+                                     CaretBrush="#00897B"
+                                     FontSize="{TemplateBinding FontSize}"
+                                     Visibility="Hidden"
+                                     IsReadOnly="{TemplateBinding IsReadOnly}"/>
+
+                            <Popup x:Name="Popup"
+                                   Placement="Bottom"
+                                   IsOpen="{TemplateBinding IsDropDownOpen}"
+                                   AllowsTransparency="True"
+                                   Focusable="False"
+                                   PopupAnimation="Slide">
+                                <Grid x:Name="DropDown"
+                                      SnapsToDevicePixels="True"
+                                      MinWidth="{TemplateBinding ActualWidth}"
+                                      MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                                    <Border Background="#F4F7FA"
+                                            BorderBrush="#CBD5E1"
+                                            BorderThickness="1"
+                                            CornerRadius="12"
+                                            Margin="0,4,0,8"
+                                            Padding="4">
+                                        <Border.Effect>
+                                            <DropShadowEffect Color="#94A3B8" BlurRadius="14" ShadowDepth="4" Opacity="0.35"/>
+                                        </Border.Effect>
+                                        <ScrollViewer Margin="2" SnapsToDevicePixels="True">
+                                            <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained"/>
+                                        </ScrollViewer>
+                                    </Border>
+                                </Grid>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsEditable" Value="True">
+                                <Setter Property="IsTabStop" Value="False"/>
+                                <Setter TargetName="PART_EditableTextBox" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="ContentSite" Property="Visibility" Value="Hidden"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Birincil Teal Buton Stili -->
+        <Style x:Key="TealButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="{StaticResource TealGradientBrush}"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="Padding" Value="18,10"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="ShadowLayer"
+                                    CornerRadius="12"
+                                    Background="{TemplateBinding Background}"
+                                    Effect="{StaticResource TealButtonShadow}"/>
+                            <Border x:Name="BtnBorder"
+                                    CornerRadius="12"
+                                    Background="{TemplateBinding Background}"
+                                    Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="BtnBorder" Property="Background" Value="{StaticResource TealGradientHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="BtnBorder" Property="Opacity" Value="0.9"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="BtnBorder" Property="Opacity" Value="0.5"/>
+                                <Setter TargetName="ShadowLayer" Property="Opacity" Value="0.25"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Neumorphic Kabartmalı İkincil Buton Stili -->
+        <Style x:Key="NeuButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="{StaticResource CardSurfaceBrush}"/>
+            <Setter Property="Foreground" Value="#334155"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Padding" Value="14,8"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="ShadowDark" CornerRadius="10" Background="#EAEFF5" Effect="{StaticResource NeuShadowSubtle}"/>
+                            <Border x:Name="BtnBorder"
+                                    CornerRadius="10"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="#F8FAFC"
+                                    BorderThickness="1,1,0,0"
+                                    Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="BtnBorder" Property="Background" Value="#F3F6FA"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="BtnBorder" Property="Background" Value="#DCE3EC"/>
+                                <Setter TargetName="ShadowDark" Property="Opacity" Value="0.2"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.48"/>
+                                <Setter TargetName="ShadowDark" Property="Opacity" Value="0.15"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Teal Link Buton Stili -->
+        <Style x:Key="TealLinkButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="#00897B"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="#00695C"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Neumorphic DataGrid Stili -->
+        <Style x:Key="NeuDataGridStyle" TargetType="DataGrid">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="RowBackground" Value="#EDF2F7"/>
+            <Setter Property="AlternatingRowBackground" Value="#E6ECF2"/>
+            <Setter Property="GridLinesVisibility" Value="Horizontal"/>
+            <Setter Property="HorizontalGridLinesBrush" Value="#D6DEE9"/>
+            <Setter Property="HeadersVisibility" Value="Column"/>
+            <Setter Property="RowHeaderWidth" Value="0"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Foreground" Value="#1E293B"/>
+            <Setter Property="ColumnHeaderStyle">
+                <Setter.Value>
+                    <Style TargetType="DataGridColumnHeader">
+                        <Setter Property="Background" Value="#DCE3EC"/>
+                        <Setter Property="Foreground" Value="#0F172A"/>
+                        <Setter Property="FontWeight" Value="Bold"/>
+                        <Setter Property="FontSize" Value="12.5"/>
+                        <Setter Property="Padding" Value="12,10"/>
+                        <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                        <Setter Property="BorderThickness" Value="0,0,0,1"/>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="CellStyle">
+                <Setter.Value>
+                    <Style TargetType="DataGridCell">
+                        <Setter Property="Padding" Value="10,8"/>
+                        <Setter Property="BorderThickness" Value="0"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="DataGridCell">
+                                    <Border Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}">
+                                        <ContentPresenter VerticalAlignment="Center"/>
+                                    </Border>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                        <Style.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter Property="Background" Value="#CCFBF1"/>
+                                <Setter Property="Foreground" Value="#0F766E"/>
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="RowStyle">
+                <Setter.Value>
+                    <Style TargetType="DataGridRow">
+                        <Setter Property="Cursor" Value="Hand"/>
+                        <Style.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="#E0F2FE"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter Property="Background" Value="#CCFBF1"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Genel Global Varsayılanlar (Varolan View'lar bozulmasın diye hafif) -->
         <Style TargetType="Button">
             <Setter Property="Padding" Value="14,7"/>
             <Setter Property="Margin" Value="0,3,6,3"/>

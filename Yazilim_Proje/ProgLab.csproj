@@ -8,6 +8,7 @@
     <UseWPF>true</UseWPF>
     <RootNamespace>ProgLab</RootNamespace>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ApplicationIcon>Assets\LabRatIcon.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -16,6 +17,9 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Data\Schema.sql" />
+    <Resource Include="Assets\LabRatLogo.png" />
+    <Resource Include="Assets\LabRatIcon.png" />
+    <Resource Include="Assets\LabRatIcon.ico" />
   </ItemGroup>
 
 </Project>

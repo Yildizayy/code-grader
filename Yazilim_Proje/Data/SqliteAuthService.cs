@@ -37,6 +37,7 @@ public class SqliteAuthService : IAuthService
             string salt = reader.GetString(3);
             string fullName = reader.GetString(4);
             int roleVal = reader.GetInt32(5);
+            string studentNo = reader.IsDBNull(6) ? "" : reader.GetString(6);
             string email = reader.IsDBNull(7) ? "" : reader.GetString(7);
 
             if (!PasswordHasher.Verify(password, hash, salt))
@@ -48,6 +49,7 @@ public class SqliteAuthService : IAuthService
                 Username = uname,
                 PasswordHash = hash,
                 FullName = fullName,
+                StudentNumber = studentNo,
                 Email = email,
                 Role = (UserRole)roleVal
             };

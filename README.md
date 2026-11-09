@@ -1,69 +1,101 @@
 # ProgLab – Programlama Laboratuvarı Ödev/Sınav Değerlendirme Sistemi
 
-Yazılım Geliştirme I dönem projesi. C# + WPF (.NET 8, MVVM).
+Yazılım Geliştirme I dönem projesi. **C# + WPF (.NET 8, MVVM)** ve **SQLite + TCP/IP Soket Mimarisi** ile geliştirilmiştir.
+
+---
 
 ## Çalıştırma
 
-Gereksinim: Windows, Visual Studio 2022 (".NET masaüstü geliştirme" iş yükü) veya .NET 8 SDK.
+**Gereksinim:** Windows, Visual Studio 2022 (".NET masaüstü geliştirme" iş yükü) veya .NET 8 SDK.
 
 ```bash
 git clone <repo-adresi>
-cd ProgLab
-dotnet run --project ProgLab
+cd yaz-l-m_gelistirme
+dotnet run --project Yazilim_Proje/ProgLab.csproj
 ```
 
-Veya `ProgLab.sln` dosyasını Visual Studio'da açıp F5.
+Veya `ProgLab.sln` dosyasını Visual Studio'da açıp **F5** ile çalıştırabilirsiniz.
 
-**Demo hesaplar:** `hoca / 123` (eğitmen), `ogrenci / 123` (öğrenci)
+**Varsayılan Demo Hesaplar:**
+- **Eğitmen:** `hoca` / `123`
+- **Öğrenciler:** `ogrenci` / `123`, `ogrenci2` / `123`, `ogrenci3` / `123`
+- Ayrıca giriş ekranından yeni öğrenci/eğitmen kaydı ve şifre sıfırlama işlemleri yapılabilir.
 
-## Prototipte neler var?
+---
 
-- Rol tabanlı giriş (eğitmen / öğrenci), şifre SHA-256 ile hash'li
-- Eğitmen: soru bankası (ekle/sil), sınav oluşturma, "öğrencilere gönder", sonuç listesi
-- Öğrenci: sınav listesi, geri sayımlı sınav ekranı, çoktan seçmeli / klasik / kodlama sorusu, cevap gönderme
-- Çoktan seçmeli otomatik puanlama
-- **Sahte (stub) olanlar:** veritabanı (bellekte), ağ (TCP yok), C derleme/karmaşıklık (gcc yok). Bunlar aşağıdaki kişilerin görevi.
+## Projenin Güncel Özellikleri (Tamamlanan Modüller)
 
-## Mimari
+1. **Kimlik Doğrulama ve Rol Tabanlı Erişim (`SqliteAuthService`):**
+   - Eğitmen ve Öğrenci rolleri, **SHA-256 + Salt** ile güvenli şifre saklama, kayıt olma (Öğrenci No, E-posta, Sınıf doğrulamaları) ve şifre sıfırlama.
+   - Ekranlar arasında yetkisiz erişim koruması ve güvenlik loglaması.
 
+2. **Kalıcı SQLite Veritabanı ve Loglama (`Data/`):**
+   - Tüm kullanıcılar, soru bankası, sınavlar, öğrenci gönderimleri ve sistem logları yerel SQLite veritabanında (`SqliteQuestionRepository`, `SqliteExamRepository`, `SqliteSubmissionRepository`, `SqliteLogService`) kalıcı olarak tutulur.
+   - Öğrenci sınav gönderimleri ayrıca detaylı olarak `cevap_toplama.log` dosyasına ve sistem loglarına kaydedilir.
+
+3. **Gerçek Zamanlı TCP/IP Ağ İletişimi (`TcpNetworkServer` & `TcpNetworkClient`):**
+   - Aynı Wi-Fi / Yerel Ağ (LAN) veya Hotspot üzerinde **5000** portu üzerinden gerçek TCP soket iletişimi sağlar.
+   - **Otomatik IP Tespiti:** Eğitmen ekranında bilgisayarın yerel ağ IPv4 adresi (`192.168.x.x:5000`) otomatik tespit edilip gösterilir.
+   - **Öğrenci Kimlik Tanıtımı (`OgrenciTanit`):** Öğrenci bağlandığı anda Ad Soyad, Öğrenci Numarası ve IP bilgisi eğitmenin **"Bağlı Öğrenciler"** paneline canlı olarak düşer.
+   - **Eşzamanlı Sınav Dağıtımı (`SinavGonder`):** Eğitmen sınavı yayınladığında veya başlattığında, sınav ve soruları JSON protokolüyle bağlı tüm öğrencilere paralel (`Task.WhenAll`) olarak iletilir. Sonradan bağlanan öğrencilere aktif sınav otomatik gönderilir.
+   - **Bağlantı Kontrolü ve Kuyruk Yönetimi (`BaglantiKontrol` & `CevapGonder`):** 5 saniyede bir Ping/Pong kontrolü yapılır. Ağ kopması durumunda istemci 3 saniyede bir otomatik yeniden bağlanır; bağlantı yokken gönderilen sınav kağıtları yerel kuyruğa (`_pending`) alınır ve bağlantı sağlandığında otomatik iletilir.
+
+4. **Eğitmen Paneli (`ViewModels/Instructor/`):**
+   - **Soru Bankası:** Çoktan seçmeli (dinamik 2-5 şık şablonlu), Klasik ve Kodlama sorusu ekleme, düzenleme, silme, kategori filtreleme ve canlı metin arama.
+   - **Sınav Yönetimi:** Başlangıç/bitiş saati planlama, başlatma modu seçimi (*Eğitmen Başlatır* veya *Öğrenci Başlatır*), sınav yayınlama/başlatma ve bağlı öğrencileri canlı izleme.
+   - **Sonuçlar ve Sınav Kağıdı İnceleme:** Ağdan gelen öğrenci cevaplarının anlık listelenmesi ve seçilen öğrencinin sınav kağıdının soru bazlı doğru/yanlış/benzerlik oranlarıyla detaylı görüntülenmesi.
+   - **Log Kayıtları:** Tüm sistem, oturum, sınav ve ağ olaylarının canlı takibi ve dışa aktarımı.
+
+5. **Öğrenci Paneli ve Sınav Çözme Ekranı (`ViewModels/Student/`):**
+   - **Ağ Bağlantı Ekranı:** Eğitmen IP adresine bağlanma, yayınlanan sınavları canlı görme ve sınav başlangıç kontrolü.
+   - **Tam Ekran Sınav Modu:** Canlı geri sayım sayacı, soru navigasyon kutucukları (*Cevaplandı*, *Boş Geçildi*, *Aktif Soru* renk kodları), süre bitiminde otomatik gönderim ve sınav bitiş özeti.
+
+6. **Otomatik Puanlama Motoru (`ScoringService`):**
+   - **Çoktan Seçmeli Sorular:** Doğru şık eşleşmesi üzerinden otomatik puanlama.
+   - **Klasik Sorular:** Türkçe karakter duyarlı normalizasyon, bağlaç/edat (stop-words) filtreleme, **Levenshtein** yazım mesafesi, kök/ek uyumu ve **Jaccard** küme benzerliği ile cevap anahtarına göre otomatik puanlama.
+
+---
+
+## Mimari ve Klasör Yapısı
+
+```text
+Yazilim_Proje/
+├── Core/          MVVM temel sınıfları (ObservableObject, RelayCommand)
+├── Models/        Veri modelleri (User, Question, Exam, Submission, Answer, LogEntry)
+├── Services/      Arayüzler (Interfaces.cs), ScoringService, AppServices (Merkezi Servis Kaydı)
+├── Data/          SQLite Repository sınıfları, Schema.sql, SeedData, PasswordHasher
+├── Network/       Gerçek TCP Sunucu (TcpNetworkServer), İstemci (TcpNetworkClient), NetworkMessage
+├── Evaluation/    Kod değerlendirme modelleri ve yardımcı sınıflar
+├── ViewModels/    Instructor/ (Eğitmen ekranları), Student/ (Öğrenci ekranları), LoginViewModel
+└── Views/         WPF XAML arayüzleri (Instructor/, Student/, LoginWindow, MainWindow)
 ```
-ProgLab/
-├── Core/          MVVM yardımcıları (ObservableObject, RelayCommand)
-├── Models/        Ortak veri modelleri (User, Question, Exam, Submission ...)
-├── Services/      Arayüzler (Interfaces.cs), ScoringService, AppServices (servis kaydı)
-├── Data/          Repository implementasyonları           -> Kişi 1
-├── Network/       TCP sunucu / istemci                    -> Kişi 2
-├── Evaluation/    C derleme, test, karmaşıklık motoru     -> Kişi 4
-├── ViewModels/    Instructor/ (Kişi 3), Student/ (Kişi 4), Login (Kişi 1)
-└── Views/         XAML ekranları (ViewModel ile eşleşir; App.xaml'de DataTemplate)
-```
 
-**Temel fikir:** Modüller birbirini doğrudan değil, `Services/Interfaces.cs` içindeki arayüzler üzerinden kullanır.
-Şu an her arayüzün `InMemory...` / `Stub...` bir implementasyonu var. Kendi modülünüzü yazınca sınıfı değiştirip
-`Services/AppServices.cs` içindeki tek satırı güncellemeniz yeterli; diğer kişilerin kodu bozulmaz.
+### `AppServices` Servis Bağlantı Yapısı
+Uygulamadaki tüm katmanlar `Services/Interfaces.cs` içindeki arayüzler üzerinden haberleşir ve `Services/AppServices.cs` içerisinde gerçek sınıflara bağlanır:
 
-## Görev dağılımı ve nereden başlanır
+- `IAuthService` → `SqliteAuthService`
+- `IQuestionRepository` → `SqliteQuestionRepository`
+- `IExamRepository` → `SqliteExamRepository`
+- `ISubmissionRepository` → `SqliteSubmissionRepository`
+- `ILogService` → `SqliteLogService`
+- `INetworkServer` → `TcpNetworkServer`
+- `INetworkClient` → `TcpNetworkClient`
+- `IScoringService` → `ScoringService`
 
-| Kişi | Modül | Başlangıç dosyaları |
-|------|-------|---------------------|
-| 1 | Altyapı, giriş, veritabanı, loglar, entegrasyon | `Data/InMemoryData.cs`, `ViewModels/LoginViewModel.cs` |
-| 2 | Ağ: TCP sunucu/istemci, JSON protokol, süre kontrolü | `Network/StubNetwork.cs`, `INetworkServer/Client` |
-| 3 | Eğitmen arayüzü, soru bankası, puanlama, raporlama | `ViewModels/Instructor/*`, `Views/Instructor/*`, `Services/ScoringService.cs` |
-| 4 | Öğrenci arayüzü, C kod motoru, karmaşıklık analizi | `ViewModels/Student/*`, `Views/Student/*`, `Evaluation/StubCodeEvaluator.cs` |
+---
 
-Kodda `TODO(Kişi N)` yorumları kimin neyi yapacağını gösterir: `Ctrl+Shift+F` ile "TODO(Kişi 2)" aratabilirsiniz.
+## Wi-Fi / Yerel Ağ Üzerinden Test Etme Adımları
 
-## Git düzeni
+1. **Eğitmen Bilgisayarında:**
+   - Uygulamayı açıp `hoca / 123` ile giriş yapın ve **Sınavlar** sekmesine geçin.
+   - Üst barda görünen yerel IP adresini (ör. `192.168.1.45:5000`) not edin.
+   - Windows Güvenlik Duvarı'nda (Firewall) **5000** TCP portuna gelen bağlantılara izin verildiğinden emin olun.
 
-- `main` korumalı kabul edilir: **doğrudan push yok**, Pull Request ile birleşir.
-- Branch adı: `kisi2/tcp-sunucu`, `kisi3/soru-bankasi-duzenleme` gibi (kişi no / konu).
-- Küçük ve sık commit; PR'dan önce `git pull origin main` ile güncelleyin ve projenin **derlendiğinden** emin olun.
-- Ortak dosyaları (`Models/Models.cs`, `Services/Interfaces.cs`, `AppServices.cs`) değiştirirken ekibe haber verin;
-  çakışmaların çoğu buradan çıkar. Kendi klasörünüzün dışına mümkün olduğunca dokunmayın.
-- Yeni ekran eklerken: `ViewModel` + `View (UserControl)` oluşturun, `App.xaml`'e bir `DataTemplate` satırı ekleyin.
+2. **Öğrenci Bilgisayarında (Aynı Wi-Fi veya Mobil Hotspot Ağı):**
+   - Uygulamayı açıp bir öğrenci hesabıyla giriş yapın.
+   - Üstteki sunucu adres kutusuna eğitmenin IP adresini (ör. `192.168.1.45` veya `192.168.1.45:5000`) yazıp **Bağlan** butonuna tıklayın.
+   - Eğitmen ekranında öğrencinin ağa bağlandığı anında görüntülenecektir.
 
-## Notlar
-
-- Hedef: Windows. Kod değerlendirme için gcc (ör. MinGW-w64) PATH'te olmalı; hangi derleyici/işletim sistemi
-  kullanılacağı ders forumunda netleştirilecek.
-- Veritabanı seçimi (SQLite önerilir) Kişi 1 tarafından belirlenir; NuGet paketi eklerken ekibe haber verin.
+3. **Sınav Akışı:**
+   - Eğitmen sınavı seçip **Yayınla** ve **Başlat** butonlarına tıkladığında, sınav öğrenci ekranında aktifleşir.
+   - Öğrenci sınavı tamamlayıp **Sınavı Bitir ve Gönder** dediğinde sonuçlar TCP üzerinden anında eğitmen ekranındaki **Sonuçlar** sekmesine düşer.

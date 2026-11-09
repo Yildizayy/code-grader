@@ -10,6 +10,7 @@ public class User
     public string Username { get; set; } = "";
     public string PasswordHash { get; set; } = "";
     public string FullName { get; set; } = "";
+    public string StudentNumber { get; set; } = "";
     public string Email { get; set; } = "";
     public UserRole Role { get; set; }
 }
@@ -33,7 +34,7 @@ public class Question
     public List<string> Options { get; set; } = new();
     public int CorrectOptionIndex { get; set; }
 
-    // Klasik soru (cevap anahtarı metni)
+    // Klasik soru / Kodlama sorusu cevap anahtarı metni
     public string AnswerKey { get; set; } = "";
 
     // Kodlama sorusu (FİNAL)
@@ -41,23 +42,28 @@ public class Question
     public string ExpectedTimeComplexity { get; set; } = "";   // örn. "O(n log n)"
     public string ExpectedSpaceComplexity { get; set; } = "";  // örn. "O(n)"
 
-    public string TypeDisplayName => Type switch
+    public string DisplayText
     {
-        QuestionType.MultipleChoice => "Çoktan Seçmeli",
-        QuestionType.Classic => "Klasik",
-        QuestionType.Coding => "Kodlama",
-        _ => Type.ToString()
-    };
+        get
+        {
+            if (Type != QuestionType.MultipleChoice || Options == null || Options.Count == 0)
+                return Text;
 
-    public string DetailsSummary => Type switch
-    {
-        QuestionType.MultipleChoice => $"{Options.Count} şık · Doğru: {(CorrectOptionIndex >= 0 && CorrectOptionIndex < Options.Count ? $"{CorrectOptionIndex + 1}. şık ({Options[CorrectOptionIndex]})" : "-")}",
-        QuestionType.Classic => $"Cevap Anahtarı: {(string.IsNullOrWhiteSpace(AnswerKey) ? "-" : AnswerKey)}",
-        QuestionType.Coding => $"Beklenen: Zaman {ExpectedTimeComplexity}, Bellek {ExpectedSpaceComplexity}",
-        _ => ""
-    };
+            var formattedOptions = Options.Select((opt, i) =>
+            {
+                char letter = (char)('A' + i);
+                string trimmed = opt.Trim();
+                if (trimmed.StartsWith($"{letter})", StringComparison.OrdinalIgnoreCase) ||
+                    trimmed.StartsWith($"{letter}.", StringComparison.OrdinalIgnoreCase))
+                    return trimmed;
+                return $"{letter}) {trimmed}";
+            });
 
-    public override string ToString() => $"[{TypeDisplayName}] {Text}";
+            return $"{Text}\n" + string.Join("   ", formattedOptions);
+        }
+    }
+
+    public override string ToString() => $"[{Type}] {Text}";
 }
 
 public class Exam
@@ -65,6 +71,8 @@ public class Exam
     public int Id { get; set; }
     public string Title { get; set; } = "";
     public int DurationMinutes { get; set; } = 30;
+    public List<int> QuestionIds { get; set; } = new();
+    public List<Question> Questions { get; set; } = new();
     public string StartTime { get; set; } = "";
     public string EndTime { get; set; } = "";
     public bool IsPublished { get; set; }
@@ -80,7 +88,7 @@ public class Exam
         : $"{DurationMinutes} dk";
 
     public bool CanStudentClickStart => !IsInstructorStarted || IsStarted;
-    public string StudentActionText => IsInstructorStarted && !IsStarted ? "Hoca Başlatacak (Bekleniyor)" : "Başla";
+    public string StudentActionText => IsInstructorStarted && !IsStarted ? "Hoca Başlatacak (Bekleniyor)" : "Sınava Başla 🚀";
 
     /// <summary>
     /// Başlangıç ve bitiş saatine göre öğrencinin kalan sınav süresini hesaplar.

@@ -1,10 +1,17 @@
 <Window x:Class="ProgLab.Views.LoginWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="ProgLab - Giriş ve Kayıt" Width="1050" Height="720"
-        WindowStartupLocation="CenterScreen" WindowState="Maximized"
-        Background="#FFF1F5F9">
+        Title="LabRat - Giriş ve Kayıt"
+        Icon="pack://application:,,,/ProgLab;component/Assets/LabRatIcon.ico"
+        Width="1050" Height="760"
+        WindowState="Maximized"
+        WindowStartupLocation="CenterScreen"
+        ResizeMode="CanResize"
+        Background="#E6ECF2"
+        FontFamily="Segoe UI">
     <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+
         <Style x:Key="LoginPanelStyle" TargetType="FrameworkElement">
             <Setter Property="Visibility" Value="Collapsed"/>
             <Style.Triggers>
@@ -29,175 +36,391 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+
+        <!-- Öğrenci / Eğitmen Sekme İkon Yolları -->
+        <Geometry x:Key="StudentCapGeom">M12,3L1,9L12,15L21,10.09V17H23V9M5,13.18V17.18L12,21L19,17.18V13.18L12,17L5,13.18Z</Geometry>
+        <Geometry x:Key="InstructorBuildingGeom">M12,3L2,8V10H22V8L12,3M4,12V19H7V12H4M10.5,12V19H13.5V12H10.5M17,12V19H20V12H17M2,20V22H22V20H2Z</Geometry>
+
+        <!-- Öğrenci Sekme Buton Stili -->
+        <Style x:Key="StudentRoleTabStyle" TargetType="Button">
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="Padding" Value="10,9"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Foreground" Value="#475569"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="Shadow"
+                                    CornerRadius="10"
+                                    Background="#F4F7FA"
+                                    Visibility="Collapsed"
+                                    Effect="{StaticResource NeuShadowSubtle}"/>
+                            <Border x:Name="Pill"
+                                    CornerRadius="10"
+                                    Background="Transparent"
+                                    Padding="{TemplateBinding Padding}">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Path x:Name="IconPath"
+                                          Data="{StaticResource StudentCapGeom}"
+                                          Fill="#475569"
+                                          Width="15" Height="13"
+                                          Stretch="Uniform"
+                                          Margin="0,0,7,0"/>
+                                    <ContentPresenter VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsStudentSelected}" Value="True">
+                                <Setter TargetName="Shadow" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="Pill" Property="Background" Value="#F4F7FA"/>
+                                <Setter TargetName="IconPath" Property="Fill" Value="#00796B"/>
+                                <Setter Property="Foreground" Value="#00796B"/>
+                                <Setter Property="FontWeight" Value="Bold"/>
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Eğitmen Sekme Buton Stili -->
+        <Style x:Key="InstructorRoleTabStyle" TargetType="Button">
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="Padding" Value="10,9"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Foreground" Value="#475569"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="Shadow"
+                                    CornerRadius="10"
+                                    Background="#F4F7FA"
+                                    Visibility="Collapsed"
+                                    Effect="{StaticResource NeuShadowSubtle}"/>
+                            <Border x:Name="Pill"
+                                    CornerRadius="10"
+                                    Background="Transparent"
+                                    Padding="{TemplateBinding Padding}">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Path x:Name="IconPath"
+                                          Data="{StaticResource InstructorBuildingGeom}"
+                                          Fill="#475569"
+                                          Width="14" Height="13"
+                                          Stretch="Uniform"
+                                          Margin="0,0,7,0"/>
+                                    <ContentPresenter VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsInstructorSelected}" Value="True">
+                                <Setter TargetName="Shadow" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="Pill" Property="Background" Value="#F4F7FA"/>
+                                <Setter TargetName="IconPath" Property="Fill" Value="#00796B"/>
+                                <Setter Property="Foreground" Value="#00796B"/>
+                                <Setter Property="FontWeight" Value="Bold"/>
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
-    <Grid>
-        <!-- Üst Dekoratif Açık Mavi Şerit -->
-        <Border Height="220" VerticalAlignment="Top">
-            <Border.Background>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                    <GradientStop Color="#FF1E3A8A" Offset="0"/>
-                    <GradientStop Color="#FF2563EB" Offset="0.6"/>
-                    <GradientStop Color="#FF3B82F6" Offset="1"/>
-                </LinearGradientBrush>
-            </Border.Background>
-        </Border>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <Grid Margin="24">
+            <Grid Width="450" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <!-- Neumorphic Dış Gölge Katmanı 1 (Koyu Alt-Sağ) -->
+                <Border Background="#EAEFF5" CornerRadius="24" Effect="{StaticResource NeuShadowDark}"/>
+                <!-- Neumorphic Dış Gölge Katmanı 2 (Parlak Üst-Sol) -->
+                <Border Background="#EAEFF5" CornerRadius="24" Effect="{StaticResource NeuShadowLight}"/>
 
-        <!-- Ana Kart -->
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <Border Width="450" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,36,0,36"
-                    Background="White" BorderBrush="#FFE2E8F0" BorderThickness="1" CornerRadius="14" Padding="36,32">
-                <Border.Effect>
-                    <DropShadowEffect Color="#FF0F172A" BlurRadius="28" ShadowDepth="6" Opacity="0.10"/>
-                </Border.Effect>
+                <!-- İçerik Kartı -->
+                <Border Background="#EAEFF5"
+                        BorderBrush="#F8FAFC"
+                        BorderThickness="1,1,0,0"
+                        CornerRadius="24"
+                        Padding="34,24,34,24">
+                    <Grid>
+                        <!-- 1. GİRİŞ FORMU -->
+                        <StackPanel Style="{StaticResource LoginPanelStyle}">
+                            <Image Source="pack://application:,,,/ProgLab;component/Assets/LabRatLogo.png"
+                                   Height="48"
+                                   HorizontalAlignment="Center"
+                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                   Margin="0,4,0,6"/>
+                            <TextBlock Text="Programlama Laboratuvarı Değerlendirme Sistemi"
+                                       FontSize="11.5"
+                                       Foreground="#64748B"
+                                       HorizontalAlignment="Center"
+                                       Margin="0,0,0,22"/>
 
-                <Grid VerticalAlignment="Center">
-                    <!-- GİRİŞ FORMU -->
-                    <StackPanel Style="{StaticResource LoginPanelStyle}">
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                            <Border Background="#FFEFF6FF" BorderBrush="#FFBFDBFE" BorderThickness="1" CornerRadius="8" Width="40" Height="40" Margin="0,0,12,0">
-                                <TextBlock Text="C#" FontWeight="Bold" FontSize="16" Foreground="#FF2563EB" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <!-- Gömülü Rol Seçici Sekmeler -->
+                            <Border CornerRadius="14"
+                                    Background="{StaticResource InsetBackgroundBrush}"
+                                    BorderBrush="#F8FAFC"
+                                    BorderThickness="0,0,1.2,1.2"
+                                    Margin="0,0,0,22">
+                                <Border CornerRadius="14"
+                                        BorderBrush="#B8C4D4"
+                                        BorderThickness="1.2,1.2,0,0"
+                                        Padding="4">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="4"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <Button Grid.Column="0"
+                                                Content="Öğrenci Girişi"
+                                                Command="{Binding SelectStudentRoleCommand}"
+                                                Style="{StaticResource StudentRoleTabStyle}"/>
+
+                                        <Button Grid.Column="2"
+                                                Content="Eğitmen Girişi"
+                                                Command="{Binding SelectInstructorRoleCommand}"
+                                                Style="{StaticResource InstructorRoleTabStyle}"/>
+                                    </Grid>
+                                </Border>
                             </Border>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="ProgLab" FontSize="24" FontWeight="Bold" Foreground="#FF0F172A"/>
-                                <TextBlock Text="Programlama Laboratuvarı Sınav Sistemi" FontSize="12.5" Foreground="#FF64748B"/>
-                            </StackPanel>
+
+                            <TextBlock Text="{Binding LoginTitle}" FontSize="20" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,3"/>
+                            <TextBlock Text="{Binding LoginSubtitle}" FontSize="12" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,18"/>
+
+                            <TextBlock Text="Kullanıcı Adı" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,5"/>
+                            <TextBox Text="{Binding Username, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource NeuTextBoxStyle}"
+                                     Height="40"
+                                     Margin="0,0,0,14"/>
+
+                            <TextBlock Text="Şifre" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,5"/>
+                            <PasswordBox x:Name="PwdBox"
+                                         Style="{StaticResource NeuPasswordBoxStyle}"
+                                         Height="40"
+                                         Margin="0,0,0,6"
+                                         PasswordChanged="PwdBox_PasswordChanged"/>
+
+                            <Button Content="Şifremi Unuttum"
+                                    Command="{Binding SwitchToResetPasswordCommand}"
+                                    Style="{StaticResource TealLinkButtonStyle}"
+                                    HorizontalAlignment="Right"
+                                    FontSize="11.5"
+                                    Padding="4,2"
+                                    Margin="0,2,0,6"/>
+
+                            <!-- Hata ve Bilgi Mesajları -->
+                            <TextBlock Text="{Binding Error}" Foreground="#DC2626" TextWrapping="Wrap" Margin="0,2,0,4"
+                                       FontSize="12" FontWeight="SemiBold"/>
+                            <TextBlock Text="{Binding Info}" Foreground="#0D9488" TextWrapping="Wrap" Margin="0,2,0,4"
+                                       FontSize="12" FontWeight="SemiBold"/>
+
+                            <Button Content="{Binding LoginButtonText}"
+                                    Command="{Binding LoginCommand}"
+                                    Style="{StaticResource TealButtonStyle}"
+                                    Height="46"
+                                    Margin="0,8,0,16"/>
+
+                            <Button Content="{Binding SwitchRegisterText}"
+                                    Command="{Binding SwitchToRegisterCommand}"
+                                    Style="{StaticResource TealLinkButtonStyle}"
+                                    HorizontalAlignment="Center"
+                                    FontSize="12"
+                                    Margin="0,0,0,2"/>
                         </StackPanel>
 
-                        <Border BorderBrush="#FFF1F5F9" BorderThickness="0,1,0,0" Margin="0,10,0,16"/>
+                        <!-- 2. KAYIT FORMU -->
+                        <StackPanel Style="{StaticResource RegisterPanelStyle}">
+                            <Image Source="pack://application:,,,/ProgLab;component/Assets/LabRatLogo.png"
+                                   Height="42"
+                                   HorizontalAlignment="Center"
+                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                   Margin="0,0,0,14"/>
 
-                        <TextBlock Text="Kullanıcı Adı" FontWeight="SemiBold" FontSize="13" Foreground="#FF334155" Margin="0,0,0,4"/>
-                        <TextBox Text="{Binding Username, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,12"/>
+                            <!-- Gömülü Rol Seçici Sekmeler -->
+                            <Border CornerRadius="14"
+                                    Background="{StaticResource InsetBackgroundBrush}"
+                                    BorderBrush="#F8FAFC"
+                                    BorderThickness="0,0,1.2,1.2"
+                                    Margin="0,0,0,18">
+                                <Border CornerRadius="14"
+                                        BorderBrush="#B8C4D4"
+                                        BorderThickness="1.2,1.2,0,0"
+                                        Padding="4">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="4"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
 
-                        <DockPanel Margin="0,0,0,4">
-                            <TextBlock Text="Şifre" FontWeight="SemiBold" FontSize="13" Foreground="#FF334155" VerticalAlignment="Center"/>
-                            <Button DockPanel.Dock="Right" Content="Şifremi Unuttum?" Command="{Binding SwitchToResetPasswordCommand}"
-                                    Background="Transparent" BorderBrush="Transparent" Foreground="#FF2563EB"
-                                    Cursor="Hand" Padding="4,0" Margin="0" HorizontalAlignment="Right" FontSize="12"/>
-                        </DockPanel>
-                        <PasswordBox x:Name="PwdBox" Margin="0,0,0,8" PasswordChanged="PwdBox_PasswordChanged"/>
+                                        <Button Grid.Column="0"
+                                                Content="Öğrenci Kaydı"
+                                                Command="{Binding SelectStudentRoleCommand}"
+                                                Style="{StaticResource StudentRoleTabStyle}"/>
 
-                        <!-- Hata ve Bilgi Mesajları -->
-                        <TextBlock Text="{Binding Error}" Foreground="#FFDC2626" TextWrapping="Wrap" Margin="0,4,0,4"
-                                   FontWeight="SemiBold" FontSize="12.5"/>
-                        <TextBlock Text="{Binding Info}" Foreground="#FF16A34A" TextWrapping="Wrap" Margin="0,4,0,4"
-                                   FontWeight="SemiBold" FontSize="12.5"/>
+                                        <Button Grid.Column="2"
+                                                Content="Eğitmen Kaydı"
+                                                Command="{Binding SelectInstructorRoleCommand}"
+                                                Style="{StaticResource InstructorRoleTabStyle}"/>
+                                    </Grid>
+                                </Border>
+                            </Border>
 
-                        <Button Content="Sisteme Giriş Yap" Command="{Binding LoginCommand}"
-                                Background="#FF2563EB" BorderBrush="#FF1D4ED8" Foreground="White" FontWeight="Bold"
-                                Padding="14,10" Margin="0,10,0,8" Cursor="Hand" FontSize="14"/>
+                            <TextBlock Text="{Binding RegisterTitle}" FontSize="20" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,2"/>
+                            <TextBlock Text="{Binding RegisterSubtitle}" FontSize="12" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,14"/>
 
-                        <Button Content="Hesabınız yok mu? Yeni Öğrenci Kaydı Oluşturun" Command="{Binding SwitchToRegisterCommand}"
-                                Background="#FFF8FAFC" BorderBrush="#FFE2E8F0" Foreground="#FF2563EB"
-                                Cursor="Hand" Padding="12,8" Margin="0,2,0,12" HorizontalAlignment="Stretch"/>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="12"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Ad" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,4"/>
+                                    <TextBox Text="{Binding RegFirstName, UpdateSourceTrigger=PropertyChanged}"
+                                             Style="{StaticResource NeuTextBoxStyle}"
+                                             Height="38"
+                                             Margin="0"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Soyad" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,4"/>
+                                    <TextBox Text="{Binding RegLastName, UpdateSourceTrigger=PropertyChanged}"
+                                             Style="{StaticResource NeuTextBoxStyle}"
+                                             Height="38"
+                                             Margin="0"/>
+                                </StackPanel>
+                            </Grid>
 
-                        <Border Background="#FFF8FAFC" BorderBrush="#FFE2E8F0" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,4,0,0">
-                            <TextBlock Text="Hızlı Demo Giriş:   Eğitmen: hoca / 123   •   Öğrenci: ogrenci / 123"
-                                       Foreground="#FF64748B" FontSize="11.5" FontWeight="Medium" HorizontalAlignment="Center"/>
-                        </Border>
-                    </StackPanel>
+                            <TextBlock Text="E-posta" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,4"/>
+                            <TextBox Text="{Binding RegEmail, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource NeuTextBoxStyle}"
+                                     Height="38"
+                                     Margin="0,0,0,10"/>
 
-                    <!-- ÖĞRENCİ KAYIT FORMU -->
-                    <StackPanel Style="{StaticResource RegisterPanelStyle}">
-                        <TextBlock Text="Yeni Öğrenci Kaydı" FontSize="22" FontWeight="Bold" Foreground="#FF0F172A" Margin="0,0,0,2"/>
-                        <TextBlock Text="Bilgilerinizi girerek laboratuvar sistemine kayıt olun" FontSize="12.5" Foreground="#FF64748B" Margin="0,0,0,14"/>
-
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="12"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="Ad" FontWeight="SemiBold" FontSize="12.5" Foreground="#FF334155" Margin="0,0,0,3"/>
-                                <TextBox Text="{Binding RegFirstName, UpdateSourceTrigger=PropertyChanged}" Margin="0"/>
+                            <!-- Öğrenci Numarası -->
+                            <StackPanel Visibility="{Binding IsStudentSelected, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="Öğrenci Numarası" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,4"/>
+                                <TextBox Text="{Binding RegClassName, UpdateSourceTrigger=PropertyChanged}"
+                                         Style="{StaticResource NeuTextBoxStyle}"
+                                         Height="38"
+                                         Margin="0,0,0,10"/>
                             </StackPanel>
-                            <StackPanel Grid.Column="2">
-                                <TextBlock Text="Soyad" FontWeight="SemiBold" FontSize="12.5" Foreground="#FF334155" Margin="0,0,0,3"/>
-                                <TextBox Text="{Binding RegLastName, UpdateSourceTrigger=PropertyChanged}" Margin="0"/>
+
+                            <!-- Eğitmen Yetki Kodu -->
+                            <StackPanel Visibility="{Binding IsInstructorSelected, Converter={StaticResource BoolToVis}}">
+                                <Border Background="#E0F2FE" BorderBrush="#BAE6FD" BorderThickness="1" CornerRadius="12" Padding="12,10" Margin="0,0,0,10">
+                                    <StackPanel>
+                                        <TextBlock Text="🔑 Eğitmen Doğrulama / Yetki Kodu" FontSize="12" FontWeight="Bold" Foreground="#0369A1"/>
+                                        <TextBlock Text="Yetkisiz eğitmen kaydını önlemek için bölüm/kurum yetki anahtarını girin." FontSize="11" Foreground="#475569" TextWrapping="Wrap" Margin="0,2,0,6"/>
+                                        <PasswordBox x:Name="RegInstructorCodeBox"
+                                                     Style="{StaticResource NeuPasswordBoxStyle}"
+                                                     Height="36"
+                                                     PasswordChanged="RegInstructorCodeBox_PasswordChanged"/>
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
-                        </Grid>
 
-                        <TextBlock Text="E-posta Adresi" FontWeight="SemiBold" FontSize="12.5" Foreground="#FF334155" Margin="0,0,0,3"/>
-                        <TextBox Text="{Binding RegEmail, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8"/>
+                            <TextBlock Text="Kullanıcı Adı" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,4"/>
+                            <TextBox Text="{Binding RegUsername, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource NeuTextBoxStyle}"
+                                     Height="38"
+                                     Margin="0,0,0,10"/>
 
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="12"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="Öğrenci Numarası" FontWeight="SemiBold" FontSize="12.5" Foreground="#FF334155" Margin="0,0,0,3"/>
-                                <TextBox Text="{Binding RegClassName, UpdateSourceTrigger=PropertyChanged}" Margin="0"/>
-                            </StackPanel>
-                            <StackPanel Grid.Column="2">
-                                <TextBlock Text="Kullanıcı Adı" FontWeight="SemiBold" FontSize="12.5" Foreground="#FF334155" Margin="0,0,0,3"/>
-                                <TextBox Text="{Binding RegUsername, UpdateSourceTrigger=PropertyChanged}" Margin="0"/>
-                            </StackPanel>
-                        </Grid>
+                            <TextBlock Text="Şifre" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,4"/>
+                            <PasswordBox x:Name="RegPwdBox"
+                                         Style="{StaticResource NeuPasswordBoxStyle}"
+                                         Height="38"
+                                         Margin="0,0,0,10"
+                                         PasswordChanged="RegPwdBox_PasswordChanged"/>
 
-                        <Grid Margin="0,0,0,6">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="12"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="Şifre" FontWeight="SemiBold" FontSize="12.5" Foreground="#FF334155" Margin="0,0,0,3"/>
-                                <PasswordBox x:Name="RegPwdBox" Margin="0" PasswordChanged="RegPwdBox_PasswordChanged"/>
-                            </StackPanel>
-                            <StackPanel Grid.Column="2">
-                                <TextBlock Text="Şifre Tekrarı" FontWeight="SemiBold" FontSize="12.5" Foreground="#FF334155" Margin="0,0,0,3"/>
-                                <PasswordBox x:Name="RegConfirmPwdBox" Margin="0" PasswordChanged="RegConfirmPwdBox_PasswordChanged"/>
-                            </StackPanel>
-                        </Grid>
+                            <TextBlock Text="Şifre Tekrarı" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,4"/>
+                            <PasswordBox x:Name="RegConfirmPwdBox"
+                                         Style="{StaticResource NeuPasswordBoxStyle}"
+                                         Height="38"
+                                         Margin="0,0,0,6"
+                                         PasswordChanged="RegConfirmPwdBox_PasswordChanged"/>
 
-                        <!-- Hata ve Bilgi Mesajları -->
-                        <TextBlock Text="{Binding Error}" Foreground="#FFDC2626" TextWrapping="Wrap" Margin="0,4,0,4"
-                                   FontWeight="SemiBold" FontSize="12.5"/>
-                        <TextBlock Text="{Binding Info}" Foreground="#FF16A34A" TextWrapping="Wrap" Margin="0,4,0,4"
-                                   FontWeight="SemiBold" FontSize="12.5"/>
+                            <!-- Hata ve Bilgi Mesajları -->
+                            <TextBlock Text="{Binding Error}" Foreground="#DC2626" TextWrapping="Wrap" Margin="0,4,0,2"
+                                       FontSize="12" FontWeight="SemiBold"/>
+                            <TextBlock Text="{Binding Info}" Foreground="#0D9488" TextWrapping="Wrap" Margin="0,2,0,4"
+                                       FontSize="12" FontWeight="SemiBold"/>
 
-                        <Button Content="Kaydı Tamamla" Command="{Binding RegisterCommand}"
-                                Background="#FF16A34A" BorderBrush="#FF15803D" Foreground="White" FontWeight="Bold"
-                                Padding="14,10" Margin="0,10,0,8" Cursor="Hand" FontSize="14"/>
+                            <Button Content="{Binding RegisterButtonText}"
+                                    Command="{Binding RegisterCommand}"
+                                    Style="{StaticResource TealButtonStyle}"
+                                    Height="46"
+                                    Margin="0,10,0,14"/>
 
-                        <Button Content="Zaten hesabınız var mı? Giriş Ekranına Dönün" Command="{Binding SwitchToLoginCommand}"
-                                Background="#FFF8FAFC" BorderBrush="#FFE2E8F0" Foreground="#FF2563EB"
-                                Cursor="Hand" Padding="12,8" Margin="0" HorizontalAlignment="Stretch"/>
-                    </StackPanel>
+                            <Button Content="Zaten hesabınız var mı? Giriş Yapın"
+                                    Command="{Binding SwitchToLoginCommand}"
+                                    Style="{StaticResource TealLinkButtonStyle}"
+                                    HorizontalAlignment="Center"
+                                    FontSize="12"
+                                    Margin="0"/>
+                        </StackPanel>
 
-                    <!-- YENİ ŞİFRE OLUŞTUR FORMU -->
-                    <StackPanel Style="{StaticResource ResetPasswordPanelStyle}">
-                        <TextBlock Text="Yeni Şifre Oluştur" FontSize="22" FontWeight="Bold" Foreground="#FF0F172A" Margin="0,0,0,2"/>
-                        <TextBlock Text="Kullanıcı adınızı girerek hesabınız için yeni bir şifre belirleyin" FontSize="12.5" Foreground="#FF64748B" Margin="0,0,0,16"/>
+                        <!-- 3. YENİ ŞİFRE OLUŞTUR FORMU -->
+                        <StackPanel Style="{StaticResource ResetPasswordPanelStyle}">
+                            <Image Source="pack://application:,,,/ProgLab;component/Assets/LabRatLogo.png"
+                                   Height="44"
+                                   HorizontalAlignment="Center"
+                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                   Margin="0,4,0,18"/>
 
-                        <TextBlock Text="Kullanıcı Adı" FontWeight="SemiBold" FontSize="13" Foreground="#FF334155" Margin="0,0,0,4"/>
-                        <TextBox Text="{Binding ResetUsername, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10"/>
+                            <TextBlock Text="Yeni Şifre Oluştur" FontSize="20" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,3"/>
+                            <TextBlock Text="Kullanıcı adınızı girerek yeni şifrenizi belirleyin" FontSize="12" Foreground="#64748B" Margin="0,0,0,18"/>
 
-                        <TextBlock Text="Yeni Şifre" FontWeight="SemiBold" FontSize="13" Foreground="#FF334155" Margin="0,0,0,4"/>
-                        <PasswordBox x:Name="ResetPwdBox" Margin="0,0,0,10" PasswordChanged="ResetPwdBox_PasswordChanged"/>
+                            <TextBlock Text="Kullanıcı Adı" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,5"/>
+                            <TextBox Text="{Binding ResetUsername, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource NeuTextBoxStyle}"
+                                     Height="40"
+                                     Margin="0,0,0,12"/>
 
-                        <TextBlock Text="Yeni Şifre Tekrarı" FontWeight="SemiBold" FontSize="13" Foreground="#FF334155" Margin="0,0,0,4"/>
-                        <PasswordBox x:Name="ResetConfirmPwdBox" Margin="0,0,0,6" PasswordChanged="ResetConfirmPwdBox_PasswordChanged"/>
+                            <TextBlock Text="Yeni Şifre" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,5"/>
+                            <PasswordBox x:Name="ResetPwdBox"
+                                         Style="{StaticResource NeuPasswordBoxStyle}"
+                                         Height="40"
+                                         Margin="0,0,0,12"
+                                         PasswordChanged="ResetPwdBox_PasswordChanged"/>
 
-                        <!-- Hata ve Bilgi Mesajları -->
-                        <TextBlock Text="{Binding Error}" Foreground="#FFDC2626" TextWrapping="Wrap" Margin="0,4,0,4"
-                                   FontWeight="SemiBold" FontSize="12.5"/>
-                        <TextBlock Text="{Binding Info}" Foreground="#FF16A34A" TextWrapping="Wrap" Margin="0,4,0,4"
-                                   FontWeight="SemiBold" FontSize="12.5"/>
+                            <TextBlock Text="Yeni Şifre Tekrarı" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,5"/>
+                            <PasswordBox x:Name="ResetConfirmPwdBox"
+                                         Style="{StaticResource NeuPasswordBoxStyle}"
+                                         Height="40"
+                                         Margin="0,0,0,8"
+                                         PasswordChanged="ResetConfirmPwdBox_PasswordChanged"/>
 
-                        <Button Content="Şifremi Güncelle" Command="{Binding ResetPasswordCommand}"
-                                Background="#FF2563EB" BorderBrush="#FF1D4ED8" Foreground="White" FontWeight="Bold"
-                                Padding="14,10" Margin="0,10,0,8" Cursor="Hand" FontSize="14"/>
+                            <TextBlock Text="{Binding Error}" Foreground="#DC2626" TextWrapping="Wrap" Margin="0,4,0,2"
+                                       FontSize="12" FontWeight="SemiBold"/>
+                            <TextBlock Text="{Binding Info}" Foreground="#0D9488" TextWrapping="Wrap" Margin="0,2,0,4"
+                                       FontSize="12" FontWeight="SemiBold"/>
 
-                        <Button Content="Giriş Ekranına Dön" Command="{Binding SwitchToLoginCommand}"
-                                Background="#FFF8FAFC" BorderBrush="#FFE2E8F0" Foreground="#FF2563EB"
-                                Cursor="Hand" Padding="12,8" Margin="0" HorizontalAlignment="Stretch"/>
-                    </StackPanel>
-                </Grid>
-            </Border>
-        </ScrollViewer>
-    </Grid>
+                            <Button Content="Yeni Şifre Oluştur"
+                                    Command="{Binding ResetPasswordCommand}"
+                                    Style="{StaticResource TealButtonStyle}"
+                                    Height="46"
+                                    Margin="0,10,0,14"/>
+
+                            <Button Content="Giriş Ekranına Dön"
+                                    Command="{Binding SwitchToLoginCommand}"
+                                    Style="{StaticResource TealLinkButtonStyle}"
+                                    HorizontalAlignment="Center"
+                                    FontSize="12"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+    </ScrollViewer>
 </Window>
