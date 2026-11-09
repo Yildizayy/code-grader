@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<title>ProgLab (LabRat) — Proje Mimarisi, Klasör Yapısı ve İşleyiş Rehberi</title>
+<style>
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+  body {
+    font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+    color: #1E293B;
+    background: #FFFFFF;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .page {
+    width: 210mm;
+    height: 297mm;
+    padding: 12mm 14mm 14mm 14mm;
+    position: relative;
+    page-break-after: always;
+    overflow: hidden;
+  }
+  .page:last-child {
+    page-break-after: auto;
+  }
+
+  /* Header Banner */
+  .banner {
+    background: #1B365D;
+    border-left: 6px solid #009688;
+    border-radius: 4px;
+    padding: 12px 18px;
+    color: #FFFFFF;
+    margin-bottom: 12px;
+  }
+  .banner h1 {
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+    margin-bottom: 3px;
+  }
+  .banner p {
+    font-size: 10.5px;
+    color: #CBD5E1;
+  }
+
+  /* Section Headings */
+  .section-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #1B365D;
+    border-bottom: 1.5px solid #CBD5E1;
+    padding-bottom: 3px;
+    margin-top: 10px;
+    margin-bottom: 7px;
+  }
+  .section-title:first-of-type {
+    margin-top: 4px;
+  }
+
+  /* Tables */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 9.4px;
+    margin-bottom: 8px;
+  }
+  th {
+    background: #E8EEF5;
+    color: #1B365D;
+    text-align: left;
+    font-weight: 700;
+    padding: 5px 8px;
+    border: 1px solid #CBD5E1;
+  }
+  td {
+    padding: 4.5px 8px;
+    border: 1px solid #DCE3EC;
+    vertical-align: middle;
+    color: #334155;
+  }
+  tr:nth-child(even) td {
+    background: #F8FAFC;
+  }
+  td.bold {
+    font-weight: 700;
+    color: #0F172A;
+    white-space: nowrap;
+  }
+  td.tech {
+    color: #1E293B;
+    font-weight: 600;
+  }
+
+  /* Layer Diagram */
+  .layer-box {
+    background: #F4F8FB;
+    border: 1px solid #CBD5E1;
+    border-left: 5px solid #0284C7;
+    border-radius: 4px;
+    padding: 5.5px 10px;
+    margin-bottom: 2px;
+  }
+  .layer-box.l3 {
+    border-left-color: #009688;
+    background: #F0FDFA;
+  }
+  .layer-box.l4 {
+    border-left-color: #D97706;
+    background: #FFFBEB;
+  }
+  .layer-box.l5 {
+    border-left-color: #16A34A;
+    background: #F0FDF4;
+  }
+  .layer-title {
+    font-size: 9.8px;
+    font-weight: 700;
+    color: #1B365D;
+    margin-bottom: 1.5px;
+  }
+  .layer-sub {
+    font-size: 8.8px;
+    color: #475569;
+  }
+  .layer-arrow {
+    text-align: center;
+    font-size: 8.3px;
+    font-weight: 700;
+    color: #0284C7;
+    padding: 1px 0;
+  }
+
+  /* Directory Tree Box */
+  .tree-box {
+    background: #F8FAFC;
+    border: 1px solid #CBD5E1;
+    border-radius: 4px;
+    padding: 8px 12px;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 8.5px;
+    line-height: 1.36;
+    color: #1E293B;
+    white-space: pre;
+  }
+  .tree-comment {
+    color: #475569;
+  }
+
+  /* Workflow Cards (Page 2) */
+  .flow-card {
+    background: #F8FAFC;
+    border: 1px solid #CBD5E1;
+    border-left: 5px solid #009688;
+    border-radius: 4px;
+    padding: 7px 11px;
+    margin-bottom: 7.5px;
+  }
+  .flow-card:nth-of-type(even) {
+    border-left-color: #0284C7;
+  }
+  .flow-title {
+    font-size: 10.2px;
+    font-weight: 700;
+    color: #1B365D;
+    margin-bottom: 3.5px;
+  }
+  .flow-list {
+    list-style: none;
+    font-size: 9.1px;
+    line-height: 1.42;
+    color: #334155;
+  }
+  .flow-list li {
+    margin-bottom: 1.5px;
+  }
+  .flow-list b {
+    color: #0F172A;
+  }
+
+  /* Compact Dictionary Table on Page 3 */
+  table.dict-table {
+    font-size: 8.6px;
+  }
+  table.dict-table th {
+    padding: 4.2px 7px;
+  }
+  table.dict-table td {
+    padding: 3.6px 7px;
+  }
+
+  /* Footer */
+  .footer {
+    position: absolute;
+    bottom: 8mm;
+    left: 14mm;
+    right: 14mm;
+    border-top: 1px solid #CBD5E1;
+    padding-top: 4px;
+    display: flex;
+    justify-content: space-between;
+    font-size: 8.5px;
+    color: #64748B;
+  }
+</style>
+</head>
+<body>
+
+<style>
+  @media screen {
+    body { background: #E2E8F0; padding-top: 64px; padding-bottom: 40px; }
+    .page { background: #FFFFFF; margin: 0 auto 24px auto; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.15); border-radius: 6px; }
+    .top-bar {
+      position: fixed; top: 0; left: 0; right: 0; height: 54px;
+      background: #0F172A; color: #FFFFFF; display: flex; align-items: center;
+      justify-content: space-between; padding: 0 28px; z-index: 9999;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.25); font-family: "Segoe UI", sans-serif;
+    }
+    .top-bar .title { font-weight: 700; font-size: 15px; color: #F8FAFC; }
+    .top-bar .actions { display: flex; gap: 12px; }
+    .top-bar a, .top-bar button {
+      background: #0D9488; color: #FFFFFF; border: none; padding: 8px 18px;
+      border-radius: 6px; font-weight: 600; font-size: 13.5px; cursor: pointer;
+      text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .top-bar a:hover, .top-bar button:hover { background: #0F766E; }
+  }
+  @media print {
+    .top-bar { display: none !important; }
+  }
+</style>
+<div class="top-bar">
+  <div class="title">📄 ProgLab (LabRat) — Proje Mimarisi, Klasör Yapısı ve İşleyiş Rehberi (3 Sayfa)</div>
+  <div class="actions">
+    <a href="ProgLab_Proje_Mimari_ve_Isleyis_Rehberi.pdf" download="ProgLab_Proje_Mimari_ve_Isleyis_Rehberi.pdf">⬇ PDF Dosyasını İndir</a>
+    <button onclick="window.print()">🖨️ Yazdır / PDF Olarak Kaydet</button>
+  </div>
+</div>
+
+
+<!-- ==================== SAYFA 1 ==================== -->
+<div class="page">
+  <div class="banner">
+    <h1>ProgLab (LabRat) — Proje Mimarisi, Klasör Yapısı ve İşleyiş Rehberi</h1>
+    <p>Programlama Laboratuvarı Sınav, Yerel Ağ (TCP/IP) Dağıtım ve Otomatik Değerlendirme Sistemi • Teknik Altyapı Dokümanı</p>
+  </div>
+
+  <div class="section-title">1. Projenin Genel Altyapısı ve Teknoloji Yığını (Tech Stack)</div>
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 22%;">Katman / Bileşen</th>
+        <th style="width: 28%;">Kullanılan Teknoloji</th>
+        <th>Açıklama ve Görevi</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="bold">Çalışma Ortamı</td>
+        <td class="tech">.NET 8.0 (net8.0-windows)</td>
+        <td>Modern C# 12 dil özellikleri ve yüksek performanslı masaüstü çalışma zamanı.</td>
+      </tr>
+      <tr>
+        <td class="bold">Arayüz Teknolojisi</td>
+        <td class="tech">WPF (XAML) — LabRat Neumorphic UI</td>
+        <td>DataBinding, DataTemplate, ICommand, UiConverters ve Soft UI / Neumorphic bileşenler.</td>
+      </tr>
+      <tr>
+        <td class="bold">Mimari Desen</td>
+        <td class="tech">MVVM + Service Locator (AppServices)</td>
+        <td>Görsel arayüz (Views) ile iş mantığının (ViewModels &amp; Services) birbirinden ayrılması.</td>
+      </tr>
+      <tr>
+        <td class="bold">Yerel Ağ İletişimi</td>
+        <td class="tech">TCP/IP Soket (TcpListener &amp; TcpClient)</td>
+        <td>5000 portu üzerinden JSON protokolüyle canlı sınav yayını, Ping/Pong ve cevap toplama.</td>
+      </tr>
+      <tr>
+        <td class="bold">Veritabanı Motoru</td>
+        <td class="tech">SQLite (Microsoft.Data.Sqlite 8.0)</td>
+        <td>%LocalAppData%\ProgLab\proglab.db ilişkisel veritabanı ve merkezi fiziksel log dosyaları.</td>
+      </tr>
+      <tr>
+        <td class="bold">Eşzamanlılık &amp; Bütünlük</td>
+        <td class="tech">WAL Modu + SyncRoot + SemaphoreSlim</td>
+        <td>PRAGMA journal_mode=WAL, foreign_keys=ON ve asenkron soket yazma kilidiyle güvenli işlem.</td>
+      </tr>
+      <tr>
+        <td class="bold">Kimlik Doğrulama</td>
+        <td class="tech">PBKDF2 (SHA-256, 100.000 iter.)</td>
+        <td>16 bayt rastgele Salt + 5 hatalı girişte 30 sn kilit + Eğitmen Yetki Kodu doğrulaması.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="section-title">2. Genel Mimari Diyagramı (5 Katmanlı MVVM + Gerçek TCP/IP Akışı)</div>
+
+  <div class="layer-box">
+    <div class="layer-title">KATMAN 1: SUNUM KATMANI (Views — WPF XAML Pencereleri ve LabRat Neumorphic Kontrolleri)</div>
+    <div class="layer-sub">LoginWindow, MainWindow, QuestionBankView, ExamManagerView, ResultsView, LogsView, StudentHomeView, ExamView + UiConverters</div>
+  </div>
+  <div class="layer-arrow">▼ DataBinding ({Binding}) / Arayüz Çağrısı (ICommand &amp; IValueConverter) ▼</div>
+
+  <div class="layer-box">
+    <div class="layer-title">KATMAN 2: EKRAN MANTIĞI KATMANI (ViewModels — ObservableObject &amp; RelayCommand)</div>
+    <div class="layer-sub">LoginViewModel, MainViewModel, QuestionBankViewModel, ExamManagerViewModel, ResultsViewModel, LogsViewModel, StudentHomeViewModel, ExamViewModel</div>
+  </div>
+  <div class="layer-arrow">▼ Servis Çağrısı (AppServices &amp; Interfaces) / Canlı TCP Olay Aboneliği (Events) ▼</div>
+
+  <div class="layer-box l3">
+    <div class="layer-title">KATMAN 3: MERKEZİ SERVİS KÖPRÜSÜ, PUANLAMA VE GERÇEK TCP/IP AĞ KATMANI (Services &amp; Network)</div>
+    <div class="layer-sub">AppServices (CurrentUser, GetLocalIpAddress), ScoringService (Çoktan Seçmeli + Levenshtein/Jaccard Klasik Puanlama), TcpNetworkServer, TcpNetworkClient</div>
+  </div>
+  <div class="layer-arrow">▼ Repository Çağrısı (IAuthService, IQuestionRepository, IExamRepository, ISubmissionRepository, ILogService) ▼</div>
+
+  <div class="layer-box l4">
+    <div class="layer-title">KATMAN 4: VERİ ERİŞİM VE GÜVENLİK KATMANI (Data — SQLite Repositories)</div>
+    <div class="layer-sub">SqliteAuthService, SqliteQuestionRepository, SqliteExamRepository, SqliteSubmissionRepository, SqliteLogService, PasswordHasher</div>
+  </div>
+  <div class="layer-arrow">▼ Parametreli SQL Sorguları (Microsoft.Data.Sqlite) &amp; Fiziksel Log Yazımı ▼</div>
+
+  <div class="layer-box l5">
+    <div class="layer-title">KATMAN 5: KALICI DEPOLAMA (SQLite Veritabanı &amp; Fiziksel Log Dosyaları)</div>
+    <div class="layer-sub">proglab.db (Users, Questions, QuestionOptions, TestCases, Exams, ExamQuestions, Submissions, Answers, Logs) + cevap_toplama.log + proglab.log</div>
+  </div>
+
+  <div class="section-title">3. Klasör ve Dosya Yapısı (Ne Nerede Oluyor?)</div>
+  <div class="tree-box">yaz-l-m_gelistirme/
+├── ProgLab.sln                           <span class="tree-comment">-&gt; Visual Studio çözüm dosyası</span>
+├── README.md                             <span class="tree-comment">-&gt; Kurulum, mimari özet ve Wi-Fi / yerel ağ test kılavuzu</span>
+├── docs/                                 <span class="tree-comment">-&gt; Veritabanı ve Repository teknik dokümanları</span>
+└── Yazilim_Proje/                        <span class="tree-comment">-&gt; Ana WPF (.NET 8.0) uygulama projesi (ProgLab.csproj)</span>
+    ├── App.xaml / App.xaml.cs            <span class="tree-comment">-&gt; Uygulama başlangıcı, LabRat Neumorphic tema stilleri ve DataTemplate eşlemesi</span>
+    ├── Assets/                           <span class="tree-comment">-&gt; LabRatLogo.png, LabRatIcon.ico ve LabRatIcon.png görsel kaynakları</span>
+    ├── Core/
+    │   ├── ObservableObject.cs           <span class="tree-comment">-&gt; INotifyPropertyChanged temel sınıfı (arayüzü otomatik günceller)</span>
+    │   ├── RelayCommand.cs               <span class="tree-comment">-&gt; ICommand implementasyonu (buton tıklamalarını metotlara bağlar)</span>
+    │   └── UiConverters.cs               <span class="tree-comment">-&gt; Baş harf avatarı, rol metni, aktif menü ve vektör ikon dönüştürücüleri</span>
+    ├── Models/Models.cs                  <span class="tree-comment">-&gt; User, Question, Exam (CalculateRemainingTime), Submission, Answer, LogEntry</span>
+    ├── Services/
+    │   ├── Interfaces.cs                 <span class="tree-comment">-&gt; Katmanlar arası ortak arayüz sözleşmeleri (IAuthService, INetworkServer vb.)</span>
+    │   ├── AppServices.cs                <span class="tree-comment">-&gt; Gerçek SQLite ve TCP servislerinin merkezi kaydı, IP tespiti ve aktif oturum</span>
+    │   └── ScoringService.cs             <span class="tree-comment">-&gt; Çoktan seçmeli, klasik (Levenshtein + Jaccard) ve kodlama puanlama motoru</span>
+    ├── Data/
+    │   ├── Schema.sql &amp; SeedData.cs      <span class="tree-comment">-&gt; 9 tablolu SQLite şeması ve ilk açılış demo verileri (hoca/ogrenci)</span>
+    │   ├── DbConnectionFactory.cs        <span class="tree-comment">-&gt; Bağlantı yönetimi, otomatik şema kurulumu ve sütun güncelleme (ALTER TABLE)</span>
+    │   ├── PasswordHasher.cs             <span class="tree-comment">-&gt; PBKDF2-SHA256 + 16 bayt Salt şifre özetleme ve doğrulama sınıfı</span>
+    │   └── Sqlite*Repository.cs          <span class="tree-comment">-&gt; Auth, Question, Exam, Submission ve Log (cevap_toplama.log) erişim sınıfları</span>
+    ├── Network/
+    │   ├── TcpNetworkServer.cs           <span class="tree-comment">-&gt; Eğitmen TCP sunucusu (Port 5000, sınav yayını, canlı öğrenci ve cevap alımı)</span>
+    │   ├── TcpNetworkClient.cs           <span class="tree-comment">-&gt; Öğrenci TCP istemcisi (kimlik tanıtımı, Ping/Pong, otomatik bağlanma, kuyruk)</span>
+    │   └── NetworkMessage.cs             <span class="tree-comment">-&gt; JSON mesaj zarfı, mesaj tipleri, StudentIdentityDto ve ConnectedStudentInfo</span>
+    ├── ViewModels/                       <span class="tree-comment">-&gt; LoginViewModel, MainViewModel, Instructor/* ve Student/* ekran mantığı</span>
+    └── Views/                            <span class="tree-comment">-&gt; LoginWindow, MainWindow, Instructor/* ve Student/* Neumorphic XAML ekranları</span></div>
+
+  <div class="footer">
+    <span>ProgLab / LabRat (.NET 8.0 WPF, TCP/IP &amp; SQLite) — Proje Mimarisi, Klasör Yapısı ve İşleyiş Rehberi</span>
+    <span>Sayfa 1 / 3</span>
+  </div>
+</div>
+
+<!-- ==================== SAYFA 2 ==================== -->
+<div class="page">
+  <div class="section-title">4. Veritabanı Tabloları ve İlişki Sözlüğü (SQLite — proglab.db)</div>
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 19%;">Tablo Adı</th>
+        <th style="width: 41%;">Temel Sütunlar</th>
+        <th>Görevi ve İlişkileri</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="bold">Users</td>
+        <td>Id, Username, PasswordHash, Salt, FullName, Role, ClassName, Email</td>
+        <td>Eğitmen (Role=0) ve öğrencileri (Role=1) tutar. ClassName=Öğrenci No.</td>
+      </tr>
+      <tr>
+        <td class="bold">Questions</td>
+        <td>Id, Type, Category, Text, AnswerKey, ExpectedTime, ExpectedSpace</td>
+        <td>Soru bankası (0=Çoktan Seçmeli, 1=Klasik, 2=Kodlama).</td>
+      </tr>
+      <tr>
+        <td class="bold">QuestionOptions</td>
+        <td>Id, QuestionId, OptionText, IsCorrect</td>
+        <td>Çoktan seçmeli soruların şıkları (2-5 şık) ve doğru şık işareti (IsCorrect).</td>
+      </tr>
+      <tr>
+        <td class="bold">TestCases</td>
+        <td>Id, QuestionId, Input, ExpectedOutput</td>
+        <td>Kodlama sorularının test girdi ve beklenen çıktıları.</td>
+      </tr>
+      <tr>
+        <td class="bold">Exams</td>
+        <td>Id, Title, DurationMinutes, StartTime, EndTime, IsPublished, IsStarted, IsInstructorStarted</td>
+        <td>Sınav bilgileri, başlangıç-bitiş saati, yayın durumu ve başlatma modu.</td>
+      </tr>
+      <tr>
+        <td class="bold">ExamQuestions</td>
+        <td>ExamId, QuestionId, OrderNo, Points</td>
+        <td>Sınavdaki soruların sırası ve sınava bağlı soru referansları.</td>
+      </tr>
+      <tr>
+        <td class="bold">Submissions</td>
+        <td>Id, ExamId, StudentId, StudentName, SubmittedAt, TotalScore</td>
+        <td>Öğrencinin sınav gönderim zamanı ve 100 üzerinden toplam puanı.</td>
+      </tr>
+      <tr>
+        <td class="bold">Answers</td>
+        <td>Id, SubmissionId, QuestionId, SelectedOptionId, TextAnswer, Code</td>
+        <td>Öğrencinin her soruya verdiği şık, klasik metin veya C kodu cevabı.</td>
+      </tr>
+      <tr>
+        <td class="bold">Logs</td>
+        <td>Id, Time, UserId, Action, Detail</td>
+        <td>Giriş, kayıt, ağ bağlantısı, sınav ve gönderim olaylarının tarih-saat kayıtları.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="section-title">5. Sistemdeki Tüm İşlemlerin Adım Adım Çalışma Akışı</div>
+
+  <div class="flow-card">
+    <div class="flow-title">İşlem 1: Rol Tabanlı Giriş, Öğrenci/Eğitmen Kaydı ve Şifre Sıfırlama (LoginWindow -&gt; LoginViewModel -&gt; SqliteAuthService)</div>
+    <ul class="flow-list">
+      <li>• <b>Rol Doğrulamalı Giriş:</b> Kullanıcı adı ve şifre PBKDF2 + Salt ile doğrulanır; seçilen sekme (<i>Öğrenci / Eğitmen</i>) ile kullanıcının rolü eşleşmezse giriş engellenir. 5 kez hatalı girişte hesap 30 saniye geçici olarak kilitlenir.</li>
+      <li>• <b>Öğrenci ve Yetki Kodlu Eğitmen Kaydı:</b> Öğrenci kaydında Ad, Soyad, E-posta ve Öğrenci Numarası doğrulanır. Eğitmen kaydında ise yetkisiz hesap açılmasını engellemek için kurum yetki anahtarı (<b>PROGLAB2026</b>) zorunludur.</li>
+      <li>• <b>Şifremi Unuttum ve Yönlendirme:</b> Kullanıcı adıyla yeni şifre PBKDF2 özeti olarak güncellenir. Girişte role göre <b>MainWindow</b> menüsü açılır.</li>
+    </ul>
+  </div>
+
+  <div class="flow-card">
+    <div class="flow-title">İşlem 2: Soru Bankası Yönetimi (QuestionBankView -&gt; QuestionBankViewModel -&gt; SqliteQuestionRepository)</div>
+    <ul class="flow-list">
+      <li>• <b>Soru Ekleme ve Düzenleme:</b> Çoktan seçmeli (dinamik 2-5 şık şablonu <i>A) B) C) D)</i> ve otomatik cevap anahtarı seçimi), Klasik (cevap anahtarı metni) ve Kodlama (hazır C başlangıç şablonu) soruları eklenir veya güncellenir.</li>
+      <li>• <b>Canlı Arama ve Kategori Filtresi:</b> Soru metni, kategori veya soru türünde anlık arama ve kategori filtrelemesi (<i>ApplyFilter</i>) yapılır.</li>
+      <li>• <b>Güvenli Silme:</b> Onay penceresiyle silinir; herhangi bir sınavda kullanılan sorular veritabanı kısıtlamasıyla (<i>ON DELETE RESTRICT</i>) korunur.</li>
+    </ul>
+  </div>
+
+  <div class="flow-card">
+    <div class="flow-title">İşlem 3: Sınav Hazırlama, TCP Ağ Üzerinden Yayınlama ve Canlı Öğrenci Takibi (ExamManagerViewModel -&gt; TcpNetworkServer)</div>
+    <ul class="flow-list">
+      <li>• <b>Başlangıç-Bitiş Saati ve Başlatma Modu:</b> Başlangıç (örn. 14:00) ve Bitiş (örn. 14:30) saati girildiğinde sınav süresi (30 dk) otomatik hesaplanır; sınavı <i>Hoca Başlatsın</i> veya <i>Öğrenciler Başlatsın</i> modu seçilir.</li>
+      <li>• <b>Otomatik IP Tespiti ve Bağlı Öğrenciler Paneli:</b> Eğitmenin yerel Wi-Fi/LAN IPv4 adresi (örn. <i>192.168.1.x:5000</i>) otomatik tespit edilir. Ağa bağlanan öğrencilerin Ad Soyad, Öğrenci No ve gönderim durumu yan panelde canlı listelenir.</li>
+      <li>• <b>Eşzamanlı Sınav Yayını (BroadcastExamAsync):</b> <i>Sınavı Yayınla</i> ve <i>Başlat</i> ile sınav ve soruları JSON formatında (<i>SinavGonder</i>) bağlı tüm öğrencilere paralel (<i>Task.WhenAll</i>) olarak gönderilir; sonradan bağlananlara aktif sınav anında iletilir.</li>
+    </ul>
+  </div>
+
+  <div class="flow-card">
+    <div class="flow-title">İşlem 4: Öğrenci Ağa Bağlanma, Süre Hesabı ve Sınav Çözme (StudentHomeViewModel &amp; ExamViewModel -&gt; TcpNetworkClient)</div>
+    <ul class="flow-list">
+      <li>• <b>Sunucuya Bağlanma ve Ping/Pong:</b> Öğrenci eğitmen IP'sine bağlandığında kimliğini (<i>OgrenciTanit</i>) otomatik gönderir. İstemci her 5 sn'de bir <i>BaglantiKontrol</i> (Ping/Pong) yapar; Wi-Fi koparsa 3 sn'de bir otomatik yeniden bağlanır.</li>
+      <li>• <b>Geç Kalan Öğrenci Süre Hesabı:</b> Kalan Süre = min(Bitiş Saati − Şu Anki Saat, Toplam Sınav Süresi). Örn: 14:00-14:30 sınavına 14:10'da giren öğrencinin sayacı 20:00 dakikadan geri sayar.</li>
+      <li>• <b>Cevap Gönderimi ve Çevrimdışı Kuyruk:</b> Sınav bittiğinde (veya süre dolduğunda otomatik) cevaplar <i>CevapGonder</i> mesajıyla TCP sunucusuna iletilir; bağlantı kopuksa yerel kuyruğa (<i>_pending</i>) alınıp bağlantı sağlandığında otomatik gönderilir.</li>
+    </ul>
+  </div>
+
+  <div class="flow-card">
+    <div class="flow-title">İşlem 5: Otomatik Puanlama, Sınav Kağıdı İnceleme ve Merkezi Loglama (ScoringService -&gt; ResultsViewModel &amp; LogsViewModel)</div>
+    <ul class="flow-list">
+      <li>• <b>Çoktan Seçmeli ve Klasik Puanlama:</b> Çoktan seçmelide doğru şık eşleşmesi; klasik sorularda Türkçe normalizasyon, bağlaç filtreleme, <b>Levenshtein</b> yazım mesafesi (%75 anahtar kelime kapsamı) ve <b>Jaccard</b> küme benzerliği (%25) ile puanlanır.</li>
+      <li>• <b>Canlı Sonuçlar ve Sınav Kağıdı (ResultsView):</b> Ağdan gelen öğrenci gönderimleri canlı olarak tabloya düşer; öğrenciye tıklandığında soru bazlı doğru/yanlış/benzerlik yüzdesi rozetleri ve cevap anahtarıyla detaylı sınav kağıdı açılır.</li>
+      <li>• <b>Merkezi Loglama (LogsView):</b> Toplanan tüm sınav cevapları <b>cevap_toplama.log</b> dosyasına, sistem olayları <b>proglab.log</b> ve SQLite <b>Logs</b> tablosuna yazılır.</li>
+    </ul>
+  </div>
+
+  <div class="footer">
+    <span>ProgLab / LabRat (.NET 8.0 WPF, TCP/IP &amp; SQLite) — Proje Mimarisi, Klasör Yapısı ve İşleyiş Rehberi</span>
+    <span>Sayfa 2 / 3</span>
+  </div>
+</div>
+
+<!-- ==================== SAYFA 3 ==================== -->
+<div class="page">
+  <div class="section-title">6. Ekip Görev Dağılımı (4 Kişilik Modüler Sorumluluk Haritası)</div>
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 14%;">Ekip Üyesi</th>
+        <th style="width: 34%;">Sorumlu Olduğu Modül</th>
+        <th>İlgili Klasör ve Sınıflar</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="bold">Kişi 1</td>
+        <td class="tech">Veritabanı, Kimlik Doğrulama ve Loglama</td>
+        <td>Data/Schema.sql, DbConnectionFactory, Sqlite*Repository, SqliteLogService, PasswordHasher, LoginViewModel</td>
+      </tr>
+      <tr>
+        <td class="bold">Kişi 2</td>
+        <td class="tech">Yerel Ağ (TCP/IP) Sınav Dağıtımı ve İletişim</td>
+        <td>Network/TcpNetworkServer.cs, TcpNetworkClient.cs, NetworkMessage.cs, ExamResultDto.cs</td>
+      </tr>
+      <tr>
+        <td class="bold">Kişi 3</td>
+        <td class="tech">Soru Bankası, Sınav Hazırlama, Puanlama &amp; Sonuç</td>
+        <td>QuestionBankViewModel, ExamManagerViewModel, ResultsViewModel, LogsViewModel, ScoringService</td>
+      </tr>
+      <tr>
+        <td class="bold">Kişi 4</td>
+        <td class="tech">Öğrenci Sınav Ekranı, Arayüz ve Kod Modülü</td>
+        <td>StudentHomeViewModel, ExamViewModel, Views/* (LabRat Neumorphic XAML), Core/UiConverters.cs</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="section-title">7. Tüm Proje Dosyalarının Detaylı Görev Sözlüğü</div>
+  <table class="dict-table">
+    <thead>
+      <tr>
+        <th style="width: 28%;">Dosya Yolu</th>
+        <th style="width: 23%;">Sınıf / Bileşen</th>
+        <th>Ne İşe Yarar? (Detaylı Görevi)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="bold">Core/ObservableObject.cs</td>
+        <td>ObservableObject</td>
+        <td>ViewModel özellikleri değiştiğinde WPF arayüzünü (UI) otomatik yeniler (INotifyPropertyChanged).</td>
+      </tr>
+      <tr>
+        <td class="bold">Core/RelayCommand.cs</td>
+        <td>RelayCommand</td>
+        <td>Buton tıklamalarını (ICommand) ViewModel içindeki C# metotlarına bağlar.</td>
+      </tr>
+      <tr>
+        <td class="bold">Core/UiConverters.cs</td>
+        <td>Initials, RoleDisplay, IsActiveNav...</td>
+        <td>Kullanıcı ad-soyad baş harf avatarı, rol metni, aktif menü vurgusu ve vektör ikon dönüştürücüleri.</td>
+      </tr>
+      <tr>
+        <td class="bold">Models/Models.cs</td>
+        <td>User, Question, Exam, Submission...</td>
+        <td>Ortak veri modellerini ve Exam.CalculateRemainingTime() kalan süre hesabını barındırır.</td>
+      </tr>
+      <tr>
+        <td class="bold">Services/Interfaces.cs</td>
+        <td>IAuthService, INetworkServer...</td>
+        <td>Katmanların birbirine doğrudan bağımlı olmadan çalışmasını sağlayan arayüz sözleşmeleri.</td>
+      </tr>
+      <tr>
+        <td class="bold">Services/AppServices.cs</td>
+        <td>AppServices</td>
+        <td>Gerçek SQLite ve TCP servis örneklerini, aktif kullanıcıyı (CurrentUser) ve yerel IP tespitini tutar.</td>
+      </tr>
+      <tr>
+        <td class="bold">Services/ScoringService.cs</td>
+        <td>ScoringService</td>
+        <td>Çoktan seçmeli, klasik (Levenshtein + Jaccard benzerliği) ve kodlama otomatik puanlama motoru.</td>
+      </tr>
+      <tr>
+        <td class="bold">Data/DbConnectionFactory.cs</td>
+        <td>DbConnectionFactory</td>
+        <td>SQLite bağlantısı açar, tabloları kurar ve eksik sütunları (ALTER TABLE) otomatik tamamlar.</td>
+      </tr>
+      <tr>
+        <td class="bold">Data/PasswordHasher.cs</td>
+        <td>PasswordHasher</td>
+        <td>Şifreleri 16 bayt rastgele Salt ve PBKDF2-SHA256 (100.000 iterasyon) ile güvenli şekilde özetler.</td>
+      </tr>
+      <tr>
+        <td class="bold">Data/SqliteAuthService.cs</td>
+        <td>SqliteAuthService</td>
+        <td>Rol doğrulamalı giriş, öğrenci/eğitmen kaydı (Register) ve şifre sıfırlama (ResetPassword) işlemleri.</td>
+      </tr>
+      <tr>
+        <td class="bold">Data/SqliteQuestionRepository.cs</td>
+        <td>SqliteQuestionRepository</td>
+        <td>Soruları, çoktan seçmeli şıkları ve test durumlarını SQLite veritabanına kaydeder ve günceller.</td>
+      </tr>
+      <tr>
+        <td class="bold">Data/SqliteExamRepository.cs</td>
+        <td>SqliteExamRepository</td>
+        <td>Sınavları, başlangıç/bitiş saatlerini, yayın/başlatma durumunu ve sınav sorularını saklar.</td>
+      </tr>
+      <tr>
+        <td class="bold">Data/SqliteSubmissionRepository.cs</td>
+        <td>SqliteSubmissionRepository</td>
+        <td>Öğrencilerin sınav gönderimlerini, puanlarını ve soru bazlı cevaplarını veritabanında tutar.</td>
+      </tr>
+      <tr>
+        <td class="bold">Data/SqliteLogService.cs</td>
+        <td>SqliteLogService</td>
+        <td>Sistem olaylarını Logs tablosuna ve proglab.log'a; sınav cevaplarını cevap_toplama.log'a yazar.</td>
+      </tr>
+      <tr>
+        <td class="bold">Network/TcpNetworkServer.cs</td>
+        <td>TcpNetworkServer</td>
+        <td>Eğitmen TCP sunucusu (Port 5000): çoklu öğrenci bağlantısı, sınav yayını, puan doğrulama ve cevap alımı.</td>
+      </tr>
+      <tr>
+        <td class="bold">Network/TcpNetworkClient.cs</td>
+        <td>TcpNetworkClient</td>
+        <td>Öğrenci TCP istemcisi: sunucuya bağlanma, kimlik tanıtma, Ping/Pong, otomatik yeniden bağlanma ve kuyruk.</td>
+      </tr>
+      <tr>
+        <td class="bold">Network/NetworkMessage.cs</td>
+        <td>NetworkMessage, StudentIdentityDto...</td>
+        <td>TCP üzerinden iletilen JSON mesaj zarfı, mesaj türleri ve bağlı öğrenci bilgi modelleri.</td>
+      </tr>
+      <tr>
+        <td class="bold">ViewModels/LoginViewModel.cs</td>
+        <td>LoginViewModel</td>
+        <td>Rol seçmeli Giriş, Öğrenci/Yetki Kodlu Eğitmen Kaydı ve Şifremi Unuttum ekranlarının iş mantığı.</td>
+      </tr>
+      <tr>
+        <td class="bold">ViewModels/MainViewModel.cs</td>
+        <td>MainViewModel</td>
+        <td>Kullanıcı rolüne göre sol menüyü kurar, yetkisiz ekran geçişlerini engeller ve aktif ekranı yönetir.</td>
+      </tr>
+      <tr>
+        <td class="bold">Instructor/QuestionBankViewModel.cs</td>
+        <td>QuestionBankViewModel</td>
+        <td>Soru ekleme, düzenleme, silme, dinamik A-E şık şablonu, kategori filtresi ve canlı metin arama mantığı.</td>
+      </tr>
+      <tr>
+        <td class="bold">Instructor/ExamManagerViewModel.cs</td>
+        <td>ExamManagerViewModel</td>
+        <td>Sınav oluşturma, süre hesabı, TCP üzerinden sınav yayınlama/başlatma ve bağlı öğrencileri canlı izleme.</td>
+      </tr>
+      <tr>
+        <td class="bold">Instructor/ResultsViewModel.cs</td>
+        <td>ResultsViewModel</td>
+        <td>Canlı sınav sonuç listesi ve seçilen öğrencinin soru bazlı detaylı sınav kağıdı görünümü.</td>
+      </tr>
+      <tr>
+        <td class="bold">Instructor/LogsViewModel.cs</td>
+        <td>LogsViewModel</td>
+        <td>Sistem ve sınav gönderim loglarını filtreleme, arama ve fiziksel .log dosyalarını görüntüleme mantığı.</td>
+      </tr>
+      <tr>
+        <td class="bold">Student/StudentHomeViewModel.cs</td>
+        <td>StudentHomeViewModel</td>
+        <td>Eğitmen IP adresine TCP ile bağlanma, yayınlanan sınavları canlı dinleme ve sınava başlama kontrolü.</td>
+      </tr>
+      <tr>
+        <td class="bold">Student/ExamViewModel.cs</td>
+        <td>ExamViewModel</td>
+        <td>Canlı geri sayım sayacı (DispatcherTimer), durumlu soru haritası ve cevapları TCP/SQLite'a gönderme akışı.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="footer">
+    <span>ProgLab / LabRat (.NET 8.0 WPF, TCP/IP &amp; SQLite) — Proje Mimarisi, Klasör Yapısı ve İşleyiş Rehberi</span>
+    <span>Sayfa 3 / 3</span>
+  </div>
+</div>
+
+</body>
+</html>
