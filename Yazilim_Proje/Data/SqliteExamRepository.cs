@@ -4,7 +4,7 @@ using ProgLab.Services;
 
 namespace ProgLab.Data;
 
-/// <summary>Sınavlar (SQLite). Exam.QuestionIds ve QuestionPoints, ExamQuestions tablosundan sıraya göre okunur.</summary>
+/// <summary>Sınavlar (SQLite). Exam.QuestionIds, ExamQuestions tablosundan sıraya göre okunur.</summary>
 public class SqliteExamRepository : IExamRepository
 {
     private const double DefaultPoints = 10;
@@ -41,15 +41,9 @@ public class SqliteExamRepository : IExamRepository
             foreach (var e in list)
             {
                 using var cmd = Sql.Cmd(conn, null,
-                    "SELECT QuestionId, Points FROM ExamQuestions WHERE ExamId=$id ORDER BY OrderNo", ("$id", e.Id));
+                    "SELECT QuestionId FROM ExamQuestions WHERE ExamId=$id ORDER BY OrderNo", ("$id", e.Id));
                 using var r = cmd.ExecuteReader();
-                while (r.Read())
-                {
-                    int qid = r.GetInt32(0);
-                    double pts = r.IsDBNull(1) ? DefaultPoints : r.GetDouble(1);
-                    e.QuestionIds.Add(qid);
-                    e.QuestionPoints[qid] = pts;
-                }
+                while (r.Read()) e.QuestionIds.Add(r.GetInt32(0));
             }
             return list;
         }
@@ -80,9 +74,6 @@ public class SqliteExamRepository : IExamRepository
                 ("$inst", e.IsInstructorStarted ? 1 : 0));
 
             e.Id = Sql.LastId(conn, tx);
-
-            var distinctIds = e.QuestionIds.Distinct().ToList();
-            double defaultEqualPoint = distinctIds.Count > 0 ? Math.Round(100.0 / distinctIds.Count, 2) : DefaultPoints;
 
             int order = 0;
             foreach (var qid in e.QuestionIds.Distinct())
@@ -151,9 +142,6 @@ public class SqliteExamRepository : IExamRepository
             }
 
             Sql.Exec(conn, tx, "DELETE FROM ExamQuestions WHERE ExamId=$id", ("$id", e.Id));
-
-            var distinctIds = e.QuestionIds.Distinct().ToList();
-            double defaultEqualPoint = distinctIds.Count > 0 ? Math.Round(100.0 / distinctIds.Count, 2) : DefaultPoints;
 
             int order = 0;
             foreach (var qid in e.QuestionIds.Distinct())

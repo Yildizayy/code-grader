@@ -78,8 +78,6 @@ public class Exam
     public bool IsPublished { get; set; }
     public bool IsStarted { get; set; }
     public bool IsInstructorStarted { get; set; }
-    public List<int> QuestionIds { get; set; } = new();
-    public Dictionary<int, double> QuestionPoints { get; set; } = new();
 
     public string StartModeText => IsInstructorStarted ? "Hoca Başlatır" : "Öğrenciler Başlatır";
     public string PublishStatusText => !IsPublished ? "Yayınlanmadı" : (IsStarted ? "Yayında (Başlatıldı)" : "Yayında");

@@ -11,27 +11,17 @@ namespace ProgLab.ViewModels.Instructor;
 public class SelectableQuestion : ObservableObject
 {
     private bool _isSelected;
-    private double _points = 10;
-
     public Question Question { get; }
-
     public bool IsSelected
     {
         get => _isSelected;
         set => Set(ref _isSelected, value);
     }
 
-    public double Points
-    {
-        get => _points;
-        set => Set(ref _points, value);
-    }
-
-    public SelectableQuestion(Question q, bool isSelected = false, double points = 10)
+    public SelectableQuestion(Question q, bool isSelected = false)
     {
         Question = q;
         _isSelected = isSelected;
-        _points = points;
     }
 }
 
@@ -67,8 +57,6 @@ public class ExamManagerViewModel : ObservableObject
     }
 
     public string ToggleStudentsButtonText => IsStudentsPanelOpen ? "Öğrencileri Gizle ✕" : "Öğrencileri Göster ▸";
-
-    private bool _suppressAutoEqualPoints;
 
     private string _newTitle = "";
     public string NewTitle { get => _newTitle; set => Set(ref _newTitle, value); }
@@ -133,7 +121,6 @@ public class ExamManagerViewModel : ObservableObject
     }
 
     public bool HasSelectedExam => Selected != null;
-    public bool IsExamsEmpty => Exams.Count == 0;
 
     // Düzenleme (Edit) Durumu
     private bool _isEditMode;
@@ -156,8 +143,7 @@ public class ExamManagerViewModel : ObservableObject
     private int _editingExamId;
 
     public int SelectedQuestionCount => Choices.Count(c => c.IsSelected);
-    public double TotalSelectedPoints => Math.Round(Choices.Where(c => c.IsSelected).Sum(c => c.Points), 1);
-    public string SelectedCountSummary => $"Seçilen: {SelectedQuestionCount} / {Choices.Count} soru (Toplam: {TotalSelectedPoints:F0}p)";
+    public string SelectedCountSummary => $"Seçilen Soru: {SelectedQuestionCount} / {Choices.Count}";
 
     private string _status = "";
     public string Status { get => _status; set => Set(ref _status, value); }
@@ -173,7 +159,6 @@ public class ExamManagerViewModel : ObservableObject
     public ICommand StartExamCommand { get; }
     public ICommand SelectAllQuestionsCommand { get; }
     public ICommand DeselectAllQuestionsCommand { get; }
-    public ICommand DistributeEqualPointsCommand { get; }
     public ICommand ToggleStudentsPanelCommand { get; }
 
     public ExamManagerViewModel()
@@ -192,7 +177,6 @@ public class ExamManagerViewModel : ObservableObject
         StartExamCommand = new RelayCommand(async () => await StartExamAsync());
         SelectAllQuestionsCommand = new RelayCommand(() => ToggleAllQuestions(true));
         DeselectAllQuestionsCommand = new RelayCommand(() => ToggleAllQuestions(false));
-        DistributeEqualPointsCommand = new RelayCommand(DistributeEqualPoints);
         ToggleStudentsPanelCommand = new RelayCommand(() => IsStudentsPanelOpen = !IsStudentsPanelOpen);
 
         ReloadQuestions();
@@ -249,44 +233,13 @@ public class ExamManagerViewModel : ObservableObject
             {
                 if (e.PropertyName == nameof(SelectableQuestion.IsSelected))
                 {
-                    if (!_suppressAutoEqualPoints)
-                        DistributeEqualPoints();
                     OnPropertyChanged(nameof(SelectedQuestionCount));
-                    OnPropertyChanged(nameof(TotalSelectedPoints));
-                    OnPropertyChanged(nameof(SelectedCountSummary));
-                }
-                else if (e.PropertyName == nameof(SelectableQuestion.Points))
-                {
-                    OnPropertyChanged(nameof(TotalSelectedPoints));
                     OnPropertyChanged(nameof(SelectedCountSummary));
                 }
             };
             Choices.Add(selectable);
         }
         OnPropertyChanged(nameof(SelectedQuestionCount));
-        OnPropertyChanged(nameof(TotalSelectedPoints));
-        OnPropertyChanged(nameof(SelectedCountSummary));
-    }
-
-    private void DistributeEqualPoints()
-    {
-        var selected = Choices.Where(c => c.IsSelected).ToList();
-        if (selected.Count == 0) return;
-
-        double equalPt = Math.Round(100.0 / selected.Count, 1);
-        for (int i = 0; i < selected.Count; i++)
-        {
-            if (i == selected.Count - 1)
-            {
-                double sumOthers = equalPt * (selected.Count - 1);
-                selected[i].Points = Math.Round(Math.Max(1, 100.0 - sumOthers), 1);
-            }
-            else
-            {
-                selected[i].Points = equalPt;
-            }
-        }
-        OnPropertyChanged(nameof(TotalSelectedPoints));
         OnPropertyChanged(nameof(SelectedCountSummary));
     }
 
@@ -297,25 +250,14 @@ public class ExamManagerViewModel : ObservableObject
         foreach (var e in AppServices.Exams.GetAll())
             Exams.Add(e);
 
-        OnPropertyChanged(nameof(IsExamsEmpty));
-
         if (targetId.HasValue)
             Selected = Exams.FirstOrDefault(x => x.Id == targetId.Value);
     }
 
     private void ToggleAllQuestions(bool select)
     {
-        _suppressAutoEqualPoints = true;
         foreach (var c in Choices)
             c.IsSelected = select;
-        _suppressAutoEqualPoints = false;
-
-        if (select)
-            DistributeEqualPoints();
-
-        OnPropertyChanged(nameof(SelectedQuestionCount));
-        OnPropertyChanged(nameof(TotalSelectedPoints));
-        OnPropertyChanged(nameof(SelectedCountSummary));
     }
 
     private void LoadSelectedForEdit()
@@ -335,25 +277,11 @@ public class ExamManagerViewModel : ObservableObject
         NewDuration = Selected.DurationMinutes;
         IsInstructorStarted = Selected.IsInstructorStarted;
 
-        _suppressAutoEqualPoints = true;
         var questionIdSet = new HashSet<int>(Selected.QuestionIds);
-        double defaultEq = Selected.QuestionIds.Count > 0 ? Math.Round(100.0 / Selected.QuestionIds.Count, 1) : 10;
         foreach (var choice in Choices)
         {
-            bool sel = questionIdSet.Contains(choice.Question.Id);
-            choice.IsSelected = sel;
-            if (sel)
-            {
-                choice.Points = Selected.QuestionPoints.TryGetValue(choice.Question.Id, out var pts) && pts > 0
-                    ? pts
-                    : defaultEq;
-            }
+            choice.IsSelected = questionIdSet.Contains(choice.Question.Id);
         }
-        _suppressAutoEqualPoints = false;
-
-        OnPropertyChanged(nameof(SelectedQuestionCount));
-        OnPropertyChanged(nameof(TotalSelectedPoints));
-        OnPropertyChanged(nameof(SelectedCountSummary));
 
         SetStatus($"Sınav #{_editingExamId} ('{Selected.Title}') düzenleme moduna alındı.", false);
     }
@@ -375,9 +303,7 @@ public class ExamManagerViewModel : ObservableObject
     {
         SetStatus("", false);
 
-        var selectedChoices = Choices.Where(c => c.IsSelected).ToList();
-        var ids = selectedChoices.Select(c => c.Question.Id).ToList();
-
+        var ids = Choices.Where(c => c.IsSelected).Select(c => c.Question.Id).ToList();
         if (string.IsNullOrWhiteSpace(NewTitle))
         {
             SetStatus("Lütfen sınav başlığını girin.", true);
@@ -411,16 +337,9 @@ public class ExamManagerViewModel : ObservableObject
             return;
         }
 
-        if (selectedChoices.Any(c => c.Points <= 0))
-        {
-            SetStatus("Seçilen her sorunun puanı 0'dan büyük olmalıdır.", true);
-            return;
-        }
-
         try
         {
             var existingExam = IsEditMode ? Exams.FirstOrDefault(x => x.Id == _editingExamId) : null;
-            var qPoints = selectedChoices.ToDictionary(c => c.Question.Id, c => c.Points);
 
             var exam = new Exam
             {
@@ -432,8 +351,7 @@ public class ExamManagerViewModel : ObservableObject
                 IsInstructorStarted = IsInstructorStarted,
                 IsPublished = existingExam?.IsPublished ?? false,
                 IsStarted = existingExam?.IsStarted ?? false,
-                QuestionIds = ids,
-                QuestionPoints = qPoints
+                QuestionIds = ids
             };
 
             if (IsEditMode)

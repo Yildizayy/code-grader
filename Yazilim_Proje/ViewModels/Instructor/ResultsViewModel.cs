@@ -1,8 +1,6 @@
 using System.Collections.ObjectModel;
-using System.Windows;
 using System.Linq;
 using System.Windows.Input;
-using System.Windows.Threading;
 using ProgLab.Core;
 using ProgLab.Models;
 using ProgLab.Services;
@@ -52,16 +50,6 @@ public class ResultsViewModel : ObservableObject
     }
 
     public bool HasSelectedSubmission => SelectedSubmission != null;
-    public bool IsSubmissionsEmpty => Submissions.Count == 0;
-
-    // Özet İstatistikler
-    public int TotalCount => Submissions.Count;
-    public string AverageScoreText => Submissions.Count > 0 ? $"{Submissions.Average(s => s.Score):F1}" : "-";
-    public string MaxScoreText => Submissions.Count > 0 ? $"{Submissions.Max(s => s.Score):F1}" : "-";
-    public string MinScoreText => Submissions.Count > 0 ? $"{Submissions.Min(s => s.Score):F1}" : "-";
-
-    private string _status = "";
-    public string Status { get => _status; set => Set(ref _status, value); }
     public bool HasNoSelectedSubmission => SelectedSubmission == null;
 
     private string _selectedExamTitle = "";
@@ -79,7 +67,6 @@ public class ResultsViewModel : ObservableObject
     }
 
     public ICommand RefreshCommand { get; }
-    public ICommand RunUnitTestsCommand { get; }
 
     public ResultsViewModel()
     {
@@ -89,30 +76,6 @@ public class ResultsViewModel : ObservableObject
             throw new UnauthorizedAccessException("Bu ekrana yalnızca eğitmenler erişebilir.");
         }
 
-        RefreshCommand = new RelayCommand(FullReload);
-        RunUnitTestsCommand = new RelayCommand(ShowUnitTestResults);
-
-        AppServices.Server.SubmissionReceived += OnSubmissionReceived;
-
-        FullReload();
-
-        // Gerçek zamanlı yenileme (2 saniyede bir yeni gönderim kontrolü)
-        _autoRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        _autoRefreshTimer.Tick += (_, _) =>
-        {
-            if (AppServices.CurrentUser == null || AppServices.CurrentUser.Role != UserRole.Instructor)
-            {
-                _autoRefreshTimer.Stop();
-                return;
-            }
-
-            var allCount = AppServices.Submissions.GetAll().Count;
-            if (allCount != _lastKnownSubmissionCount)
-            {
-                ReloadSubmissions();
-            }
-        };
-        _autoRefreshTimer.Start();
         RefreshCommand = new RelayCommand(Reload);
 
         // Ağ üzerinden yeni bir öğrenci gönderimi geldiğinde Sonuçlar ekranını canlı olarak yenile
@@ -124,7 +87,7 @@ public class ResultsViewModel : ObservableObject
         Reload();
     }
 
-    private void OnSubmissionReceived(Submission s)
+    private void Reload()
     {
         int? previousId = SelectedSubmission?.Id;
         Submissions.Clear();

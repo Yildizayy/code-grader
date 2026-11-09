@@ -77,44 +77,43 @@
         <!-- SOL TARAF: Mevcut Sınavlar Listesi, Yayınlama ve Başlatma -->
         <DockPanel Grid.Column="0" Margin="0,0,18,0">
             <!-- Başlık & Sunucu Bilgisi -->
-            <Grid DockPanel.Dock="Top" Margin="2,0,2,14">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-
-                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
+            <WrapPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="2,0,2,12">
+                <StackPanel VerticalAlignment="Center" Margin="0,0,14,6">
                     <TextBlock Text="Sınav Yönetimi" FontSize="22" FontWeight="Bold" Foreground="#0F172A"/>
                     <TextBlock Text="Oluşturulan sınavları listeleme, düzenleme, silme, yayınlama ve başlatma."
-                               Foreground="#64748B" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                               Foreground="#64748B" FontSize="12" Margin="0,2,0,0"/>
                 </StackPanel>
 
-                <Grid Grid.Column="1" VerticalAlignment="Center">
+                <Grid VerticalAlignment="Center" Margin="0,2,0,4">
                     <Border Background="#EAEFF5" CornerRadius="14" Effect="{StaticResource NeuShadowSubtle}"/>
                     <Border Background="#EAEFF5"
                             BorderBrush="#F8FAFC"
                             BorderThickness="1,1,0,0"
                             CornerRadius="14"
                             Padding="12,7">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="📡 Sunucu IP: " FontWeight="Bold" Foreground="#0F766E" FontSize="12" VerticalAlignment="Center"/>
-                            <TextBlock Text="{Binding ServerIpOnly}" FontWeight="Bold" Foreground="#0F172A" FontSize="12" Margin="0,0,4,0" VerticalAlignment="Center"/>
-                            <TextBlock Text="(Port: " FontWeight="SemiBold" Foreground="#64748B" FontSize="11.5" VerticalAlignment="Center"/>
-                            <TextBlock Text="{Binding ServerPort}" FontWeight="Bold" Foreground="#64748B" FontSize="11.5" VerticalAlignment="Center"/>
-                            <TextBlock Text=")   " FontWeight="SemiBold" Foreground="#64748B" FontSize="11.5" VerticalAlignment="Center"/>
-                            <TextBlock Text="👥 " FontSize="12" VerticalAlignment="Center"/>
-                            <TextBlock Text="{Binding ConnectedClientsText}" FontWeight="Bold" Foreground="#15803D" FontSize="12" VerticalAlignment="Center"/>
-                            <Button Content="{Binding ToggleStudentsButtonText}"
-                                    Command="{Binding ToggleStudentsPanelCommand}"
-                                    Style="{StaticResource TealButtonStyle}"
-                                    FontSize="11.5"
-                                    Padding="12,5"
-                                    Margin="12,0,0,0"
-                                    ToolTip="Bağlanan öğrencileri Ad Soyad ve Öğrenci Numarasıyla yan panelde göster veya gizle"/>
-                        </StackPanel>
+                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="📡 Sunucu IP: " FontWeight="Bold" Foreground="#0F766E" FontSize="12" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding ServerIpOnly}" FontWeight="Bold" Foreground="#0F172A" FontSize="12" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="(Port: " FontWeight="SemiBold" Foreground="#64748B" FontSize="11.5" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding ServerPort}" FontWeight="Bold" Foreground="#64748B" FontSize="11.5" VerticalAlignment="Center"/>
+                                <TextBlock Text=")   " FontWeight="SemiBold" Foreground="#64748B" FontSize="11.5" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="👥 " FontSize="12" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding ConnectedClientsText}" FontWeight="Bold" Foreground="#15803D" FontSize="12" VerticalAlignment="Center"/>
+                                <Button Content="{Binding ToggleStudentsButtonText}"
+                                        Command="{Binding ToggleStudentsPanelCommand}"
+                                        Style="{StaticResource TealButtonStyle}"
+                                        FontSize="11.5"
+                                        Padding="12,5"
+                                        Margin="12,0,0,0"
+                                        ToolTip="Bağlanan öğrencileri Ad Soyad ve Öğrenci Numarasıyla yan panelde göster veya gizle"/>
+                            </StackPanel>
+                        </WrapPanel>
                     </Border>
                 </Grid>
-            </Grid>
+            </WrapPanel>
 
             <!-- Alt Durum ve Aksiyonlar -->
             <StackPanel DockPanel.Dock="Bottom" Margin="2,14,2,2">
@@ -385,7 +384,7 @@
                     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
                         <DockPanel>
                             <Button DockPanel.Dock="Right"
-                                    Content="✕"
+                                     Content="✕"
                                     Command="{Binding ToggleStudentsPanelCommand}"
                                     Style="{StaticResource NeuButtonStyle}"
                                     Padding="8,3"
