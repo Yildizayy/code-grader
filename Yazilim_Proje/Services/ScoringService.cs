@@ -5,10 +5,8 @@ using ProgLab.Models;
 namespace ProgLab.Services;
 
 /// <summary>
-/// KİŞİ 3: Otomatik puanlama servisi.
-/// - Çoktan seçmeli: Doğru şık eşleşmesi (%100 veya %0).
-/// - Kodlama: Derleme, test senaryoları ve karmaşıklık ağırlıkları.
-/// - Klasik: Cevap anahtarı ile öğrenci cevabı arasındaki anahtar kelime, terim ve anlamsal benzerlik eşleşmesi.
+/// Çoktan seçmeli, klasik ve kodlama sorularını türüne göre değerlendirip 100 üzerinden toplam sınav puanını hesaplar.
+/// Klasik sorularda Türkçe stop-word temizliği, alt dize/kök uyumu, Levenshtein yazım mesafesi ve Jaccard benzerliği birlikte kullanılır.
 /// </summary>
 public class ScoringService : IScoringService
 {
@@ -61,7 +59,7 @@ public class ScoringService : IScoringService
     }
 
     /// <summary>
-    /// Klasik sorularda öğrencinin metin cevabı ile cevap anahtarı arasındaki anahtar kelime ve metin benzerliğini 0.0 - 1.0 arasında puanlar.
+    /// Klasik soruda öğrencinin yazdığı cevabı cevap anahtarıyla karşılaştırarak 0.0 - 1.0 aralığında benzerlik puanı döndürür.
     /// </summary>
     public double CalculateClassicScore(string studentAnswer, string answerKey)
     {
@@ -76,7 +74,6 @@ public class ScoringService : IScoringService
         string normStudent = NormalizeForComparison(studentAnswer);
         string normKey = NormalizeForComparison(answerKey);
 
-        // Birebir aynıysa tam puan
         if (normStudent == normKey)
             return 1.0;
 
@@ -89,7 +86,7 @@ public class ScoringService : IScoringService
         if (studentTokens.Count == 0)
             return 0.0;
 
-        // Anlamsız bağlaçları/edatları filtrele (eğer geriye kelime kalıyorsa)
+        // Cümle yalnızca bağlaç/edatlardan oluşuyorsa tamamen boş kalmaması için ham token listesine düş
         var meaningfulKeyTokens = keyTokens.Where(t => !StopWords.Contains(t)).ToList();
         if (meaningfulKeyTokens.Count == 0)
             meaningfulKeyTokens = keyTokens;
@@ -109,18 +106,18 @@ public class ScoringService : IScoringService
                 continue;
             }
 
-            // Benzer kelime veya yazım farkı kontrolü (Levenshtein veya kök/alt dize)
+            // Birebir geçmeyen terimler için ek/kök uyumu ve küçük yazım hatalarını tolere et
             double bestTokenMatch = 0.0;
             foreach (var stToken in studentTokenSet)
             {
-                // Sayısal değerler tam uyuşmalı (örn: 0, 9, 10)
+                // Sayısal ifadelerde kısmi benzerlik yanlış puan vereceği için sadece birebir eşleşme kabul edilir
                 if (char.IsDigit(keyToken[0]) || char.IsDigit(stToken[0]))
                 {
                     if (keyToken == stToken) bestTokenMatch = 1.0;
                     continue;
                 }
 
-                // Alt dize / ek eşleşmesi (örn: dizi vs dizisi, indeks vs indeksler)
+                // Türkçe sondan eklemeli kelimelerde gövde/ek farkını yakalamak için alt dize kontrolü (örn. dizi / dizisi)
                 if (keyToken.Length >= 4 && stToken.Length >= 4)
                 {
                     if (keyToken.StartsWith(stToken) || stToken.StartsWith(keyToken) ||
@@ -132,7 +129,7 @@ public class ScoringService : IScoringService
                     }
                 }
 
-                // Levenshtein benzerliği
+                // Ufak harf hataları için en fazla 2 düzenleme mesafesine izin ver
                 int dist = ComputeLevenshteinDistance(keyToken, stToken);
                 int maxLen = Math.Max(keyToken.Length, stToken.Length);
                 if (maxLen > 3 && dist <= 2)
@@ -150,7 +147,6 @@ public class ScoringService : IScoringService
 
         double coverage = Math.Clamp(matchedScore / meaningfulKeyTokens.Count, 0.0, 1.0);
 
-        // Jaccard küme benzerliği
         var unionSet = new HashSet<string>(meaningfulKeyTokens, StringComparer.Create(TurkishCulture, true));
         unionSet.UnionWith(meaningfulStudentTokens);
         var intersectSet = new HashSet<string>(meaningfulKeyTokens, StringComparer.Create(TurkishCulture, true));
@@ -158,10 +154,9 @@ public class ScoringService : IScoringService
 
         double jaccard = unionSet.Count == 0 ? 0.0 : (double)intersectSet.Count / unionSet.Count;
 
-        // Anahtar kelime kapsamı (%75 ağırlık) + genel kelime örtüşmesi (%25 ağırlık)
+        // Cevap anahtarındaki anahtar kavramların yakalanması (%75) genel kelime örtüşmesinden (%25) daha belirleyicidir
         double finalScore = (0.75 * coverage) + (0.25 * jaccard);
 
-        // Öğrenci cevap anahtarındaki önemli kısımların çoğunu yazmışsa puanı adil şekilde yansıt
         return Math.Round(Math.Clamp(finalScore, 0.0, 1.0), 2);
     }
 

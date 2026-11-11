@@ -74,9 +74,8 @@
             <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
 
-        <!-- SOL TARAF: Mevcut Sınavlar Listesi, Yayınlama ve Başlatma -->
+        <!-- Sol sütun: Sınav listesi, yayınlama/başlatma ve sunucu bilgileri -->
         <DockPanel Grid.Column="0" Margin="0,0,18,0">
-            <!-- Başlık & Sunucu Bilgisi -->
             <Grid DockPanel.Dock="Top" Margin="2,0,2,14">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
@@ -116,7 +115,6 @@
                 </Grid>
             </Grid>
 
-            <!-- Alt Durum ve Aksiyonlar -->
             <StackPanel DockPanel.Dock="Bottom" Margin="2,14,2,2">
                 <WrapPanel Orientation="Horizontal" Margin="0,0,0,6">
                     <Button Content="Sınavı Yayınla"
@@ -168,7 +166,6 @@
                 </TextBlock>
             </StackPanel>
 
-            <!-- Sınav Listesi (Yumuşak Gömülü Konteyner) -->
             <Border CornerRadius="16"
                     Background="{StaticResource InsetBackgroundBrush}"
                     BorderBrush="#F8FAFC"
@@ -211,7 +208,7 @@
             </Border>
         </DockPanel>
 
-        <!-- ORTA / SAĞ FORM: Sınav Oluşturma / Düzenleme Neumorphic Kartı -->
+        <!-- Orta sütun: Sınav oluşturma ve düzenleme formu -->
         <Grid Grid.Column="1" Margin="2,2,4,2">
             <Border Background="#EAEFF5" CornerRadius="20" Effect="{StaticResource NeuShadowDark}"/>
             <Border Background="#EAEFF5" CornerRadius="20" Effect="{StaticResource NeuShadowLight}"/>
@@ -298,7 +295,6 @@
                             Height="44"
                             Margin="0,12,0,0"/>
 
-                    <!-- Soru Seçim Listesi (Gömülü) -->
                     <Border CornerRadius="12"
                             Background="{StaticResource InsetBackgroundBrush}"
                             BorderBrush="#F8FAFC"
@@ -367,7 +363,7 @@
             </Border>
         </Grid>
 
-        <!-- EN SAĞ YAN PANEL: Bağlı Öğrenciler Canlı Listesi (Açılır / Kapanır) -->
+        <!-- Sağ açılır panel: TCP sunucusuna bağlı öğrencilerin canlı listesi -->
         <Grid Grid.Column="2"
               Width="300"
               Margin="12,2,4,2"
@@ -381,7 +377,6 @@
                     CornerRadius="20"
                     Padding="16">
                 <DockPanel>
-                    <!-- Yan Panel Başlığı -->
                     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
                         <DockPanel>
                             <Button DockPanel.Dock="Right"
@@ -402,7 +397,6 @@
                                    Foreground="#64748B" FontSize="11.5" TextWrapping="Wrap" Margin="0,4,0,0"/>
                     </StackPanel>
 
-                    <!-- Boş Durum -->
                     <Border DockPanel.Dock="Top"
                             CornerRadius="14"
                             Background="{StaticResource InsetBackgroundBrush}"
@@ -419,7 +413,6 @@
                         </Border>
                     </Border>
 
-                    <!-- Bağlı Öğrenci Kartları -->
                     <ScrollViewer VerticalScrollBarVisibility="Auto"
                                   Visibility="{Binding HasConnectedStudents, Converter={StaticResource BoolToVis}}">
                         <ItemsControl ItemsSource="{Binding ConnectedStudents}">

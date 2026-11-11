@@ -2,7 +2,7 @@ using Microsoft.Data.Sqlite;
 
 namespace ProgLab.Data;
 
-/// <summary>İlk açılışta (Users tablosu boşsa) örnek verileri ekler. Prototipteki demo verisiyle aynıdır.</summary>
+/// <summary>Veritabanı ilk kez oluşturulduğunda (Users tablosu boşken) örnek kullanıcı, soru ve sınav kayıtlarını ekler.</summary>
 internal static class SeedData
 {
     public static void Run(SqliteConnection conn)
@@ -15,13 +15,12 @@ internal static class SeedData
 
         using var tx = conn.BeginTransaction();
 
-        // Kullanıcılar (Id sırası prototipteki InMemoryAuthService ile aynı: 1 = hoca, 2 = ogrenci)
+        // Varsayılan demo hesapları (Id 1 = eğitmen, 2..4 = öğrenci)
         AddUser(conn, tx, "hoca",     "123", "Örnek Eğitmen", 0, null);
         AddUser(conn, tx, "ogrenci",  "123", "Örnek Öğrenci", 1, "1-A");
         AddUser(conn, tx, "ogrenci2", "123", "Ayşe Yılmaz",   1, "1-A");
         AddUser(conn, tx, "ogrenci3", "123", "Mehmet Demir",  1, "1-B");
 
-        // Sorular
         long q1 = AddQuestion(conn, tx, 0, "Genel", "C dilinde int türü genellikle kaç bayttır?", "", "", "");
         AddOptions(conn, tx, q1, 2, "1", "2", "4", "16");
 
@@ -35,7 +34,6 @@ internal static class SeedData
         AddQuestion(conn, tx, 1, "Genel", "Yığın (stack) ile kuyruk (queue) arasındaki farkı açıklayın.",
                     "Yığın LIFO, kuyruk FIFO çalışır.", "", "");
 
-        // Örnek sınav
         Exec(conn, tx, "INSERT INTO Exams (Title, DurationMinutes, CreatedBy) VALUES ('Örnek Vize', 20, 1)");
         long examId = LastId(conn, tx);
         int order = 0;

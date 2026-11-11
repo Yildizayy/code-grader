@@ -43,9 +43,8 @@
             <ColumnDefinition Width="355"/>
         </Grid.ColumnDefinitions>
 
-        <!-- SOL TARAF: Soru Listesi, Arama, Filtre ve Yönetim -->
+        <!-- Sol sütun: Soru listesi, arama ve kategori filtreleri -->
         <DockPanel Grid.Column="0" Margin="0,0,18,0">
-            <!-- Başlık -->
             <DockPanel DockPanel.Dock="Top" Margin="2,0,0,14">
                 <Grid DockPanel.Dock="Right" VerticalAlignment="Center">
                     <Border Background="#EAEFF5" CornerRadius="14" Effect="{StaticResource NeuShadowSubtle}"/>
@@ -67,7 +66,6 @@
                 </StackPanel>
             </DockPanel>
 
-            <!-- Arama ve Kategoriye Göre Filtreleme Kartı -->
             <Grid DockPanel.Dock="Top" Margin="2,0,2,14">
                 <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowDark}"/>
                 <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowLight}"/>
@@ -84,7 +82,6 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
 
-                        <!-- Soru Arama Alanı -->
                         <StackPanel Grid.Column="0" Margin="0,0,14,0">
                             <TextBlock Text="🔍 Soru Ara (Metin / Kategori / Tür)"
                                        FontSize="12" FontWeight="SemiBold" Foreground="#334155" Margin="2,0,0,6"/>
@@ -95,7 +92,6 @@
                                      ToolTip="Soru metninde, kategoride veya soru türünde canlı arama yapın..."/>
                         </StackPanel>
 
-                        <!-- Kategoriye Göre Filtreleme Alanı -->
                         <StackPanel Grid.Column="1" Margin="0,0,14,0">
                             <TextBlock Text="📂 Kategoriye Göre Filtrele"
                                        FontSize="12" FontWeight="SemiBold" Foreground="#334155" Margin="2,0,0,6"/>
@@ -107,7 +103,6 @@
                                       ToolTip="Soruları seçilen kategoriye göre filtreleyin"/>
                         </StackPanel>
 
-                        <!-- Filtreyi Temizle Butonu -->
                         <Button Grid.Column="2"
                                 Content="Filtreyi Temizle"
                                 Command="{Binding ClearFilterCommand}"
@@ -120,7 +115,6 @@
                 </Border>
             </Grid>
 
-            <!-- Alt Durum ve Butonlar Çubuğu -->
             <DockPanel DockPanel.Dock="Bottom" Margin="2,14,2,2">
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
                     <Button Command="{Binding EditSelectedCommand}"
@@ -161,7 +155,6 @@
                 </TextBlock>
             </DockPanel>
 
-            <!-- Soru Listesi (Yumuşak Gömülü Konteyner) -->
             <Border CornerRadius="16"
                     Background="{StaticResource InsetBackgroundBrush}"
                     BorderBrush="#F8FAFC"
@@ -181,7 +174,6 @@
                             <DataTemplate>
                                 <StackPanel>
                                     <WrapPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                        <!-- Soru Türü Rozeti -->
                                         <Border CornerRadius="6" Padding="9,3" Margin="0,0,8,2" VerticalAlignment="Center">
                                             <Border.Style>
                                                 <Style TargetType="Border">
@@ -213,7 +205,6 @@
                                             </TextBlock>
                                         </Border>
 
-                                        <!-- Belirgin Kategori Rozeti -->
                                         <Border Background="#EDE9FE"
                                                 CornerRadius="6"
                                                 Padding="9,3"
@@ -240,7 +231,7 @@
             </Border>
         </DockPanel>
 
-        <!-- SAĞ TARAF: Soru Ekleme / Düzenleme Neumorphic Kartı -->
+        <!-- Sağ sütun: Yeni soru ekleme ve seçili soruyu düzenleme formu -->
         <Grid Grid.Column="1" Margin="2,2,4,2">
             <Border Background="#EAEFF5" CornerRadius="20" Effect="{StaticResource NeuShadowDark}"/>
             <Border Background="#EAEFF5" CornerRadius="20" Effect="{StaticResource NeuShadowLight}"/>
@@ -277,7 +268,6 @@
                                   Style="{StaticResource NeuComboBoxStyle}"
                                   Margin="0,0,0,12"/>
 
-                        <!-- Çoktan Seçmeli: Şık Sayısı Seçimi -->
                         <StackPanel Visibility="{Binding IsMultipleChoice, Converter={StaticResource BoolToVis}}" Margin="0,0,0,12">
                             <TextBlock Text="Şık Sayısı" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,5"/>
                             <ComboBox ItemsSource="{Binding OptionCounts}"
@@ -297,7 +287,7 @@
                                  Margin="0,0,0,12"
                                  ToolTip="Çoktan seçmeli sorularda üst satıra soruyu, A) B) C) D) satırlarına şıkları yazın."/>
 
-                        <!-- Çoktan Seçmeli: Cevap Anahtarı -->
+                        <!-- Soru tipine göre görünürlüğü değişen cevap anahtarı alanları -->
                         <StackPanel Visibility="{Binding IsMultipleChoice, Converter={StaticResource BoolToVis}}" Margin="0,0,0,14">
                             <TextBlock Text="Cevap Anahtarı (Doğru Şık)" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,5"/>
                             <ComboBox ItemsSource="{Binding AnswerChoiceOptions}"
@@ -306,7 +296,6 @@
                                       ToolTip="Doğru şıkkı seçin (A, B, C, D...)"/>
                         </StackPanel>
 
-                        <!-- Klasik Soru: Cevap Anahtarı -->
                         <StackPanel Visibility="{Binding IsClassic, Converter={StaticResource BoolToVis}}" Margin="0,0,0,14">
                             <TextBlock Text="Cevap Anahtarı Metni (Puanlama Kriteri)" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,5"/>
                             <TextBox Text="{Binding NewAnswerKey, UpdateSourceTrigger=PropertyChanged}"
@@ -319,7 +308,6 @@
                                      ToolTip="Puanlamada anahtar kelime eşleşmesinde kullanılacak doğru cevap özeti"/>
                         </StackPanel>
 
-                        <!-- Kodlama Sorusu: Cevap Anahtarı -->
                         <StackPanel Visibility="{Binding IsCoding, Converter={StaticResource BoolToVis}}" Margin="0,0,0,14">
                             <TextBlock Text="Cevap Anahtarı Metni (C Kodu)" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,5"/>
                             <TextBox Text="{Binding NewAnswerKey, UpdateSourceTrigger=PropertyChanged}"

@@ -2,11 +2,10 @@ using ProgLab.Models;
 
 namespace ProgLab.Services;
 
-// SÖZLEŞMELER (interface): Ekip üyeleri birbirinin kodunu bu arayüzler üzerinden kullanır.
-// Gerçek implementasyon hazır olana kadar Data/, Network/ ve Evaluation/ klasörlerindeki
-// "InMemory / Stub" sınıfları kullanılır. İmzaları değiştirmeden önce ekibe haber verin.
+// Katmanlar arası bağımlılığı soyutlayan servis ve repository arayüzleri.
+// Uygulama genelinde somut sınıflar yerine bu sözleşmeler üzerinden iletişim kurulur.
 
-/// <summary>Kişi 1: kimlik doğrulama ve oturum.</summary>
+/// <summary>Kullanıcı girişi, yeni kayıt ve şifre sıfırlama işlemleri.</summary>
 public interface IAuthService
 {
     User? Login(string username, string password);
@@ -14,7 +13,7 @@ public interface IAuthService
     (bool Success, string Message) ResetPassword(string username, string newPassword);
 }
 
-/// <summary>Kişi 1: veritabanı erişim katmanı (Repository).</summary>
+/// <summary>Soru bankası veritabanı erişim arayüzü.</summary>
 public interface IQuestionRepository
 {
     IReadOnlyList<Question> GetAll();
@@ -45,7 +44,7 @@ public interface ILogService
     IReadOnlyList<LogEntry> GetAll();
 }
 
-/// <summary>Kişi 2: eğitmen tarafı TCP sunucu.</summary>
+/// <summary>Eğitmen tarafında sınav dağıtan ve cevap toplayan TCP sunucu arayüzü.</summary>
 public interface INetworkServer
 {
     Task StartAsync(int port);
@@ -53,7 +52,7 @@ public interface INetworkServer
     event Action<Submission>? SubmissionReceived;
 }
 
-/// <summary>Kişi 2: öğrenci tarafı istemci.</summary>
+/// <summary>Öğrenci tarafında sunucuya bağlanıp sınav alıp gönderen istemci arayüzü.</summary>
 public interface INetworkClient
 {
     Task ConnectAsync(string ip, int port);
@@ -61,13 +60,13 @@ public interface INetworkClient
     event Action<Exam>? ExamReceived;
 }
 
-/// <summary>Kişi 4: C kodu derleme, test ve karmaşıklık analizi motoru.</summary>
+/// <summary>C kodu derleme, test çalıştırma ve karmaşıklık analizi arayüzü.</summary>
 public interface ICodeEvaluator
 {
     Task<EvaluationResult> EvaluateAsync(string cCode, Question question);
 }
 
-/// <summary>Kişi 3: otomatik puanlama.</summary>
+/// <summary>Sınav ve soru tipine göre otomatik puan hesaplama arayüzü.</summary>
 public interface IScoringService
 {
     double Score(Exam exam, IEnumerable<Question> questions, IEnumerable<Answer> answers, ScoreWeights weights);

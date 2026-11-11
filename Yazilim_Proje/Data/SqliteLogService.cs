@@ -10,10 +10,8 @@ using ProgLab.Services;
 namespace ProgLab.Data;
 
 /// <summary>
-/// Olay kayıtları ve Merkezi Cevap Toplama Log servisi (SQLite + Fiziksel Dosyalar - Kişi 1).
-/// 1. SQLite: Logs tablosuna kaydeder (Id, Time, UserId, Action, Detail).
-/// 2. Sistem Log Dosyası: %LocalAppData%\ProgLab\logs\proglab.log
-/// 3. Merkezi Cevap Toplama Log Dosyası: %LocalAppData%\ProgLab\logs\cevap_toplama.log
+/// Sistem olaylarını ve sınav gönderim özetlerini hem SQLite Logs tablosuna hem de
+/// %LocalAppData%\ProgLab\logs altındaki proglab.log ve cevap_toplama.log dosyalarına kaydeder.
 /// </summary>
 public class SqliteLogService : ILogService
 {
@@ -34,8 +32,8 @@ public class SqliteLogService : ILogService
     }
 
     /// <summary>
-    /// ILogService sözleşmesi: Gelen metni varsa ikiye ayırır (Action ve Detail),
-    /// sisteme o an giriş yapmış kullanıcının (AppServices.CurrentUser) Id'siyle hem SQLite'a hem log dosyasına yazar.
+    /// Mesaj içinde ':' varsa öncesini işlem başlığı (Action), sonrasını detay (Detail) olarak ayırıp
+    /// aktif kullanıcının kimliğiyle veritabanına ve log dosyasına yazar.
     /// </summary>
     public void Log(string message)
     {
@@ -66,7 +64,6 @@ public class SqliteLogService : ILogService
     {
         var logTime = time ?? DateTime.Now;
 
-        // 1. SQLite Veritabanına Yaz
         lock (DbConnectionFactory.SyncRoot)
         {
             try
@@ -81,11 +78,10 @@ public class SqliteLogService : ILogService
             }
             catch
             {
-                // DB loglama hatası ana akışı engellememeli
+                // Veritabanı logu yazılamazsa oturum/sınav akışı kesintiye uğramamalı
             }
         }
 
-        // 2. Fiziksel Metin Log Dosyasına Yaz
         AppendToFile(logTime, userId, action, detail);
     }
 

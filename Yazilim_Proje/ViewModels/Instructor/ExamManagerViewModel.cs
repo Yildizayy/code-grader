@@ -26,7 +26,8 @@ public class SelectableQuestion : ObservableObject
 }
 
 /// <summary>
-/// KİŞİ 3: Sınav Oluşturma, Düzenleme, Yayınlama, Başlatma ve Bağlı Öğrencileri Canlı İzleme.
+/// Eğitmenin sınav oluşturma, düzenleme, ağ üzerinden yayınlama/başlatma
+/// ve bağlı öğrencileri anlık izleme işlemlerini yöneten ViewModel.
 /// </summary>
 public class ExamManagerViewModel : ObservableObject
 {
@@ -122,7 +123,6 @@ public class ExamManagerViewModel : ObservableObject
 
     public bool HasSelectedExam => Selected != null;
 
-    // Düzenleme (Edit) Durumu
     private bool _isEditMode;
     public bool IsEditMode
     {

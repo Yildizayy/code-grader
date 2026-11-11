@@ -1,7 +1,5 @@
 namespace ProgLab.Models;
 
-// ORTAK MODELLER: Bu dosyayı değiştirmeden önce ekibe haber verin (Pull Request açın).
-
 public enum UserRole { Instructor, Student }
 
 public class User
@@ -30,17 +28,17 @@ public class Question
     public string Category { get; set; } = "";
     public string Text { get; set; } = "";
 
-    // Çoktan seçmeli
+    // Çoktan seçmeli soru seçenekleri
     public List<string> Options { get; set; } = new();
     public int CorrectOptionIndex { get; set; }
 
-    // Klasik soru / Kodlama sorusu cevap anahtarı metni
+    // Klasik sorular için beklenen metin, kodlama soruları için referans çözüm kodu
     public string AnswerKey { get; set; } = "";
 
-    // Kodlama sorusu (FİNAL)
+    // Kodlama sorusu test senaryoları ve beklenen karmaşıklık sınırları
     public List<TestCase> TestCases { get; set; } = new();
-    public string ExpectedTimeComplexity { get; set; } = "";   // örn. "O(n log n)"
-    public string ExpectedSpaceComplexity { get; set; } = "";  // örn. "O(n)"
+    public string ExpectedTimeComplexity { get; set; } = "";   // Örn. "O(n log n)"
+    public string ExpectedSpaceComplexity { get; set; } = "";  // Örn. "O(n)"
 
     public string DisplayText
     {
@@ -89,8 +87,8 @@ public class Exam
     public string StudentActionText => IsInstructorStarted && !IsStarted ? "Hoca Başlatacak (Bekleniyor)" : "Sınava Başla 🚀";
 
     /// <summary>
-    /// Başlangıç ve bitiş saatine göre öğrencinin kalan sınav süresini hesaplar.
-    /// Örn: 14:00 - 14:30 (30 dk) sınavına 14:10'da (10 dk geç) giren öğrencinin 20 dk süresi kalır.
+    /// Sınavın planlanan bitiş saatine göre öğrencinin kalan süresini hesaplar; geç katılan öğrenciler
+    /// bitiş saatini aşmayacak şekilde yalnızca kalan süre kadar sınavda kalır.
     /// </summary>
     public TimeSpan CalculateRemainingTime(DateTime now)
     {

@@ -6,11 +6,9 @@ using Microsoft.Data.Sqlite;
 namespace ProgLab.Data;
 
 /// <summary>
-/// SQLite bağlantı fabrikası (Kişi 1).
-/// - Her bağlantı açılışında PRAGMA foreign_keys=ON, journal_mode=WAL ve busy_timeout ayarlanır.
-/// - İlk kullanımda veritabanı dosyası, tablolar (Schema.sql) ve örnek veriler otomatik oluşturulur.
-/// - Çoklu yazma güvenliği: tüm repository metotları <see cref="SyncRoot"/> üzerinde lock alır,
-///   yani süreç içinde aynı anda tek veritabanı işlemi yürür (öğrenci gönderimleri sıraya girer).
+/// SQLite bağlantı yönetimi ve ilk kurulum yardımcısı.
+/// Her bağlantıda foreign key kısıtlarını, WAL modunu ve kilit bekleme süresini etkinleştirir;
+/// tüm repository işlemleri <see cref="SyncRoot"/> kilidi altında sırayla çalıştırılır.
 /// </summary>
 public static class DbConnectionFactory
 {
@@ -107,7 +105,7 @@ public static class DbConnectionFactory
         return reader.ReadToEnd();
     }
 
-    // ---- Tarih yardımcıları: SQLite'ta ISO 8601 metin ("2026-11-10T10:00:00") ----
+    // SQLite tarih alanları ISO 8601 metin biçiminde ("2026-11-10T10:00:00") saklanır
     public static string ToDb(DateTime value) => value.ToString("s", CultureInfo.InvariantCulture);
     public static DateTime FromDb(string value) => DateTime.Parse(value, CultureInfo.InvariantCulture);
 }

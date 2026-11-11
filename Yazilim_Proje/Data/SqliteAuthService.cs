@@ -5,8 +5,8 @@ using ProgLab.Services;
 namespace ProgLab.Data;
 
 /// <summary>
-/// SQLite tabanlı kimlik doğrulama servisi (Kişi 1).
-/// Şifreleri PBKDF2 + Salt ile doğrular ve yeni kullanıcıları (öğrenci/eğitmen) veritabanına kaydeder.
+/// SQLite tabanlı kullanıcı kimlik doğrulama, kayıt ve şifre sıfırlama servisi.
+/// Parolalar veritabanında düz metin yerine tuzlanmış PBKDF2 özeti olarak tutulur.
 /// </summary>
 public class SqliteAuthService : IAuthService
 {
@@ -79,7 +79,7 @@ public class SqliteAuthService : IAuthService
         {
             using var conn = DbConnectionFactory.Open();
 
-            // Kullanıcı adı daha önce alınmış mı kontrol et
+            // Aynı kullanıcı adıyla ikinci bir hesap açılmasını önle
             var existing = Sql.Scalar(conn, null, "SELECT 1 FROM Users WHERE Username = $u", ("$u", username));
             if (existing != null)
                 return (false, $"'{username}' kullanıcı adı zaten kullanımda.");

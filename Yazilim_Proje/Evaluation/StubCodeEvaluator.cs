@@ -3,11 +3,9 @@ using ProgLab.Services;
 
 namespace ProgLab.Evaluation;
 
-// KİŞİ 4: PROTOTİP için sahte değerlendirme motoru.
-// TODO(Kişi 4):
-//   1) Kodu geçici dosyaya yaz, gcc ile derle, hataları CompilerOutput'a koy.
-//   2) Her TestCase için çalıştır (timeout ile), çıktıyı karşılaştır.
-//   3) Artan girdi boyutlarıyla süre/bellek ölç, büyüme eğiliminden O(...) sınıfını bul.
+// C kodu derleme ve test çalıştırma motoru bağlanana kadar kullanılan geçici değerlendirici.
+// Gerçek motor eklendiğinde geçici dosyada gcc ile derleme, timeout'lu test çalıştırma
+// ve girdi boyutuna göre zaman/bellek karmaşıklığı tahmini bu arayüz arkasında yapılacaktır.
 
 public class StubCodeEvaluator : ICodeEvaluator
 {

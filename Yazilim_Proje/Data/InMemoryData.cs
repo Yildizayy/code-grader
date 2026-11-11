@@ -5,8 +5,8 @@ using ProgLab.Services;
 
 namespace ProgLab.Data;
 
-// KİŞİ 1: Bu dosyadaki InMemory sınıfları PROTOTİP içindir.
-// TODO(Kişi 1): SQLite/SQL Server tabanlı Repository sınıflarıyla değiştir (arayüzler aynı kalacak).
+// Testler ve veritabanı olmadan hızlı prototipleme için bellek içi sahte servis uygulamaları.
+// Canlı uygulamada AppServices üzerinden SQLite tabanlı sınıflar kullanılır.
 
 public static class Hasher
 {

@@ -61,7 +61,7 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- 1. BÖLGE: NEUMORPHIC ÜST BAR -->
+        <!-- Sınav başlığı, öğrenci adı ve geri sayım sayacı -->
         <Grid Grid.Row="0" Margin="2,0,2,16">
             <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowDark}"/>
             <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowLight}"/>
@@ -112,7 +112,6 @@
             </Border>
         </Grid>
 
-        <!-- 2. BÖLGE: ANA İÇERİK ALANI -->
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="235"/>
@@ -120,7 +119,7 @@
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
-            <!-- SOL PANEL: DURUMLU DİNAMİK SORU HARİTASI -->
+            <!-- Soruların cevaplanma/ziyaret edilme durumunu gösteren gezinme haritası -->
             <Grid Grid.Column="0" Margin="2">
                 <Border Background="#EAEFF5" CornerRadius="18" Effect="{StaticResource NeuShadowDark}"/>
                 <Border Background="#EAEFF5" CornerRadius="18" Effect="{StaticResource NeuShadowLight}"/>
@@ -188,7 +187,7 @@
                 </Border>
             </Grid>
 
-            <!-- ORTA PANEL: AKTİF SORU İÇERİĞİ -->
+            <!-- Seçili sorunun gövdesi ve soru tipine göre değişen cevap giriş alanı -->
             <Grid Grid.Column="2" DataContext="{Binding ElementName=QuestionsListBox, Path=SelectedItem}" Margin="2">
                 <Border Background="#EAEFF5" CornerRadius="20" Effect="{StaticResource NeuShadowDark}"/>
                 <Border Background="#EAEFF5" CornerRadius="20" Effect="{StaticResource NeuShadowLight}"/>
@@ -199,7 +198,6 @@
                         CornerRadius="20"
                         Padding="24">
                     <DockPanel>
-                        <!-- Önceki / Sonraki Butonları -->
                         <Grid DockPanel.Dock="Bottom" Margin="0,18,0,0">
                             <Button Content="◄ Önceki Soru"
                                     Command="{Binding DataContext.PreviousCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
@@ -224,7 +222,7 @@
                                            LineHeight="24"
                                            Margin="0,0,0,22"/>
 
-                                <!-- DİNAMİK CEVAP ALANI 1: ÇOKTAN SEÇMELİ -->
+                                <!-- Çoktan seçmeli soru alanı -->
                                 <ItemsControl ItemsSource="{Binding OptionsList}"
                                               Visibility="{Binding IsMultipleChoice, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
                                     <ItemsControl.ItemTemplate>
@@ -247,7 +245,7 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
 
-                                <!-- DİNAMİK CEVAP ALANI 2: KLASİK SORU -->
+                                <!-- Klasik metin cevabı alanı -->
                                 <StackPanel Visibility="{Binding IsClassic, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}" Margin="0,6,0,0">
                                     <TextBlock Text="Cevabınızı aşağıya yazınız" FontSize="12.5" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,6"/>
                                     <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}"
@@ -260,7 +258,7 @@
                                              FontSize="14"/>
                                 </StackPanel>
 
-                                <!-- DİNAMİK CEVAP ALANI 3: KODLAMA SORUSU -->
+                                <!-- Kodlama editörü ve derleyici çıktı alanı -->
                                 <StackPanel Visibility="{Binding IsCoding, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}" Margin="0,6,0,0">
                                     <TextBlock Text="C dilinde kodunuzu aşağıya yazınız" FontSize="12.5" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,6"/>
                                     <TextBox Text="{Binding Code, UpdateSourceTrigger=PropertyChanged}"
@@ -305,7 +303,7 @@
             </Grid>
         </Grid>
 
-        <!-- 3. BÖLGE: ALT BAR -->
+        <!-- Alt teslim çubuğu -->
         <Grid Grid.Row="2" Margin="2,16,2,0">
             <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowSubtle}"/>
             <Border Background="#EAEFF5"

@@ -14,7 +14,7 @@ using ProgLab.Services;
 namespace ProgLab.ViewModels.Student;
 
 /// <summary>
-/// Şıkların dizinlerini (index) WPF tarafında RadioButton'a sorunsuz bağlamak için yardımcı sınıf.
+/// Çoktan seçmeli soru şıklarını RadioButton gruplarına bağlamak için kullanılan sarmalayıcı model.
 /// </summary>
 public class OptionWrapper : ObservableObject
 {
@@ -198,7 +198,7 @@ public class QuestionAnswerViewModel : ObservableObject
 }
 
 /// <summary>
-/// Kişi 4: Sınav çözme ekranı ana ViewModel mantığı.
+/// Öğrencinin sınav çözme ekranını, geri sayım sayacını ve cevapların teslim akışını yöneten ViewModel.
 /// </summary>
 public class ExamViewModel : ObservableObject
 {
@@ -324,7 +324,7 @@ public class ExamViewModel : ObservableObject
             Score = score
         };
 
-        // 1. Önce eğitmen sunucusuna TCP üzerinden gönder (bağlantı kopmuşsa otomatik yeniden bağlanmayı dene)
+        // Bağlantı kesilmişse önce yeniden bağlanmayı dener; yanıt gelmezse Submission yerel kuyrukta bekler
         bool sentToServer = false;
         try
         {
@@ -363,7 +363,7 @@ public class ExamViewModel : ObservableObject
             AppServices.Logs.Log($"Sunucuya gönderim uyarısı: {ex.Message}");
         }
 
-        // 2. Yerel veritabanına da kaydet
+        // Ağ durumu ne olursa olsun öğrencinin cihazında da gönderim kaydı tutulur
         try { AppServices.Submissions.Add(submission); } catch { }
 
         if (!sentToServer)

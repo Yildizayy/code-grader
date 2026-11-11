@@ -7,7 +7,7 @@
              xmlns:wi="clr-namespace:ProgLab.Views.Instructor"
              xmlns:ws="clr-namespace:ProgLab.Views.Student">
     <Application.Resources>
-        <!-- ViewModel -> View eşlemesi. Yeni ekran eklerken buraya bir satır ekleyin. -->
+        <!-- ViewModel tiplerini ilgili View kontrollerine eşler; yeni ekran eklendiğinde buraya eklenmelidir -->
         <DataTemplate DataType="{x:Type vi:QuestionBankViewModel}"><wi:QuestionBankView/></DataTemplate>
         <DataTemplate DataType="{x:Type vi:ExamManagerViewModel}"><wi:ExamManagerView/></DataTemplate>
         <DataTemplate DataType="{x:Type vi:ResultsViewModel}"><wi:ResultsView/></DataTemplate>
@@ -15,14 +15,13 @@
         <DataTemplate DataType="{x:Type vs:StudentHomeViewModel}"><ws:StudentHomeView/></DataTemplate>
         <DataTemplate DataType="{x:Type vs:ExamViewModel}"><ws:ExamView/></DataTemplate>
 
-        <!-- UI Converters -->
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
         <core:InitialsConverter x:Key="InitialsConverter"/>
         <core:RoleDisplayConverter x:Key="RoleDisplayConverter"/>
         <core:IsActiveNavConverter x:Key="IsActiveNavConverter"/>
         <core:NavIconGeometryConverter x:Key="NavIconGeometryConverter"/>
 
-        <!-- LabRat Neumorphic Color Palette -->
+        <!-- Ortak tema renkleri -->
         <SolidColorBrush x:Key="BgCanvasBrush" Color="#E6ECF2"/>
         <SolidColorBrush x:Key="CardSurfaceBrush" Color="#EAEFF5"/>
         <SolidColorBrush x:Key="ActiveSurfaceBrush" Color="#F4F7FA"/>
@@ -49,13 +48,12 @@
             <GradientStop Color="#EAEFF5" Offset="1"/>
         </LinearGradientBrush>
 
-        <!-- Neumorphic Gölge Efektleri -->
+        <!-- Kart ve butonlarda kullanılan çift yönlü gölge efektleri -->
         <DropShadowEffect x:Key="NeuShadowDark" Color="#B4C1D2" Direction="315" ShadowDepth="6" BlurRadius="16" Opacity="0.72"/>
         <DropShadowEffect x:Key="NeuShadowLight" Color="#FFFFFF" Direction="135" ShadowDepth="5" BlurRadius="14" Opacity="0.92"/>
         <DropShadowEffect x:Key="NeuShadowSubtle" Color="#B4C1D2" Direction="315" ShadowDepth="3" BlurRadius="10" Opacity="0.55"/>
         <DropShadowEffect x:Key="TealButtonShadow" Color="#00796B" Direction="270" ShadowDepth="4" BlurRadius="14" Opacity="0.32"/>
 
-        <!-- İnce Modern Yuvarlak ScrollBar -->
         <Style TargetType="ScrollBar">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Width" Value="8"/>
@@ -425,7 +423,7 @@
             </Setter>
         </Style>
 
-        <!-- Genel Global Varsayılanlar (Varolan View'lar bozulmasın diye hafif) -->
+        <!-- Özel stil atanmayan kontroller için varsayılan boşluklar -->
         <Style TargetType="Button">
             <Setter Property="Padding" Value="12,6"/>
             <Setter Property="Margin" Value="0,4,6,4"/>

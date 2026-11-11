@@ -7,8 +7,7 @@ using ProgLab.Network;
 namespace ProgLab.Services;
 
 /// <summary>
-/// Basit servis kaydı. Gerçek implementasyon:
-///   Auth = new SqliteAuthService(...);   Server = new TcpNetworkServer(); Client = new TcpNetworkClient();
+/// Uygulama genelindeki servis örneklerini ve aktif oturum bilgisini tutan merkezi erişim noktası.
 /// </summary>
 public static class AppServices
 {
@@ -34,13 +33,13 @@ public static class AppServices
 
     static AppServices()
     {
-        // TCP ağı üzerinden sunucuya gelen her öğrenci gönderimini kaydet
+        // Ağdan gelen her sınav gönderimi doğrudan veritabanına işlenir
         _server.SubmissionReceived += s => Submissions.Add(s);
     }
 
     /// <summary>
-    /// Eğitmenin yerel ağdaki (Wi-Fi / Ethernet) IP adresini döner.
-    /// Öğrenciler aynı ağdan bağlanırken bu IP adresini kullanır.
+    /// Makinenin yerel ağdaki (Wi-Fi / Ethernet) IPv4 adresini bulmaya çalışır.
+    /// Öğrenci istemcileri eğitmen bilgisayarına bağlanırken bu adresi kullanır.
     /// </summary>
     public static string GetLocalIpAddress()
     {
@@ -69,6 +68,6 @@ public static class AppServices
         return "127.0.0.1";
     }
 
-    /// <summary>Giriş yapmış kullanıcı (oturum).</summary>
+    /// <summary>Aktif oturumdaki kullanıcı; giriş yapılmamışsa null olur.</summary>
     public static User? CurrentUser { get; set; }
 }

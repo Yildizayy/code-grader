@@ -57,7 +57,7 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- 1. BÖLGE: NEUMORPHIC ÜST BAR -->
+        <!-- Öğrenci bilgisi ve eğitmen sunucusuna TCP bağlantı çubuğu -->
         <Grid Grid.Row="0" Margin="0,0,0,18">
             <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowDark}"/>
             <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowLight}"/>
@@ -68,7 +68,6 @@
                     CornerRadius="16"
                     Padding="18,12">
                 <Grid>
-                    <!-- Sol: Öğrenci Bilgisi -->
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Path Data="M12,3L1,9L12,15L21,10.09V17H23V9M5,13.18V17.18L12,21L19,17.18V13.18L12,17L5,13.18Z"
                               Fill="#0F172A"
@@ -85,7 +84,6 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <!-- Sağ: Sunucu IP Girişi, Bağlan Butonu ve Bağlantı Durumu -->
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <TextBlock Text="📡 Sunucu"
                                    Foreground="#475569"
@@ -109,7 +107,6 @@
                                 FontSize="12.5"
                                 Margin="0,0,12,0"/>
 
-                        <!-- Bağlantı Durumu Neumorphic Rozeti -->
                         <Grid VerticalAlignment="Center">
                             <Border Background="#EAEFF5" CornerRadius="17" Effect="{StaticResource NeuShadowSubtle}"/>
                             <Border Background="#EAEFF5"
@@ -135,14 +132,13 @@
             </Border>
         </Grid>
 
-        <!-- 2. BÖLGE: ANA İÇERİK (SOL: SINAV LİSTESİ, SAĞ: KURALLAR) -->
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="315"/>
             </Grid.ColumnDefinitions>
 
-            <!-- SOL ALAN: AKTİF SINAVLAR LİSTESİ -->
+            <!-- Yayındaki sınav kartları -->
             <DockPanel Grid.Column="0" Margin="0,0,18,0">
                 <TextBlock DockPanel.Dock="Top"
                            Text="Aktif ve Yayındaki Sınavlar"
@@ -170,7 +166,6 @@
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
 
-                                            <!-- Sınav Detayları -->
                                             <StackPanel Grid.Column="0" VerticalAlignment="Center">
                                                 <TextBlock Text="{Binding Title}"
                                                            FontSize="15.5"
@@ -200,7 +195,6 @@
                                                 </WrapPanel>
                                             </StackPanel>
 
-                                            <!-- Sınava Başla / Bekliyor Butonu -->
                                             <Button Grid.Column="1"
                                                     Content="{Binding StudentActionText}"
                                                     IsEnabled="{Binding CanStudentClickStart}"
@@ -217,7 +211,7 @@
                 </ScrollViewer>
             </DockPanel>
 
-            <!-- SAĞ ALAN: SINAV KURALLARI & SİSTEM BİLGİSİ -->
+            <!-- Sınav kuralları ve renk rehberi -->
             <Grid Grid.Column="1" VerticalAlignment="Top" Margin="2,4,4,4">
                 <Border Background="#EAEFF5" CornerRadius="18" Effect="{StaticResource NeuShadowDark}"/>
                 <Border Background="#EAEFF5" CornerRadius="18" Effect="{StaticResource NeuShadowLight}"/>
@@ -244,7 +238,6 @@
                             • Sol paneldeki soru haritası durum takibi sağlar:
                         </TextBlock>
 
-                        <!-- Gömülü Renk Rehberi Kutusu -->
                         <Border CornerRadius="12"
                                 Background="{StaticResource InsetBackgroundBrush}"
                                 BorderBrush="#F8FAFC"

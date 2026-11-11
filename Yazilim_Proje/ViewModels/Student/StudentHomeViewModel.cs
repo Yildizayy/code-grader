@@ -11,9 +11,8 @@ using ProgLab.Services;
 namespace ProgLab.ViewModels.Student;
 
 /// <summary>
-/// Kişi 4: Öğrenci Bekleme ve Sınav Seçim Ekranı ViewModel Mantığı.
-/// TCP ağı üzerinden hocanın yayınladığı sınavlar canlı olarak dinlenir.
-/// Hoca "Başlat"a bastığında butonu aktifleşir; sınav öğrenci butona tıkladığında başlar.
+/// Öğrenci ana ekranı ViewModel'i: eğitmen sunucusuna TCP bağlantısını kurar,
+/// yayınlanan sınavları takip eder ve başlatma koşulları sağlandığında sınav ekranına geçer.
 /// </summary>
 public class StudentHomeViewModel : ObservableObject
 {
@@ -21,7 +20,6 @@ public class StudentHomeViewModel : ObservableObject
     private readonly DispatcherTimer _pollTimer;
     private bool _isNavigatingToExam;
 
-    // ExamViewModel ile birebir aynı salt okunur get-only yapısı
     public string StudentFullName => AppServices.CurrentUser?.FullName ?? "Öğrenci";
 
     public ObservableCollection<Exam> Exams { get; } = new();
@@ -34,7 +32,7 @@ public class StudentHomeViewModel : ObservableObject
         set => Set(ref _selectedExam, value);
     }
 
-    // Ağ ve Sunucu Bağlantısı (Aynı ağdan hocaya bağlanabilmek için)
+    // Yerel ağda bağlanılacak eğitmen bilgisayarının IP adresi
     private string _serverIp = AppServices.ServerIp;
     public string ServerIp
     {
@@ -87,13 +85,12 @@ public class StudentHomeViewModel : ObservableObject
 
         ConnectCommand = new RelayCommand(async () => await ConnectToServerAsync(isManual: true));
 
-        // TCP ağı üzerinden sınav dağıtımını dinle
         AppServices.Client.ExamReceived += OnExamReceivedFromNetwork;
         AppServices.TcpClient.ConnectionStateChanged += OnConnectionStateChanged;
 
         RefreshPublishedExams();
 
-        // Arka planda sunucuya bağlanmayı dene
+        // Kayıtlı sunucu adresine otomatik bağlanmayı dener; kullanıcı isterse sonradan değiştirebilir
         _ = ConnectToServerAsync(isManual: false);
 
         _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -146,11 +143,11 @@ public class StudentHomeViewModel : ObservableObject
     }
 
     /// <summary>
-    /// TCP ağı üzerinden hocanın yayınladığı veya başlattığı sınav geldiğinde WPF UI listesine dahil edilir.
+    /// Eğitmenden TCP üzerinden gelen sınavı yerel veritabanına işler ve arayüz listesini günceller.
     /// </summary>
     private void OnExamReceivedFromNetwork(Exam exam)
     {
-        // Gelen sınavı ve sorularını orijinal Id'lerini koruyarak yerel veritabanına senkronize et
+        // Orijinal soru ve sınav Id'lerini koruyarak yerel önbelleğe yaz; böylece tekrar açılışta kaybolmaz
         try
         {
             AppServices.Exams.Update(exam);
@@ -160,7 +157,7 @@ public class StudentHomeViewModel : ObservableObject
             AppServices.Logs.Log($"Ağdan gelen sınav yerel önbelleğe kaydedilirken uyarı: {ex.Message}");
         }
 
-        // WPF UI thread güncellemesi
+        // TCP dinleme olayı arka plan thread'inden geldiği için ObservableCollection güncellemesi Dispatcher'a taşınır
         System.Windows.Application.Current?.Dispatcher?.Invoke(() =>
         {
             var existing = Exams.FirstOrDefault(e => e.Id == exam.Id);

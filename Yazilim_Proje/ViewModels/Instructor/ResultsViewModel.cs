@@ -27,7 +27,7 @@ public class SubmissionQuestionItemViewModel
 }
 
 /// <summary>
-/// KİŞİ 3: Sonuç listesi ve seçilen öğrencinin detaylı sınav kağıdı görünümü.
+/// Sınav sonuçları listesini ve seçilen öğrencinin soru bazlı cevap kağıdını yöneten ViewModel.
 /// </summary>
 public class ResultsViewModel : ObservableObject
 {

@@ -67,7 +67,7 @@ public sealed class IsActiveNavConverter : IMultiValueConverter
 
 public sealed class NavIconGeometryConverter : IValueConverter
 {
-    // Basit, net Material-tarzı vektör ikon yolları
+    // Sol menü başlıklarına karşılık gelen SVG path verileri
     private static readonly Geometry QuestionBankIcon = Geometry.Parse("M4,6H2V20A2,2 0 0,0 4,22H18V20H4V6M20,2H8A2,2 0 0,0 6,4V16A2,2 0 0,0 8,18H20A2,2 0 0,0 22,16V4A2,2 0 0,0 20,2M20,16H8V4H20V16M10,9H18V11H10V9M10,12H15V14H10V12M10,6H18V8H10V6Z");
     private static readonly Geometry ExamIcon = Geometry.Parse("M19,3H14.82C14.4,1.84 13.3,1 12,1C10.7,1 9.6,1.84 9.18,3H5A2,2 0 0,0 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5A2,2 0 0,0 19,3M12,3A1,1 0 0,1 13,4A1,1 0 0,1 12,5A1,1 0 0,1 11,4A1,1 0 0,1 12,3M7,7H17V5H19V19H5V5H7V7M7,11H17V13H7V11M7,15H14V17H7V15Z");
     private static readonly Geometry ResultsIcon = Geometry.Parse("M19,3H5C3.9,3 3,3.9 3,5V19C3,20.1 3.9,21 5,21H19C20.1,21 21,20.1 21,19V5C21,3.9 20.1,3 19,3M9,17H7V10H9V17M13,17H11V7H13V17M17,17H15V13H17V17Z");

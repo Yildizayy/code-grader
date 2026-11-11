@@ -14,7 +14,7 @@ public class NavItem
     public ICommand Command { get; init; } = null!;
 }
 
-/// <summary>Ana kabuk: role göre sol menüyü kurar, içerik alanını değiştirir.</summary>
+/// <summary>Ana pencere ViewModel'i: kullanıcı rolüne göre sol menüyü kurar ve aktif ekranı yönetir.</summary>
 public class MainViewModel : ObservableObject
 {
     private ObservableObject? _current;
@@ -42,7 +42,7 @@ public class MainViewModel : ObservableObject
 
         if (user.Role == UserRole.Instructor)
         {
-            // Eğitmen oturum açtığında TCP sunucusunu arka planda başlat
+            // Eğitmen oturum açtığında öğrencilerden gelen bağlantıları kabul etmek için TCP sunucusu başlatılır
             _ = AppServices.Server.StartAsync(AppServices.DefaultPort);
 
             AddMenu("Soru Bankası", () => new QuestionBankViewModel());
@@ -63,7 +63,7 @@ public class MainViewModel : ObservableObject
 
     public void Navigate(ObservableObject vm)
     {
-        // ROL KONTROLÜ: Öğrenci eğitmen ekranlarına, eğitmen öğrenci ekranlarına erişemez
+        // Programatik yönlendirmelerde bile roller arası yetkisiz ekran geçişini engelle
         if (!IsAuthorized(vm))
         {
             AppServices.Logs.Log($"Yetkisiz ekran geçişi engellendi: '{User.Username}' (Rol: {User.Role}) -> '{vm.GetType().Name}'");
@@ -77,13 +77,11 @@ public class MainViewModel : ObservableObject
     {
         if (User.Role == UserRole.Student)
         {
-            // Öğrenci eğitmen ekranlarına erişemez
             if (vm is QuestionBankViewModel or ExamManagerViewModel or ResultsViewModel or LogsViewModel)
                 return false;
         }
         else if (User.Role == UserRole.Instructor)
         {
-            // Eğitmen öğrenci sınav ekranlarına doğrudan erişemez
             if (vm is StudentHomeViewModel or ExamViewModel)
                 return false;
         }

@@ -30,10 +30,8 @@ public class SqliteSubmissionRepository : ISubmissionRepository
             using var conn = DbConnectionFactory.Open();
             using var tx = conn.BeginTransaction();
 
-            // 1. Öğrenciyi (StudentId) yerel veritabanında doğrula veya oluştur (Ağdan gelen öğrenciler için)
+            // Uzak istemciden gelen gönderimde öğrenci veya sınav yerel DB'de henüz yoksa FK hatasını önlemek için önce kaydı garantiye al
             s.StudentId = EnsureStudentExists(conn, tx, s.StudentId, s.StudentName);
-
-            // 2. Sınavı (ExamId) yerel veritabanında doğrula
             s.ExamId = EnsureExamExists(conn, tx, s.ExamId);
 
             Sql.Exec(conn, tx, "DELETE FROM Submissions WHERE ExamId=$e AND StudentId=$u",

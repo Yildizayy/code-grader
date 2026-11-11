@@ -14,7 +14,7 @@
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
 
-        <!-- SOL ALAN: Gönderim Listesi -->
+        <!-- Sol sütun: Öğrenci gönderimlerinin özet tablosu -->
         <DockPanel Grid.Column="0">
             <DockPanel DockPanel.Dock="Top" Margin="2,0,2,14">
                 <Button DockPanel.Dock="Right"
@@ -56,7 +56,7 @@
             </Grid>
         </DockPanel>
 
-        <!-- SAĞ ALAN: Seçilen Öğrencinin Sınav Kağıdı -->
+        <!-- Sağ sütun: Seçilen öğrencinin soru bazlı sınav kağıdı -->
         <Grid Grid.Column="2" Margin="2">
             <Border Background="#EAEFF5" CornerRadius="20" Effect="{StaticResource NeuShadowDark}"/>
             <Border Background="#EAEFF5" CornerRadius="20" Effect="{StaticResource NeuShadowLight}"/>
@@ -67,7 +67,6 @@
                     CornerRadius="20"
                     Padding="20">
                 <Grid>
-                    <!-- Henüz öğrenci seçilmediğinde gösterilen bilgi mesajı -->
                     <StackPanel Visibility="{Binding HasNoSelectedSubmission, Converter={StaticResource BoolToVis}}"
                                 VerticalAlignment="Center" HorizontalAlignment="Center">
                         <Border Width="64" Height="64" CornerRadius="32" Background="{StaticResource InsetBackgroundBrush}" HorizontalAlignment="Center" Margin="0,0,0,14">
@@ -78,7 +77,6 @@
                                    FontSize="12.5" Foreground="#64748B" Margin="0,6,0,0" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="360"/>
                     </StackPanel>
 
-                    <!-- Seçilen öğrencinin sınav kağıdı detayları -->
                     <DockPanel Visibility="{Binding HasSelectedSubmission, Converter={StaticResource BoolToVis}}">
                         <Border DockPanel.Dock="Top" Background="{StaticResource TealGradientBrush}" CornerRadius="14" Padding="18,14" Margin="0,0,0,16">
                             <StackPanel>
@@ -98,7 +96,6 @@
                                                 Padding="16"
                                                 Margin="0,0,6,12">
                                             <StackPanel>
-                                                <!-- Soru Başlığı ve Durum Rozeti -->
                                                 <DockPanel Margin="0,0,0,10">
                                                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
                                                         <TextBlock Text="{Binding QuestionNumber, StringFormat='Soru {0}'}" FontWeight="Bold" FontSize="14.5" Foreground="#0F172A" VerticalAlignment="Center" Margin="0,0,10,0"/>
@@ -112,10 +109,8 @@
                                                     </Border>
                                                 </DockPanel>
 
-                                                <!-- Soru Metni -->
                                                 <TextBlock Text="{Binding QuestionText}" TextWrapping="Wrap" FontSize="13.5" FontWeight="SemiBold" Foreground="#1E293B" Margin="0,0,0,12"/>
 
-                                                <!-- Öğrencinin Cevabı (Gömülü) -->
                                                 <Border CornerRadius="10"
                                                         Background="{StaticResource InsetBackgroundBrush}"
                                                         BorderBrush="#F8FAFC"
@@ -137,13 +132,11 @@
                                                     </Border>
                                                 </Border>
 
-                                                <!-- Derleyici / Test Çıktısı -->
                                                 <Border Background="#E2E8F0" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="10" Padding="10" Margin="0,0,0,8"
                                                         Visibility="{Binding HasCompilerOutput, Converter={StaticResource BoolToVis}}">
                                                     <TextBlock Text="{Binding CompilerOutput}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="11.5" Foreground="#334155"/>
                                                 </Border>
 
-                                                <!-- Cevap Anahtarı -->
                                                 <Border Background="#DCFCE7" BorderBrush="#BBF7D0" BorderThickness="1" CornerRadius="10" Padding="12,10"
                                                         Visibility="{Binding HasCorrectAnswer, Converter={StaticResource BoolToVis}}">
                                                     <StackPanel>

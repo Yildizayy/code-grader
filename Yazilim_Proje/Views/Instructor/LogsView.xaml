@@ -8,14 +8,12 @@
     </UserControl.Resources>
 
     <DockPanel>
-        <!-- Başlık -->
         <StackPanel DockPanel.Dock="Top" Margin="2,0,0,14">
             <TextBlock Text="Sistem ve Merkezi Cevap Toplama Logları" FontSize="22" FontWeight="Bold" Foreground="#0F172A"/>
             <TextBlock Text="Öğrencilerden merkezi olarak toplanan sınav cevapları, gönderim saatleri ve tüm sistem olay kayıtları."
                        Foreground="#64748B" FontSize="12" Margin="0,2,0,0"/>
         </StackPanel>
 
-        <!-- Filtre ve Aksiyon Çubuğu (Neumorphic Kart) -->
         <Grid DockPanel.Dock="Top" Margin="2,0,2,14">
             <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowDark}"/>
             <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowLight}"/>
@@ -26,7 +24,6 @@
                     CornerRadius="16"
                     Padding="14,12">
                 <DockPanel LastChildFill="True">
-                    <!-- Sağ taraf: Dosya ve Yenileme Butonları -->
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button Content="Yenile"
                                 Command="{Binding RefreshCommand}"
@@ -58,7 +55,6 @@
                                 ToolTip="Log dosyalarının bulunduğu klasörü aç"/>
                     </StackPanel>
 
-                    <!-- Sol taraf: Arama ve Gönderim Filtresi -->
                     <WrapPanel VerticalAlignment="Center">
                         <TextBlock Text="🔍 Filtrele:" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12.5" FontWeight="SemiBold" Foreground="#334155"/>
                         <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
@@ -86,7 +82,6 @@
             </Border>
         </Grid>
 
-        <!-- Durum ve Özet Çubuğu (Alt Kısım) -->
         <Border DockPanel.Dock="Bottom"
                 Background="#EAEFF5"
                 BorderBrush="#F8FAFC"
@@ -100,7 +95,7 @@
             </DockPanel>
         </Border>
 
-        <!-- Seçili Log Detay Önizlemesi (DataGrid Altı) -->
+        <!-- Seçilen satırın tam metni tablo hücresine sığmadığı için altta ayrı önizleme gösterilir -->
         <Grid DockPanel.Dock="Bottom"
               Margin="2,12,2,0"
               Visibility="{Binding HasSelectedLog, Converter={StaticResource BoolToVis}}">
@@ -129,7 +124,6 @@
             </Border>
         </Grid>
 
-        <!-- Log Listesi DataGrid -->
         <Grid Margin="2,0,2,0">
             <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowDark}"/>
             <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowLight}"/>

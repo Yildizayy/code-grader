@@ -9,12 +9,8 @@ using ProgLab.Services;
 namespace ProgLab.ViewModels.Instructor;
 
 /// <summary>
-/// KİŞİ 3: Soru Bankası Yönetimi (Hafta 1 & Hafta 2).
-/// - Soru ekleme ve DÜZENLEME (Update modu)
-/// - Soru metninde canlı ARAMA
-/// - Kategoriye göre FİLTRELEME
-/// - Çoktan seçmeli (şık sayısı seçimi + A, B, C, D şablonu), Klasik ve Kodlama (hazır başlangıç koduyla cevap anahtarı) tipleri
-/// - Onay pencereli güvenli silme
+/// Eğitmen soru bankası ekranının ViewModel'i: soru ekleme/düzenleme, kategori ve metin bazlı
+/// filtreleme, çoktan seçmeli şablon yönetimi ve güvenli silme işlemlerini yürütür.
 /// </summary>
 public class QuestionBankViewModel : ObservableObject
 {
@@ -36,10 +32,10 @@ public class QuestionBankViewModel : ObservableObject
     public ObservableCollection<string> FilterCategories { get; } = new();
     public QuestionType[] Types { get; } = Enum.GetValues<QuestionType>();
 
-    // Çoktan seçmeli sorular için şık sayısı seçenekleri (2: A-B, 3: A-C, 4: A-D, 5: A-E)
+    // Çoktan seçmeli sorularda desteklenen şık sayıları (2'den 5'e kadar A-E)
     public int[] OptionCounts { get; } = { 2, 3, 4, 5 };
 
-    // Cevap anahtarında şıkların aynı formatta (A) ..., B) ..., C) ..., D) ...) gösterilmesi
+    // Doğru cevap ComboBox'ında şık metinlerini soru alanıyla uyumlu ("A) ...") göstermek için kullanılır
     public ObservableCollection<string> AnswerChoiceOptions { get; } = new();
 
     private Question? _selected;
@@ -57,7 +53,6 @@ public class QuestionBankViewModel : ObservableObject
 
     public bool HasSelectedQuestion => Selected != null;
 
-    // Arama ve Filtreleme
     private string _searchText = "";
     public string SearchText
     {
@@ -82,7 +77,6 @@ public class QuestionBankViewModel : ObservableObject
 
     public string FilteredCountText => $"Listelenen Soru: {Questions.Count} / {_allQuestions.Count}";
 
-    // Düzenleme (Edit) Durumu
     private bool _isEditMode;
     public bool IsEditMode
     {
@@ -102,7 +96,6 @@ public class QuestionBankViewModel : ObservableObject
 
     private int _editingQuestionId;
 
-    // Form Alanları
     private QuestionType _newType = QuestionType.MultipleChoice;
     public QuestionType NewType
     {
@@ -239,7 +232,7 @@ public class QuestionBankViewModel : ObservableObject
     {
         if (_isUpdatingTemplate) return;
 
-        // Çoktan seçmeliden başka bir türe geçilirken şablon A) B) C) D) satırlarını soru metninden temizle
+        // Çoktan seçmeliden klasik/kodlama tipine geçerken alttaki A) B) C) şık satırlarını soru kökünden ayıkla
         if (previousType == QuestionType.MultipleChoice && newType != QuestionType.MultipleChoice)
         {
             var (stem, _) = ParseMultipleChoiceText(NewText);

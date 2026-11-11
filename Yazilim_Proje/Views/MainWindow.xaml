@@ -9,7 +9,7 @@
         Background="#E6ECF2"
         FontFamily="Segoe UI">
     <Window.Resources>
-        <!-- Sol Menü Öğesi Stili (Aktif/Pasif Otomatik Algılama) -->
+        <!-- Aktif ekran başlığını Current ViewModel ile karşılaştırarak seçili menü öğesini vurgular -->
         <Style x:Key="SidebarNavButtonStyle" TargetType="Button">
             <Setter Property="Margin" Value="0,0,0,8"/>
             <Setter Property="Padding" Value="12,11"/>
@@ -71,7 +71,6 @@
             </Setter>
         </Style>
 
-        <!-- Çıkış Yap Butonu Stili -->
         <Style x:Key="SidebarLogoutButtonStyle" TargetType="Button">
             <Setter Property="Margin" Value="0"/>
             <Setter Property="Padding" Value="14,11"/>
@@ -118,7 +117,7 @@
     </Window.Resources>
 
     <DockPanel>
-        <!-- Sol Neumorphic Sidebar -->
+        <!-- Sol gezinme paneli -->
         <Grid DockPanel.Dock="Left" Width="228" Margin="16,16,8,16">
             <Border Background="#EAEFF5" CornerRadius="20" Effect="{StaticResource NeuShadowDark}"/>
             <Border Background="#EAEFF5" CornerRadius="20" Effect="{StaticResource NeuShadowLight}"/>
@@ -129,13 +128,11 @@
                     CornerRadius="20"
                     Padding="16,18">
                 <DockPanel>
-                    <!-- Alt: Çıkış Yap -->
                     <Button DockPanel.Dock="Bottom"
                             Content="Çıkış Yap"
                             Command="{Binding LogoutCommand}"
                             Style="{StaticResource SidebarLogoutButtonStyle}"/>
 
-                    <!-- Üst: Logo + Kullanıcı Kartı + Menü -->
                     <StackPanel>
                         <Image Source="pack://application:,,,/ProgLab;component/Assets/LabRatLogo.png"
                                Height="38"
@@ -143,7 +140,6 @@
                                RenderOptions.BitmapScalingMode="HighQuality"
                                Margin="4,2,4,16"/>
 
-                        <!-- Kullanıcı Profil Kartı -->
                         <Border CornerRadius="14"
                                 Background="{StaticResource InsetBackgroundBrush}"
                                 BorderBrush="#F8FAFC"
@@ -188,14 +184,12 @@
                             </Border>
                         </Border>
 
-                        <!-- Menü Başlığı -->
                         <TextBlock Text="MENÜ"
                                    FontSize="10.5"
                                    FontWeight="Bold"
                                    Foreground="#94A3B8"
                                    Margin="6,0,0,8"/>
 
-                        <!-- Menü Öğeleri -->
                         <ItemsControl ItemsSource="{Binding Menu}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -209,7 +203,7 @@
             </Border>
         </Grid>
 
-        <!-- Ana İçerik Alanı -->
+        <!-- Seçilen ViewModel'e karşılık gelen ekran burada render edilir -->
         <ContentControl Content="{Binding Current}" Margin="10,16,16,16"/>
     </DockPanel>
 </Window>
