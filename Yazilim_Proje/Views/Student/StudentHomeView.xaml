@@ -44,6 +44,48 @@
                                 <Setter TargetName="Shadow" Property="Opacity" Value="0.25"/>
                                 <Setter Property="Cursor" Value="Arrow"/>
                             </Trigger>
+                            <DataTrigger Binding="{Binding IsExpired}" Value="True">
+                                <Setter TargetName="BtnBorder" Property="Background" Value="#94A3B8"/>
+                                <Setter TargetName="Shadow" Property="Opacity" Value="0.2"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ExamFilterTabStyle" TargetType="Button">
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="Padding" Value="16,8"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Foreground" Value="#475569"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="Shadow"
+                                    CornerRadius="10"
+                                    Background="#F4F7FA"
+                                    Visibility="Collapsed"
+                                    Effect="{StaticResource NeuShadowSubtle}"/>
+                            <Border x:Name="Pill"
+                                    CornerRadius="10"
+                                    Background="Transparent"
+                                    Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Value="True">
+                                <Setter TargetName="Shadow" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="Pill" Property="Background" Value="#F4F7FA"/>
+                                <Setter Property="Foreground" Value="#00796B"/>
+                                <Setter Property="FontWeight" Value="Bold"/>
+                            </DataTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -140,15 +182,40 @@
 
             <!-- Yayındaki sınav kartları -->
             <DockPanel Grid.Column="0" Margin="0,0,18,0">
-                <TextBlock DockPanel.Dock="Top"
-                           Text="Aktif ve Yayındaki Sınavlar"
-                           FontSize="18"
-                           FontWeight="Bold"
-                           Foreground="#0F172A"
-                           Margin="2,0,0,14"/>
+                <Border DockPanel.Dock="Top"
+                        HorizontalAlignment="Left"
+                        CornerRadius="14"
+                        Background="{StaticResource InsetBackgroundBrush}"
+                        BorderBrush="#F8FAFC"
+                        BorderThickness="0,0,1.2,1.2"
+                        Margin="2,0,0,14">
+                    <Border CornerRadius="14"
+                            BorderBrush="#B8C4D4"
+                            BorderThickness="1.2,1.2,0,0"
+                            Padding="4">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="{Binding ActiveTabText}"
+                                    Command="{Binding SelectActiveTabCommand}"
+                                    Style="{StaticResource ExamFilterTabStyle}"
+                                    Tag="{Binding IsActiveTabSelected}"/>
+                            <Button Content="{Binding ExpiredTabText}"
+                                    Command="{Binding SelectExpiredTabCommand}"
+                                    Style="{StaticResource ExamFilterTabStyle}"
+                                    Tag="{Binding IsExpiredTabSelected}"
+                                    Margin="4,0,0,0"/>
+                        </StackPanel>
+                    </Border>
+                </Border>
 
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <ItemsControl ItemsSource="{Binding Exams}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding EmptyStateMessage}"
+                                   Visibility="{Binding HasNoDisplayedExams, Converter={StaticResource BoolToVis}}"
+                                   Foreground="#64748B"
+                                   FontSize="13.5"
+                                   FontWeight="SemiBold"
+                                   Margin="6,12,0,0"/>
+                        <ItemsControl ItemsSource="{Binding DisplayedExams}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Grid Margin="4,4,10,14">
@@ -207,7 +274,8 @@
                                 </Grid>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                        </ItemsControl>
+                    </StackPanel>
                 </ScrollViewer>
             </DockPanel>
 

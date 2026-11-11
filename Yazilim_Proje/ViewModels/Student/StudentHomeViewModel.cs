@@ -18,12 +18,39 @@ public class StudentHomeViewModel : ObservableObject
 {
     private readonly Action<ObservableObject> _navigate;
     private readonly DispatcherTimer _pollTimer;
+    private readonly List<Exam> _allPublishedExams = new();
     private bool _isNavigatingToExam;
 
     public string StudentFullName => AppServices.CurrentUser?.FullName ?? "Öğrenci";
 
     public ObservableCollection<Exam> Exams { get; } = new();
-    public ObservableCollection<Exam> ActiveExams => Exams;
+    public ObservableCollection<Exam> ActiveExams { get; } = new();
+    public ObservableCollection<Exam> ExpiredExams { get; } = new();
+
+    private bool _isExpiredTabSelected;
+    public bool IsExpiredTabSelected
+    {
+        get => _isExpiredTabSelected;
+        set
+        {
+            if (Set(ref _isExpiredTabSelected, value))
+            {
+                OnPropertyChanged(nameof(IsActiveTabSelected));
+                OnPropertyChanged(nameof(DisplayedExams));
+                OnPropertyChanged(nameof(HasNoDisplayedExams));
+                OnPropertyChanged(nameof(EmptyStateMessage));
+            }
+        }
+    }
+
+    public bool IsActiveTabSelected => !IsExpiredTabSelected;
+    public ObservableCollection<Exam> DisplayedExams => IsExpiredTabSelected ? ExpiredExams : ActiveExams;
+    public string ActiveTabText => $"Aktif ve Yayında Olanlar ({ActiveExams.Count})";
+    public string ExpiredTabText => $"Süresi Geçenler ({ExpiredExams.Count})";
+    public bool HasNoDisplayedExams => DisplayedExams.Count == 0;
+    public string EmptyStateMessage => IsExpiredTabSelected
+        ? "Süresi geçen sınav bulunmuyor."
+        : "Aktif ve yayında olan sınav bulunmuyor.";
 
     private Exam? _selectedExam;
     public Exam? SelectedExam
@@ -66,6 +93,8 @@ public class StudentHomeViewModel : ObservableObject
     public ICommand StartCommand { get; }
     public ICommand StartExamCommand => StartCommand;
     public ICommand ConnectCommand { get; }
+    public ICommand SelectActiveTabCommand { get; }
+    public ICommand SelectExpiredTabCommand { get; }
 
     public StudentHomeViewModel(Action<ObservableObject> navigate)
     {
@@ -84,6 +113,8 @@ public class StudentHomeViewModel : ObservableObject
         });
 
         ConnectCommand = new RelayCommand(async () => await ConnectToServerAsync(isManual: true));
+        SelectActiveTabCommand = new RelayCommand(() => IsExpiredTabSelected = false);
+        SelectExpiredTabCommand = new RelayCommand(() => IsExpiredTabSelected = true);
 
         AppServices.Client.ExamReceived += OnExamReceivedFromNetwork;
         AppServices.TcpClient.ConnectionStateChanged += OnConnectionStateChanged;
@@ -160,22 +191,11 @@ public class StudentHomeViewModel : ObservableObject
         // TCP dinleme olayı arka plan thread'inden geldiği için ObservableCollection güncellemesi Dispatcher'a taşınır
         System.Windows.Application.Current?.Dispatcher?.Invoke(() =>
         {
-            var existing = Exams.FirstOrDefault(e => e.Id == exam.Id);
-            if (existing == null)
-            {
-                Exams.Add(exam);
+            UpsertPublishedExam(exam);
+            SyncExamCollections();
+            SelectedExam ??= exam;
+            if (SelectedExam?.Id == exam.Id)
                 SelectedExam = exam;
-            }
-            else
-            {
-                if (exam.Questions != null && exam.Questions.Count > 0)
-                    existing.Questions = exam.Questions;
-
-                int index = Exams.IndexOf(existing);
-                Exams[index] = exam;
-                if (SelectedExam?.Id == exam.Id)
-                    SelectedExam = exam;
-            }
         });
     }
 
@@ -195,31 +215,120 @@ public class StudentHomeViewModel : ObservableObject
     {
         var published = AppServices.Exams.GetAll().Where(e => e.IsPublished).DistinctBy(e => e.Id).ToList();
 
-        // Yerel veritabanındaki yayınlanmış sınavları UI listesine ekle veya güncelle (TCP'den gelenleri ezmeden)
+        // Veritabanından silinen veya yayından kaldırılan sınavları listeden düşür
+        var publishedIds = published.Select(e => e.Id).ToHashSet();
+        _allPublishedExams.RemoveAll(e => !publishedIds.Contains(e.Id));
+
         foreach (var localExam in published)
         {
-            var existing = Exams.FirstOrDefault(e => e.Id == localExam.Id);
+            var existing = _allPublishedExams.FirstOrDefault(e => e.Id == localExam.Id);
             if (existing == null)
             {
-                Exams.Add(localExam);
+                _allPublishedExams.Add(localExam);
+            }
+            else if (existing.IsStarted != localExam.IsStarted ||
+                     existing.IsInstructorStarted != localExam.IsInstructorStarted ||
+                     existing.IsPublished != localExam.IsPublished ||
+                     existing.StartTime != localExam.StartTime ||
+                     existing.EndTime != localExam.EndTime ||
+                     existing.Title != localExam.Title ||
+                     existing.DurationMinutes != localExam.DurationMinutes)
+            {
+                if ((localExam.Questions == null || localExam.Questions.Count == 0) && existing.Questions.Count > 0)
+                    localExam.Questions = existing.Questions;
+
+                int idx = _allPublishedExams.IndexOf(existing);
+                _allPublishedExams[idx] = localExam;
+            }
+        }
+
+        SyncExamCollections();
+
+        if (DisplayedExams.Count > 0 && SelectedExam == null)
+            SelectedExam = DisplayedExams[0];
+    }
+
+    private void UpsertPublishedExam(Exam exam)
+    {
+        var existing = _allPublishedExams.FirstOrDefault(e => e.Id == exam.Id);
+        if (existing == null)
+        {
+            _allPublishedExams.Add(exam);
+            return;
+        }
+
+        if ((exam.Questions == null || exam.Questions.Count == 0) && existing.Questions.Count > 0)
+            exam.Questions = existing.Questions;
+
+        int idx = _allPublishedExams.IndexOf(existing);
+        _allPublishedExams[idx] = exam;
+    }
+
+    private void SyncExamCollections()
+    {
+        var active = _allPublishedExams.Where(e => !e.IsExpired).ToList();
+        var expired = _allPublishedExams.Where(e => e.IsExpired).ToList();
+
+        bool changed = SyncCollection(Exams, _allPublishedExams);
+        bool activeChanged = SyncCollection(ActiveExams, active);
+        bool expiredChanged = SyncCollection(ExpiredExams, expired);
+
+        if (changed || activeChanged || expiredChanged)
+        {
+            OnPropertyChanged(nameof(ActiveTabText));
+            OnPropertyChanged(nameof(ExpiredTabText));
+            OnPropertyChanged(nameof(HasNoDisplayedExams));
+        }
+    }
+
+    private static bool SyncCollection(ObservableCollection<Exam> target, List<Exam> source)
+    {
+        bool changed = false;
+
+        for (int i = target.Count - 1; i >= 0; i--)
+        {
+            if (source.All(s => s.Id != target[i].Id))
+            {
+                target.RemoveAt(i);
+                changed = true;
+            }
+        }
+
+        for (int i = 0; i < source.Count; i++)
+        {
+            var src = source[i];
+            int existingIdx = -1;
+            for (int j = 0; j < target.Count; j++)
+            {
+                if (target[j].Id == src.Id)
+                {
+                    existingIdx = j;
+                    break;
+                }
+            }
+
+            if (existingIdx < 0)
+            {
+                target.Insert(Math.Min(i, target.Count), src);
+                changed = true;
             }
             else
             {
-                if (existing.IsStarted != localExam.IsStarted ||
-                    existing.IsInstructorStarted != localExam.IsInstructorStarted ||
-                    existing.IsPublished != localExam.IsPublished ||
-                    existing.StartTime != localExam.StartTime ||
-                    existing.EndTime != localExam.EndTime)
+                if (!ReferenceEquals(target[existingIdx], src))
                 {
-                    localExam.Questions = existing.Questions;
-                    int idx = Exams.IndexOf(existing);
-                    Exams[idx] = localExam;
+                    target[existingIdx] = src;
+                    changed = true;
+                }
+
+                if (existingIdx != i && i < target.Count)
+                {
+                    target.Move(existingIdx, i);
+                    changed = true;
                 }
             }
         }
 
-        if (Exams.Count > 0 && SelectedExam == null)
-            SelectedExam = Exams[0];
+        return changed;
     }
 
     private bool HasStudentSubmitted(int examId)

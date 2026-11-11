@@ -83,8 +83,11 @@ public class Exam
         ? $"{StartTime} - {EndTime}"
         : $"{DurationMinutes} dk";
 
-    public bool CanStudentClickStart => !IsInstructorStarted || IsStarted;
-    public string StudentActionText => IsInstructorStarted && !IsStarted ? "Hoca Başlatacak (Bekleniyor)" : "Sınava Başla 🚀";
+    public bool IsExpired => CalculateRemainingTime(DateTime.Now) <= TimeSpan.Zero;
+    public bool CanStudentClickStart => !IsExpired && (!IsInstructorStarted || IsStarted);
+    public string StudentActionText => IsExpired
+        ? "Süresi Doldu ⏳"
+        : (IsInstructorStarted && !IsStarted ? "Hoca Başlatacak (Bekleniyor)" : "Sınava Başla 🚀");
 
     /// <summary>
     /// Sınavın planlanan bitiş saatine göre öğrencinin kalan süresini hesaplar; geç katılan öğrenciler
