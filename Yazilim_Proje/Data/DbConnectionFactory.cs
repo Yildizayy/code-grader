@@ -57,6 +57,7 @@ public static class DbConnectionFactory
         EnsureColumnExists(conn, "Exams", "IsPublished", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumnExists(conn, "Exams", "IsStarted", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumnExists(conn, "Exams", "IsInstructorStarted", "INTEGER NOT NULL DEFAULT 0");
+        EnsureColumnExists(conn, "Submissions", "IsEvaluated", "INTEGER NOT NULL DEFAULT 0");
     }
 
     private static void EnsureColumnExists(SqliteConnection conn, string table, string column, string definition)

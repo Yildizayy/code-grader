@@ -319,6 +319,7 @@ public class ExamViewModel : ObservableObject
             ExamId = _exam.Id,
             StudentId = user.Id,
             StudentName = user.FullName,
+            StudentNumber = user.StudentNumber,
             SubmittedAt = now,
             Answers = answers,
             Score = score

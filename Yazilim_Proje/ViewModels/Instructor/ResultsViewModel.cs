@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Linq;
 using System.Windows.Input;
 using ProgLab.Core;
@@ -6,6 +7,17 @@ using ProgLab.Models;
 using ProgLab.Services;
 
 namespace ProgLab.ViewModels.Instructor;
+
+public class ExamFilterOption
+{
+    public int ExamId { get; init; }
+    public string ExamTitle { get; init; } = "";
+    public int StudentCount { get; init; }
+
+    public string DisplayText => ExamId == 0
+        ? $"Tüm Sınavlar ({StudentCount})"
+        : $"{ExamTitle} (ID: {ExamId}) — {StudentCount} Öğrenci";
+}
 
 /// <summary>
 /// Öğrencinin sınav kağıdındaki tek bir sorunun detaylı görünüm modeli.
@@ -31,8 +43,45 @@ public class SubmissionQuestionItemViewModel
 /// </summary>
 public class ResultsViewModel : ObservableObject
 {
+    public const string AllDatesLabel = "Tüm Tarihler";
+    private static readonly CultureInfo TurkishCulture = new("tr-TR");
+
+    private readonly List<Submission> _allSubmissions = new();
+    private bool _isUpdatingFilters;
+
     public ObservableCollection<Submission> Submissions { get; } = new();
     public ObservableCollection<SubmissionQuestionItemViewModel> SelectedPaperItems { get; } = new();
+    public ObservableCollection<string> AvailableDates { get; } = new();
+    public ObservableCollection<ExamFilterOption> AvailableExams { get; } = new();
+
+    private string _selectedDate = AllDatesLabel;
+    public string SelectedDate
+    {
+        get => _selectedDate;
+        set
+        {
+            if (Set(ref _selectedDate, value) && !_isUpdatingFilters)
+            {
+                UpdateExamFilterOptions();
+                ApplyFilters();
+            }
+        }
+    }
+
+    private ExamFilterOption? _selectedExamFilter;
+    public ExamFilterOption? SelectedExamFilter
+    {
+        get => _selectedExamFilter;
+        set
+        {
+            if (Set(ref _selectedExamFilter, value) && !_isUpdatingFilters)
+            {
+                ApplyFilters();
+            }
+        }
+    }
+
+    public string FilteredStudentSummary => $"Listelenen Öğrenci: {Submissions.Count}";
 
     private Submission? _selectedSubmission;
     public Submission? SelectedSubmission
@@ -44,6 +93,8 @@ public class ResultsViewModel : ObservableObject
             {
                 OnPropertyChanged(nameof(HasSelectedSubmission));
                 OnPropertyChanged(nameof(HasNoSelectedSubmission));
+                OnPropertyChanged(nameof(IsSelectedEvaluated));
+                OnPropertyChanged(nameof(EvaluateButtonText));
                 BuildExamPaper(value);
             }
         }
@@ -51,6 +102,8 @@ public class ResultsViewModel : ObservableObject
 
     public bool HasSelectedSubmission => SelectedSubmission != null;
     public bool HasNoSelectedSubmission => SelectedSubmission == null;
+    public bool IsSelectedEvaluated => SelectedSubmission?.IsEvaluated == true;
+    public string EvaluateButtonText => IsSelectedEvaluated ? "✓ Değerlendirme Yapıldı" : "Değerlendirme Yapıldı";
 
     private string _selectedExamTitle = "";
     public string SelectedExamTitle
@@ -67,6 +120,9 @@ public class ResultsViewModel : ObservableObject
     }
 
     public ICommand RefreshCommand { get; }
+    public ICommand MarkEvaluatedCommand { get; }
+    public ICommand ClosePaperCommand { get; }
+    public ICommand ClearFiltersCommand { get; }
 
     public ResultsViewModel()
     {
@@ -77,6 +133,19 @@ public class ResultsViewModel : ObservableObject
         }
 
         RefreshCommand = new RelayCommand(Reload);
+        MarkEvaluatedCommand = new RelayCommand(MarkSelectedAsEvaluated);
+        ClosePaperCommand = new RelayCommand(() => SelectedSubmission = null);
+        ClearFiltersCommand = new RelayCommand(() =>
+        {
+            _isUpdatingFilters = true;
+            _selectedDate = AllDatesLabel;
+            OnPropertyChanged(nameof(SelectedDate));
+            UpdateExamFilterOptions();
+            _selectedExamFilter = AvailableExams.FirstOrDefault();
+            OnPropertyChanged(nameof(SelectedExamFilter));
+            _isUpdatingFilters = false;
+            ApplyFilters();
+        });
 
         // Ağ üzerinden yeni bir öğrenci gönderimi geldiğinde Sonuçlar ekranını canlı olarak yenile
         AppServices.TcpServer.SubmissionReceived += _ =>
@@ -90,16 +159,16 @@ public class ResultsViewModel : ObservableObject
     private void Reload()
     {
         int? previousId = SelectedSubmission?.Id;
-        Submissions.Clear();
+        _allSubmissions.Clear();
 
         var allExams = AppServices.Exams.GetAll().ToDictionary(e => e.Id);
         var allSubmissions = AppServices.Submissions.GetAll();
 
         foreach (var s in allSubmissions)
         {
-            // Eğer sınav ve sorular mevcutsa, klasik soru puanlamasıyla puanı güncelle
             if (allExams.TryGetValue(s.ExamId, out var exam))
             {
+                s.ExamTitle = exam.Title;
                 var questions = exam.QuestionIds
                     .Select(id => AppServices.Questions.GetById(id))
                     .Where(q => q != null)
@@ -117,11 +186,126 @@ public class ResultsViewModel : ObservableObject
                 }
             }
 
-            Submissions.Add(s);
+            _allSubmissions.Add(s);
         }
+
+        _isUpdatingFilters = true;
+
+        string prevDate = _selectedDate;
+        AvailableDates.Clear();
+        AvailableDates.Add(AllDatesLabel);
+        foreach (var dateStr in _allSubmissions
+            .Select(s => s.SubmittedAt.Date)
+            .Distinct()
+            .OrderByDescending(d => d)
+            .Select(d => d.ToString("dd.MM.yyyy")))
+        {
+            AvailableDates.Add(dateStr);
+        }
+
+        _selectedDate = AvailableDates.Contains(prevDate) ? prevDate : AllDatesLabel;
+        OnPropertyChanged(nameof(SelectedDate));
+
+        UpdateExamFilterOptions();
+        _isUpdatingFilters = false;
+
+        ApplyFilters();
 
         if (previousId.HasValue)
             SelectedSubmission = Submissions.FirstOrDefault(s => s.Id == previousId.Value);
+    }
+
+    private void UpdateExamFilterOptions()
+    {
+        int previousExamId = SelectedExamFilter?.ExamId ?? 0;
+
+        IEnumerable<Submission> dateFiltered = _allSubmissions;
+        if (!string.IsNullOrWhiteSpace(SelectedDate) && SelectedDate != AllDatesLabel)
+        {
+            dateFiltered = dateFiltered.Where(s => s.SubmittedAt.ToString("dd.MM.yyyy") == SelectedDate);
+        }
+
+        var groupedExams = dateFiltered
+            .GroupBy(s => s.ExamId)
+            .Select(g =>
+            {
+                var first = g.First();
+                string title = string.IsNullOrWhiteSpace(first.ExamTitle) ? $"Sınav #{g.Key}" : first.ExamTitle;
+                return new ExamFilterOption
+                {
+                    ExamId = g.Key,
+                    ExamTitle = title,
+                    StudentCount = g.Count()
+                };
+            })
+            .OrderByDescending(x => x.ExamId)
+            .ToList();
+
+        AvailableExams.Clear();
+        AvailableExams.Add(new ExamFilterOption
+        {
+            ExamId = 0,
+            ExamTitle = "Tüm Sınavlar",
+            StudentCount = dateFiltered.Count()
+        });
+
+        foreach (var opt in groupedExams)
+            AvailableExams.Add(opt);
+
+        _selectedExamFilter = AvailableExams.FirstOrDefault(e => e.ExamId == previousExamId)
+            ?? AvailableExams.FirstOrDefault();
+        OnPropertyChanged(nameof(SelectedExamFilter));
+    }
+
+    private void ApplyFilters()
+    {
+        int? previousId = SelectedSubmission?.Id;
+
+        IEnumerable<Submission> query = _allSubmissions;
+
+        if (!string.IsNullOrWhiteSpace(SelectedDate) && SelectedDate != AllDatesLabel)
+        {
+            query = query.Where(s => s.SubmittedAt.ToString("dd.MM.yyyy") == SelectedDate);
+        }
+
+        if (SelectedExamFilter != null && SelectedExamFilter.ExamId > 0)
+        {
+            query = query.Where(s => s.ExamId == SelectedExamFilter.ExamId);
+            query = query
+                .OrderBy(s => s.StudentName, StringComparer.Create(TurkishCulture, true))
+                .ThenBy(s => s.StudentNumber)
+                .ThenBy(s => s.SubmittedAt);
+        }
+        else
+        {
+            query = query
+                .OrderByDescending(s => s.SubmittedAt)
+                .ThenBy(s => s.StudentName, StringComparer.Create(TurkishCulture, true));
+        }
+
+        Submissions.Clear();
+        foreach (var s in query)
+            Submissions.Add(s);
+
+        OnPropertyChanged(nameof(FilteredStudentSummary));
+
+        if (previousId.HasValue)
+        {
+            var match = Submissions.FirstOrDefault(s => s.Id == previousId.Value);
+            if (!ReferenceEquals(match, SelectedSubmission))
+                SelectedSubmission = match;
+        }
+    }
+
+    private void MarkSelectedAsEvaluated()
+    {
+        if (SelectedSubmission == null) return;
+
+        SelectedSubmission.IsEvaluated = true;
+        AppServices.Submissions.SetEvaluated(SelectedSubmission.Id, true);
+        OnPropertyChanged(nameof(IsSelectedEvaluated));
+        OnPropertyChanged(nameof(EvaluateButtonText));
+        AppServices.Logs.Log($"Sınav değerlendirmesi tamamlandı: {SelectedSubmission.StudentName} (Okul No: {SelectedSubmission.DisplayStudentNumber}, Sınav #{SelectedSubmission.ExamId})");
     }
 
     private void BuildExamPaper(Submission? submission)
@@ -141,7 +325,7 @@ public class ResultsViewModel : ObservableObject
             : $"Sınav #{submission.ExamId}";
 
         SelectedPaperSummary =
-            $"Öğrenci: {submission.StudentName}   |   Toplam Puan: {submission.Score:F1}   |   Gönderim: {submission.SubmittedAt:dd.MM.yyyy HH:mm:ss}";
+            $"Öğrenci: {submission.StudentName}   |   Okul No: {submission.DisplayStudentNumber}   |   Toplam Puan: {submission.Score:F1}   |   Gönderim: {submission.SubmittedAt:dd.MM.yyyy HH:mm:ss}";
 
         // Sınavdaki soru sırasını baz al; sınav silinmişse veya farklı soru varsa gönderimdeki cevapları da ekle
         var questionIds = new List<int>();

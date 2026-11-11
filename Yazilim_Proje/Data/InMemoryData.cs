@@ -109,6 +109,11 @@ public class InMemorySubmissionRepository : ISubmissionRepository
     public IReadOnlyList<Submission> GetAll() => _items.ToList();
     public IReadOnlyList<Submission> GetByExam(int examId) => _items.Where(s => s.ExamId == examId).ToList();
     public void Add(Submission s) { s.Id = _nextId++; _items.Add(s); }
+    public void SetEvaluated(int submissionId, bool isEvaluated)
+    {
+        var item = _items.FirstOrDefault(s => s.Id == submissionId);
+        if (item != null) item.IsEvaluated = isEvaluated;
+    }
 }
 
 public class InMemoryLogService : ILogService

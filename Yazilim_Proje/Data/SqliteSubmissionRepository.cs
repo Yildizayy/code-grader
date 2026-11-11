@@ -31,15 +31,15 @@ public class SqliteSubmissionRepository : ISubmissionRepository
             using var tx = conn.BeginTransaction();
 
             // Uzak istemciden gelen gönderimde öğrenci veya sınav yerel DB'de henüz yoksa FK hatasını önlemek için önce kaydı garantiye al
-            s.StudentId = EnsureStudentExists(conn, tx, s.StudentId, s.StudentName);
+            s.StudentId = EnsureStudentExists(conn, tx, s.StudentId, s.StudentName, s.StudentNumber);
             s.ExamId = EnsureExamExists(conn, tx, s.ExamId);
 
             Sql.Exec(conn, tx, "DELETE FROM Submissions WHERE ExamId=$e AND StudentId=$u",
                 ("$e", s.ExamId), ("$u", s.StudentId));
 
             Sql.Exec(conn, tx,
-                "INSERT INTO Submissions (ExamId, StudentId, SubmittedAt, TotalScore) VALUES ($e, $u, $t, $sc)",
-                ("$e", s.ExamId), ("$u", s.StudentId), ("$t", DbConnectionFactory.ToDb(s.SubmittedAt)), ("$sc", s.Score));
+                "INSERT INTO Submissions (ExamId, StudentId, SubmittedAt, TotalScore, IsEvaluated) VALUES ($e, $u, $t, $sc, $ev)",
+                ("$e", s.ExamId), ("$u", s.StudentId), ("$t", DbConnectionFactory.ToDb(s.SubmittedAt)), ("$sc", s.Score), ("$ev", s.IsEvaluated ? 1 : 0));
             s.Id = Sql.LastId(conn, tx);
 
             foreach (var a in s.Answers)
@@ -68,9 +68,21 @@ public class SqliteSubmissionRepository : ISubmissionRepository
         }
     }
 
-    private static int EnsureStudentExists(SqliteConnection conn, SqliteTransaction tx, int studentId, string? studentName)
+    public void SetEvaluated(int submissionId, bool isEvaluated)
+    {
+        lock (DbConnectionFactory.SyncRoot)
+        {
+            using var conn = DbConnectionFactory.Open();
+            Sql.Exec(conn, null,
+                "UPDATE Submissions SET IsEvaluated = $ev WHERE Id = $id",
+                ("$ev", isEvaluated ? 1 : 0), ("$id", submissionId));
+        }
+    }
+
+    private static int EnsureStudentExists(SqliteConnection conn, SqliteTransaction tx, int studentId, string? studentName, string? studentNumber)
     {
         string cleanName = (studentName ?? "").Trim();
+        string? cleanNumber = string.IsNullOrWhiteSpace(studentNumber) ? null : studentNumber.Trim();
 
         if (!string.IsNullOrEmpty(cleanName))
         {
@@ -79,20 +91,28 @@ public class SqliteSubmissionRepository : ISubmissionRepository
                 "SELECT Id FROM Users WHERE Id=$id AND lower(FullName)=lower($fn)",
                 ("$id", studentId), ("$fn", cleanName));
             if (exactMatch != null)
-                return Convert.ToInt32(exactMatch);
+            {
+                int matchedId = Convert.ToInt32(exactMatch);
+                UpdateMissingStudentNumber(conn, tx, matchedId, cleanNumber);
+                return matchedId;
+            }
 
             // İsimle eşleşen öğrenci var mı kontrol et
             var byName = Sql.Scalar(conn, tx,
                 "SELECT Id FROM Users WHERE lower(FullName)=lower($fn) ORDER BY Id LIMIT 1",
                 ("$fn", cleanName));
             if (byName != null)
-                return Convert.ToInt32(byName);
+            {
+                int matchedId = Convert.ToInt32(byName);
+                UpdateMissingStudentNumber(conn, tx, matchedId, cleanNumber);
+                return matchedId;
+            }
 
             // Yoksa ağdan gelen bu öğrenciyi yerel Users tablosuna ekle
             string uniqueUsername = $"ag_ogrenci_{Guid.NewGuid():N}"[..20];
             Sql.Exec(conn, tx,
-                "INSERT INTO Users (Username, PasswordHash, Salt, FullName, Role) VALUES ($u, '', '', $fn, $r)",
-                ("$u", uniqueUsername), ("$fn", cleanName), ("$r", (int)UserRole.Student));
+                "INSERT INTO Users (Username, PasswordHash, Salt, FullName, Role, ClassName) VALUES ($u, '', '', $fn, $r, $cn)",
+                ("$u", uniqueUsername), ("$fn", cleanName), ("$r", (int)UserRole.Student), ("$cn", cleanNumber));
             return Sql.LastId(conn, tx);
         }
 
@@ -103,9 +123,17 @@ public class SqliteSubmissionRepository : ISubmissionRepository
 
         string fallbackUsername = $"ag_ogrenci_{Guid.NewGuid():N}"[..20];
         Sql.Exec(conn, tx,
-            "INSERT INTO Users (Username, PasswordHash, Salt, FullName, Role) VALUES ($u, '', '', $fn, $r)",
-            ("$u", fallbackUsername), ("$fn", $"Öğrenci #{studentId}"), ("$r", (int)UserRole.Student));
+            "INSERT INTO Users (Username, PasswordHash, Salt, FullName, Role, ClassName) VALUES ($u, '', '', $fn, $r, $cn)",
+            ("$u", fallbackUsername), ("$fn", $"Öğrenci #{studentId}"), ("$r", (int)UserRole.Student), ("$cn", cleanNumber));
         return Sql.LastId(conn, tx);
+    }
+
+    private static void UpdateMissingStudentNumber(SqliteConnection conn, SqliteTransaction tx, int userId, string? studentNumber)
+    {
+        if (string.IsNullOrWhiteSpace(studentNumber)) return;
+        Sql.Exec(conn, tx,
+            "UPDATE Users SET ClassName = $cn WHERE Id = $id AND (ClassName IS NULL OR trim(ClassName) = '')",
+            ("$cn", studentNumber), ("$id", userId));
     }
 
     private static int EnsureExamExists(SqliteConnection conn, SqliteTransaction tx, int examId)
@@ -150,7 +178,7 @@ public class SqliteSubmissionRepository : ISubmissionRepository
             var byId = new Dictionary<int, Submission>();
 
             using (var cmd = Sql.Cmd(conn, null,
-                "SELECT s.Id, s.ExamId, s.StudentId, u.FullName, s.SubmittedAt, s.TotalScore " +
+                "SELECT s.Id, s.ExamId, s.StudentId, u.FullName, COALESCE(u.ClassName, ''), s.SubmittedAt, s.TotalScore, COALESCE(s.IsEvaluated, 0) " +
                 $"FROM Submissions s JOIN Users u ON u.Id = s.StudentId {where} ORDER BY s.SubmittedAt, s.Id", ps))
             using (var r = cmd.ExecuteReader())
             {
@@ -160,8 +188,10 @@ public class SqliteSubmissionRepository : ISubmissionRepository
                     {
                         Id = r.GetInt32(0), ExamId = r.GetInt32(1), StudentId = r.GetInt32(2),
                         StudentName = r.GetString(3),
-                        SubmittedAt = DbConnectionFactory.FromDb(r.GetString(4)),
-                        Score = r.GetDouble(5)
+                        StudentNumber = r.GetString(4),
+                        SubmittedAt = DbConnectionFactory.FromDb(r.GetString(5)),
+                        Score = r.GetDouble(6),
+                        IsEvaluated = r.GetInt32(7) != 0
                     };
                     list.Add(sub);
                     byId[sub.Id] = sub;

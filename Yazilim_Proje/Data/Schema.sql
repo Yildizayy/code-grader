@@ -105,6 +105,7 @@ CREATE TABLE IF NOT EXISTS Submissions (
     StudentId   INTEGER NOT NULL,
     SubmittedAt TEXT    NOT NULL,
     TotalScore  REAL    NOT NULL DEFAULT 0,
+    IsEvaluated INTEGER NOT NULL DEFAULT 0,
     UNIQUE (ExamId, StudentId),
     FOREIGN KEY (ExamId)    REFERENCES Exams(Id) ON DELETE CASCADE,
     FOREIGN KEY (StudentId) REFERENCES Users(Id) ON DELETE CASCADE

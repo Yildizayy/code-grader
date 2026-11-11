@@ -1,3 +1,5 @@
+using System.ComponentModel;
+
 namespace ProgLab.Models;
 
 public enum UserRole { Instructor, Student }
@@ -64,8 +66,12 @@ public class Question
     public override string ToString() => $"[{Type}] {Text}";
 }
 
-public class Exam
+public class Exam : INotifyPropertyChanged
 {
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private int _submittedStudentCount;
+
     public int Id { get; set; }
     public string Title { get; set; } = "";
     public int DurationMinutes { get; set; } = 30;
@@ -76,6 +82,22 @@ public class Exam
     public bool IsPublished { get; set; }
     public bool IsStarted { get; set; }
     public bool IsInstructorStarted { get; set; }
+
+    public int SubmittedStudentCount
+    {
+        get => _submittedStudentCount;
+        set
+        {
+            if (_submittedStudentCount != value)
+            {
+                _submittedStudentCount = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SubmittedStudentCount)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SubmittedStudentCountText)));
+            }
+        }
+    }
+
+    public string SubmittedStudentCountText => $"Giren Öğrenci: {SubmittedStudentCount}";
 
     public string StartModeText => IsInstructorStarted ? "Hoca Başlatır" : "Öğrenciler Başlatır";
     public string PublishStatusText => !IsPublished ? "Yayınlanmadı" : (IsStarted ? "Yayında (Başlatıldı)" : "Yayında");
@@ -124,15 +146,37 @@ public class Answer
     public EvaluationResult? Evaluation { get; set; }
 }
 
-public class Submission
+public class Submission : INotifyPropertyChanged
 {
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private bool _isEvaluated;
+
     public int Id { get; set; }
     public int ExamId { get; set; }
+    public string ExamTitle { get; set; } = "";
     public int StudentId { get; set; }
     public string StudentName { get; set; } = "";
+    public string StudentNumber { get; set; } = "";
     public DateTime SubmittedAt { get; set; } = DateTime.Now;
     public List<Answer> Answers { get; set; } = new();
     public double Score { get; set; }
+
+    public bool IsEvaluated
+    {
+        get => _isEvaluated;
+        set
+        {
+            if (_isEvaluated != value)
+            {
+                _isEvaluated = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEvaluated)));
+            }
+        }
+    }
+
+    public string DisplayStudentNumber => string.IsNullOrWhiteSpace(StudentNumber) ? "-" : StudentNumber;
+    public string ExamDisplayText => string.IsNullOrWhiteSpace(ExamTitle) ? $"Sınav #{ExamId}" : $"{ExamTitle} (#{ExamId})";
 }
 
 public class ComplexityResult

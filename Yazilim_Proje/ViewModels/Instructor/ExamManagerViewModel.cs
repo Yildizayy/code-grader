@@ -192,6 +192,10 @@ public class ExamManagerViewModel : ObservableObject
         {
             Application.Current?.Dispatcher?.InvokeAsync(RefreshConnectedStudents);
         };
+        AppServices.TcpServer.SubmissionReceived += _ =>
+        {
+            Application.Current?.Dispatcher?.InvokeAsync(() => Reload());
+        };
         _ = AppServices.Server.StartAsync(AppServices.DefaultPort);
     }
 
@@ -246,9 +250,16 @@ public class ExamManagerViewModel : ObservableObject
     private void Reload(int? selectId = null)
     {
         int? targetId = selectId ?? Selected?.Id;
+        var submissionCounts = AppServices.Submissions.GetAll()
+            .GroupBy(s => s.ExamId)
+            .ToDictionary(g => g.Key, g => g.Count());
+
         Exams.Clear();
         foreach (var e in AppServices.Exams.GetAll())
+        {
+            e.SubmittedStudentCount = submissionCounts.TryGetValue(e.Id, out int count) ? count : 0;
             Exams.Add(e);
+        }
 
         if (targetId.HasValue)
             Selected = Exams.FirstOrDefault(x => x.Id == targetId.Value);

@@ -36,6 +36,7 @@ public interface ISubmissionRepository
     IReadOnlyList<Submission> GetByExam(int examId);
     IReadOnlyList<Submission> GetAll();
     void Add(Submission s);
+    void SetEvaluated(int submissionId, bool isEvaluated);
 }
 
 public interface ILogService
