@@ -12,6 +12,7 @@ namespace ProgLab.Services;
 public static class AppServices
 {
     public const int DefaultPort = 5000;
+    public const string InstructorAccessKey = "PROGLAB2026";
     public static string ServerIp { get; set; } = "127.0.0.1";
 
     public static IAuthService Auth { get; } = new SqliteAuthService();
