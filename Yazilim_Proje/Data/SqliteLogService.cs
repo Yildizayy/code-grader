@@ -154,7 +154,10 @@ public class SqliteLogService : ILogService
                 }
                 if (ans.Evaluation != null)
                 {
-                    sb.AppendLine($"    -> Kod Analizi    : Derlendi={ans.Evaluation.Compiled}, Test={ans.Evaluation.PassedTests}/{ans.Evaluation.TotalTests}, Zaman={ans.Evaluation.Complexity?.Time}, Bellek={ans.Evaluation.Complexity?.Space}");
+                    string peakMem = ans.Evaluation.PeakMemory.HasValue
+                        ? $", Tepe Bellek={ans.Evaluation.PeakMemory.Value} bayt"
+                        : "";
+                    sb.AppendLine($"    -> Kod Analizi    : Derlendi={ans.Evaluation.Compiled}, Test={ans.Evaluation.PassedTests}/{ans.Evaluation.TotalTests}, Zaman={ans.Evaluation.Complexity?.Time}, Bellek={ans.Evaluation.Complexity?.Space}{peakMem}");
                 }
                 shortAnswerSummaries.Add($"S{i + 1}:Kod({(ans.Evaluation != null ? $"{ans.Evaluation.PassedTests}/{ans.Evaluation.TotalTests}" : "Gönderildi")})");
             }

@@ -114,6 +114,46 @@ public class InMemorySubmissionRepository : ISubmissionRepository
         var item = _items.FirstOrDefault(s => s.Id == submissionId);
         if (item != null) item.IsEvaluated = isEvaluated;
     }
+
+    public void UpdateCodeEvaluation(int submissionId, int questionId, EvaluationResult evaluation, double? updatedTotalScore = null, bool? isEvaluated = null)
+    {
+        ArgumentNullException.ThrowIfNull(evaluation);
+        var item = _items.FirstOrDefault(s => s.Id == submissionId)
+            ?? throw new InvalidOperationException($"Gönderim bulunamadı (Id: {submissionId}).");
+
+        var ans = item.Answers.FirstOrDefault(a => a.QuestionId == questionId);
+        if (ans == null)
+        {
+            ans = new Answer { QuestionId = questionId };
+            item.Answers.Add(ans);
+        }
+        ans.Evaluation = evaluation;
+
+        if (updatedTotalScore.HasValue) item.Score = updatedTotalScore.Value;
+        if (isEvaluated.HasValue) item.IsEvaluated = isEvaluated.Value;
+    }
+
+    public void UpdateSubmissionEvaluation(Submission submission)
+    {
+        ArgumentNullException.ThrowIfNull(submission);
+        var item = _items.FirstOrDefault(s => s.Id == submission.Id)
+            ?? throw new InvalidOperationException($"Gönderim bulunamadı (Id: {submission.Id}).");
+
+        item.Score = submission.Score;
+        item.IsEvaluated = submission.IsEvaluated;
+
+        foreach (var ans in submission.Answers)
+        {
+            if (ans.Evaluation == null) continue;
+            var target = item.Answers.FirstOrDefault(a => a.QuestionId == ans.QuestionId);
+            if (target == null)
+            {
+                target = new Answer { QuestionId = ans.QuestionId, Code = ans.Code ?? "" };
+                item.Answers.Add(target);
+            }
+            target.Evaluation = ans.Evaluation;
+        }
+    }
 }
 
 public class InMemoryLogService : ILogService

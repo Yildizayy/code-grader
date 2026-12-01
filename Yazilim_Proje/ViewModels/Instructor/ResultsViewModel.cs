@@ -1,8 +1,11 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Windows.Input;
+using Microsoft.Win32;
 using ProgLab.Core;
+using ProgLab.Data;
 using ProgLab.Models;
 using ProgLab.Services;
 
@@ -119,7 +122,21 @@ public class ResultsViewModel : ObservableObject
         set => Set(ref _selectedPaperSummary, value);
     }
 
+    private string _exportStatus = "";
+    public string ExportStatus
+    {
+        get => _exportStatus;
+        set
+        {
+            if (Set(ref _exportStatus, value))
+                OnPropertyChanged(nameof(HasExportStatus));
+        }
+    }
+
+    public bool HasExportStatus => !string.IsNullOrWhiteSpace(ExportStatus);
+
     public ICommand RefreshCommand { get; }
+    public ICommand ExportCsvCommand { get; }
     public ICommand MarkEvaluatedCommand { get; }
     public ICommand ClosePaperCommand { get; }
     public ICommand ClearFiltersCommand { get; }
@@ -133,6 +150,7 @@ public class ResultsViewModel : ObservableObject
         }
 
         RefreshCommand = new RelayCommand(Reload);
+        ExportCsvCommand = new RelayCommand(ExportFilteredSubmissionsToCsv);
         MarkEvaluatedCommand = new RelayCommand(MarkSelectedAsEvaluated);
         ClosePaperCommand = new RelayCommand(() => SelectedSubmission = null);
         ClearFiltersCommand = new RelayCommand(() =>
@@ -177,11 +195,11 @@ public class ResultsViewModel : ObservableObject
 
                 if (questions.Count > 0)
                 {
-                    double recalculation = AppServices.Scoring.Score(exam, questions, s.Answers, AppServices.Weights);
+                    double recalculation = AppServices.Scoring.Score(exam, questions, s.Answers, exam.Weights ?? AppServices.Weights);
                     if (Math.Abs(s.Score - recalculation) > 0.05)
                     {
                         s.Score = recalculation;
-                        try { AppServices.Submissions.Add(s); } catch { }
+                        try { AppServices.Submissions.UpdateSubmissionEvaluation(s); } catch { }
                     }
                 }
             }
@@ -449,8 +467,12 @@ public class ResultsViewModel : ObservableObject
                 if (a?.Evaluation != null)
                 {
                     var ev = a.Evaluation;
+                    string complexityPart = $"Zaman: {ev.Complexity?.Time ?? "?"}, Bellek: {ev.Complexity?.Space ?? "?"}";
+                    string memoryPart = ev.PeakMemory.HasValue
+                        ? $", Tepe Bellek: {FormatMemory(ev.PeakMemory.Value)}"
+                        : "";
                     evalSummary = ev.Compiled
-                        ? $"{ev.CompilerOutput} (Geçen Test: {ev.PassedTests}/{ev.TotalTests})"
+                        ? $"{ev.CompilerOutput} (Geçen Test: {ev.PassedTests}/{ev.TotalTests}, {complexityPart}{memoryPart})"
                         : $"Derleme Hatası: {ev.CompilerOutput}";
                 }
 
@@ -469,6 +491,66 @@ public class ResultsViewModel : ObservableObject
                 });
             }
         }
+    }
+
+    private void ExportFilteredSubmissionsToCsv()
+    {
+        if (Submissions.Count == 0)
+        {
+            ExportStatus = "Dışa aktarılacak sonuç kaydı bulunamadı.";
+            return;
+        }
+
+        var dlg = new SaveFileDialog
+        {
+            Title = "Sınav Sonuçlarını CSV Olarak Dışa Aktar",
+            Filter = "CSV Dosyası (*.csv)|*.csv",
+            FileName = $"sinav_sonuclari_{DateTime.Now:yyyyMMdd_HHmm}.csv",
+            DefaultExt = ".csv"
+        };
+
+        if (dlg.ShowDialog() != true)
+            return;
+
+        try
+        {
+            var headers = new[]
+            {
+                "Öğrenci Adı",
+                "Öğrenci No",
+                "Sınav ID",
+                "Sınav Adı",
+                "Puan",
+                "Gönderim Tarihi",
+                "Değerlendirme Durumu"
+            };
+
+            var rows = Submissions.Select(s => (IReadOnlyList<string>)new[]
+            {
+                s.StudentName,
+                s.DisplayStudentNumber,
+                s.ExamId.ToString(CultureInfo.InvariantCulture),
+                string.IsNullOrWhiteSpace(s.ExamTitle) ? $"Sınav #{s.ExamId}" : s.ExamTitle,
+                s.Score.ToString("F1", TurkishCulture),
+                s.SubmittedAt.ToString("dd.MM.yyyy HH:mm:ss", TurkishCulture),
+                s.IsEvaluated ? "Değerlendirildi" : "Beklemede"
+            });
+
+            CsvExporter.WriteCsv(dlg.FileName, headers, rows);
+            AppServices.Logs.Log($"Sınav sonuçları CSV dışa aktarıldı: {Submissions.Count} kayıt -> {Path.GetFileName(dlg.FileName)}");
+            ExportStatus = $"{Submissions.Count} sonuç CSV olarak dışa aktarıldı: {Path.GetFileName(dlg.FileName)}";
+        }
+        catch (Exception ex)
+        {
+            ExportStatus = $"CSV dışa aktarma hatası: {ex.Message}";
+        }
+    }
+
+    private static string FormatMemory(long bytes)
+    {
+        if (bytes < 1024) return $"{bytes} B";
+        if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F1} KB";
+        return $"{bytes / (1024.0 * 1024.0):F2} MB";
     }
 
     private static string FormatOption(string rawOption, int index)

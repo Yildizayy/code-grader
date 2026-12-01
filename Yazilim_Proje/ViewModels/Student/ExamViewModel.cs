@@ -311,7 +311,7 @@ public class ExamViewModel : ObservableObject
         var user = AppServices.CurrentUser!;
         var answers = Items.Select(i => i.ToAnswer()).ToList();
         var questions = Items.Select(i => i.Question).ToList();
-        var score = AppServices.Scoring.Score(_exam, questions, answers, AppServices.Weights);
+        var score = AppServices.Scoring.Score(_exam, questions, answers, _exam.Weights ?? AppServices.Weights);
         var now = DateTime.Now;
 
         var submission = new Submission
