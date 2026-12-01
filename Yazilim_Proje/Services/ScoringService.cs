@@ -31,31 +31,51 @@ public class ScoringService : IScoringService
         var qs = questions.ToList();
         if (qs.Count == 0) return 0;
 
-        double total = 0;
+        var weights = w ?? exam?.Weights ?? new ScoreWeights();
+        double wSum = weights.TestCases + weights.TimeComplexity + weights.SpaceComplexity;
+        if (wSum <= 0)
+        {
+            weights = new ScoreWeights();
+            wSum = 1.0;
+        }
+
+        double totalWeight = 0;
+        double earned = 0;
         foreach (var q in qs)
         {
+            double qPoints = (exam?.QuestionPoints != null &&
+                              exam.QuestionPoints.TryGetValue(q.Id, out var customPts) &&
+                              customPts > 0)
+                ? customPts
+                : (100.0 / qs.Count);
+            totalWeight += qPoints;
+
             var a = answers.FirstOrDefault(x => x.QuestionId == q.Id);
             if (a == null) continue;
 
+            double ratio = 0;
             switch (q.Type)
             {
                 case QuestionType.MultipleChoice:
-                    if (a.SelectedOptionIndex == q.CorrectOptionIndex) total += 1.0;
+                    if (a.SelectedOptionIndex == q.CorrectOptionIndex) ratio = 1.0;
                     break;
 
                 case QuestionType.Classic:
-                    total += CalculateClassicScore(a.Text, q.AnswerKey);
+                    ratio = CalculateClassicScore(a.Text, q.AnswerKey);
                     break;
 
                 case QuestionType.Coding when a.Evaluation is { Compiled: true } ev:
                     double tests = ev.TotalTests == 0 ? 0 : (double)ev.PassedTests / ev.TotalTests;
                     double time = ev.Complexity.Time == q.ExpectedTimeComplexity ? 1 : 0;
                     double space = ev.Complexity.Space == q.ExpectedSpaceComplexity ? 1 : 0;
-                    total += w.TestCases * tests + w.TimeComplexity * time + w.SpaceComplexity * space;
+                    ratio = Math.Clamp((weights.TestCases * tests + weights.TimeComplexity * time + weights.SpaceComplexity * space) / wSum, 0.0, 1.0);
                     break;
             }
+
+            earned += ratio * qPoints;
         }
-        return Math.Round(total / qs.Count * 100, 1);
+
+        return totalWeight <= 0 ? 0 : Math.Round(earned / totalWeight * 100, 1);
     }
 
     /// <summary>

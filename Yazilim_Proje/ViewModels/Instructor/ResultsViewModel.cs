@@ -177,7 +177,7 @@ public class ResultsViewModel : ObservableObject
 
                 if (questions.Count > 0)
                 {
-                    double recalculation = AppServices.Scoring.Score(exam, questions, s.Answers, AppServices.Weights);
+                    double recalculation = AppServices.Scoring.Score(exam, questions, s.Answers, exam.Weights ?? AppServices.Weights);
                     if (Math.Abs(s.Score - recalculation) > 0.05)
                     {
                         s.Score = recalculation;

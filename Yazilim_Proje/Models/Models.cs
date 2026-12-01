@@ -77,11 +77,16 @@ public class Exam : INotifyPropertyChanged
     public int DurationMinutes { get; set; } = 30;
     public List<int> QuestionIds { get; set; } = new();
     public List<Question> Questions { get; set; } = new();
+    public Dictionary<int, double> QuestionPoints { get; set; } = new();
+    public ScoreWeights Weights { get; set; } = new();
     public string StartTime { get; set; } = "";
     public string EndTime { get; set; } = "";
     public bool IsPublished { get; set; }
     public bool IsStarted { get; set; }
     public bool IsInstructorStarted { get; set; }
+
+    public string WeightsSummaryText =>
+        $"Ağırlık: Test %{(int)Math.Round((Weights?.TestCases ?? 0.70) * 100)} / Zaman %{(int)Math.Round((Weights?.TimeComplexity ?? 0.20) * 100)} / Bellek %{(int)Math.Round((Weights?.SpaceComplexity ?? 0.10) * 100)}";
 
     public int SubmittedStudentCount
     {

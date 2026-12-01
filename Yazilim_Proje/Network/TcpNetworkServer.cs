@@ -303,7 +303,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
 
                 if (questions.Count > 0)
                 {
-                    submission.Score = AppServices.Scoring.Score(exam, questions, submission.Answers, AppServices.Weights);
+                    submission.Score = AppServices.Scoring.Score(exam, questions, submission.Answers, exam.Weights ?? AppServices.Weights);
                 }
             }
         }
