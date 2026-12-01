@@ -49,6 +49,7 @@ public class MainViewModel : ObservableObject
             AddMenu("Sınavlar", () => new ExamManagerViewModel());
             AddMenu("Sonuçlar", () => new ResultsViewModel());
             AddMenu("Sistem Logları", () => new LogsViewModel());
+            AddMenu("Veritabanı", () => new DatabaseViewerViewModel());
         }
         else
         {
@@ -77,7 +78,7 @@ public class MainViewModel : ObservableObject
     {
         if (User.Role == UserRole.Student)
         {
-            if (vm is QuestionBankViewModel or ExamManagerViewModel or ResultsViewModel or LogsViewModel)
+            if (vm is QuestionBankViewModel or ExamManagerViewModel or ResultsViewModel or LogsViewModel or DatabaseViewerViewModel)
                 return false;
         }
         else if (User.Role == UserRole.Instructor)

@@ -1,8 +1,11 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Windows.Input;
+using Microsoft.Win32;
 using ProgLab.Core;
+using ProgLab.Data;
 using ProgLab.Models;
 using ProgLab.Services;
 
@@ -119,7 +122,21 @@ public class ResultsViewModel : ObservableObject
         set => Set(ref _selectedPaperSummary, value);
     }
 
+    private string _exportStatus = "";
+    public string ExportStatus
+    {
+        get => _exportStatus;
+        set
+        {
+            if (Set(ref _exportStatus, value))
+                OnPropertyChanged(nameof(HasExportStatus));
+        }
+    }
+
+    public bool HasExportStatus => !string.IsNullOrWhiteSpace(ExportStatus);
+
     public ICommand RefreshCommand { get; }
+    public ICommand ExportCsvCommand { get; }
     public ICommand MarkEvaluatedCommand { get; }
     public ICommand ClosePaperCommand { get; }
     public ICommand ClearFiltersCommand { get; }
@@ -133,6 +150,7 @@ public class ResultsViewModel : ObservableObject
         }
 
         RefreshCommand = new RelayCommand(Reload);
+        ExportCsvCommand = new RelayCommand(ExportFilteredSubmissionsToCsv);
         MarkEvaluatedCommand = new RelayCommand(MarkSelectedAsEvaluated);
         ClosePaperCommand = new RelayCommand(() => SelectedSubmission = null);
         ClearFiltersCommand = new RelayCommand(() =>
@@ -472,6 +490,59 @@ public class ResultsViewModel : ObservableObject
                     StatusForeground = isEmpty ? "#FFB45309" : "#FF16A34A"
                 });
             }
+        }
+    }
+
+    private void ExportFilteredSubmissionsToCsv()
+    {
+        if (Submissions.Count == 0)
+        {
+            ExportStatus = "Dışa aktarılacak sonuç kaydı bulunamadı.";
+            return;
+        }
+
+        var dlg = new SaveFileDialog
+        {
+            Title = "Sınav Sonuçlarını CSV Olarak Dışa Aktar",
+            Filter = "CSV Dosyası (*.csv)|*.csv",
+            FileName = $"sinav_sonuclari_{DateTime.Now:yyyyMMdd_HHmm}.csv",
+            DefaultExt = ".csv"
+        };
+
+        if (dlg.ShowDialog() != true)
+            return;
+
+        try
+        {
+            var headers = new[]
+            {
+                "Öğrenci Adı",
+                "Öğrenci No",
+                "Sınav ID",
+                "Sınav Adı",
+                "Puan",
+                "Gönderim Tarihi",
+                "Değerlendirme Durumu"
+            };
+
+            var rows = Submissions.Select(s => (IReadOnlyList<string>)new[]
+            {
+                s.StudentName,
+                s.DisplayStudentNumber,
+                s.ExamId.ToString(CultureInfo.InvariantCulture),
+                string.IsNullOrWhiteSpace(s.ExamTitle) ? $"Sınav #{s.ExamId}" : s.ExamTitle,
+                s.Score.ToString("F1", TurkishCulture),
+                s.SubmittedAt.ToString("dd.MM.yyyy HH:mm:ss", TurkishCulture),
+                s.IsEvaluated ? "Değerlendirildi" : "Beklemede"
+            });
+
+            CsvExporter.WriteCsv(dlg.FileName, headers, rows);
+            AppServices.Logs.Log($"Sınav sonuçları CSV dışa aktarıldı: {Submissions.Count} kayıt -> {Path.GetFileName(dlg.FileName)}");
+            ExportStatus = $"{Submissions.Count} sonuç CSV olarak dışa aktarıldı: {Path.GetFileName(dlg.FileName)}";
+        }
+        catch (Exception ex)
+        {
+            ExportStatus = $"CSV dışa aktarma hatası: {ex.Message}";
         }
     }
 

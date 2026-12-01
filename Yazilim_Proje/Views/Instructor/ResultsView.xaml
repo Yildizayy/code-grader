@@ -109,16 +109,27 @@
         <!-- Sol sütun: Tarih ve sınav filtresi ile öğrenci gönderim listesi -->
         <DockPanel Grid.Column="0">
             <DockPanel DockPanel.Dock="Top" Margin="2,0,2,12">
-                <Button DockPanel.Dock="Right"
-                        Content="Yenile"
-                        Command="{Binding RefreshCommand}"
-                        Style="{StaticResource NeuButtonStyle}"
-                        HorizontalAlignment="Right"
-                        VerticalAlignment="Center"
-                        Padding="16,8"/>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button Content="📊 CSV Dışa Aktar"
+                            Command="{Binding ExportCsvCommand}"
+                            Style="{StaticResource TealButtonStyle}"
+                            Padding="14,8"
+                            Margin="0,0,8,0"
+                            ToolTip="Listelenen sonuçları Excel uyumlu CSV dosyasına aktar"/>
+                    <Button Content="Yenile"
+                            Command="{Binding RefreshCommand}"
+                            Style="{StaticResource NeuButtonStyle}"
+                            Padding="16,8"/>
+                </StackPanel>
                 <StackPanel>
                     <TextBlock Text="Sonuçlar" FontSize="22" FontWeight="Bold" Foreground="#0F172A"/>
                     <TextBlock Text="Tarih ve sınav seçerek öğrencileri listeleyin; sınav kağıdını açmak için öğrenciye tıklayın." Foreground="#64748B" FontSize="12" Margin="0,2,0,0"/>
+                    <TextBlock Text="{Binding ExportStatus}"
+                               Visibility="{Binding HasExportStatus, Converter={StaticResource BoolToVis}}"
+                               Foreground="#0F766E"
+                               FontSize="11.5"
+                               FontWeight="SemiBold"
+                               Margin="0,3,0,0"/>
                 </StackPanel>
             </DockPanel>
 
