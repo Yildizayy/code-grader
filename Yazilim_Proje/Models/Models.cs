@@ -192,6 +192,8 @@ public class EvaluationResult
     public int PassedTests { get; set; }
     public int TotalTests { get; set; }
     public ComplexityResult Complexity { get; set; } = new();
+    /// <summary>Bayt cinsinden ölçülen en yüksek bellek kullanımı (ölçülmediyse null).</summary>
+    public long? PeakMemory { get; set; }
 }
 
 public class ScoreWeights

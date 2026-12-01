@@ -57,11 +57,7 @@ public class SqliteSubmissionRepository : ISubmissionRepository
 
                 if (a.Evaluation is { } ev)
                 {
-                    Sql.Exec(conn, tx,
-                        "INSERT INTO CodeResults (AnswerId, Compiled, PassedTests, TotalTests, TimeComplexity, SpaceComplexity, CompilerOutput) " +
-                        "VALUES ($a, $c, $p, $t, $tc, $sc, $o)",
-                        ("$a", answerId), ("$c", ev.Compiled ? 1 : 0), ("$p", ev.PassedTests), ("$t", ev.TotalTests),
-                        ("$tc", ev.Complexity?.Time ?? "?"), ("$sc", ev.Complexity?.Space ?? "?"), ("$o", ev.CompilerOutput ?? ""));
+                    UpsertCodeResult(conn, tx, answerId, ev);
                 }
             }
             tx.Commit();
@@ -77,6 +73,129 @@ public class SqliteSubmissionRepository : ISubmissionRepository
                 "UPDATE Submissions SET IsEvaluated = $ev WHERE Id = $id",
                 ("$ev", isEvaluated ? 1 : 0), ("$id", submissionId));
         }
+    }
+
+    /// <summary>
+    /// Mevcut bir gönderimdeki tek bir kodlama sorusunun değerlendirme sonucunu (ve opsiyonel olarak
+    /// toplam puan / değerlendirme durumunu) gönderim ve cevap satırlarını silmeden günceller.
+    /// </summary>
+    public void UpdateCodeEvaluation(
+        int submissionId,
+        int questionId,
+        EvaluationResult evaluation,
+        double? updatedTotalScore = null,
+        bool? isEvaluated = null)
+    {
+        ArgumentNullException.ThrowIfNull(evaluation);
+
+        lock (DbConnectionFactory.SyncRoot)
+        {
+            using var conn = DbConnectionFactory.Open();
+            using var tx = conn.BeginTransaction();
+
+            EnsureSubmissionRecordExists(conn, tx, submissionId);
+
+            int answerId = EnsureAnswerId(conn, tx, submissionId, questionId, "");
+            UpsertCodeResult(conn, tx, answerId, evaluation);
+
+            if (updatedTotalScore.HasValue && isEvaluated.HasValue)
+            {
+                Sql.Exec(conn, tx,
+                    "UPDATE Submissions SET TotalScore = $sc, IsEvaluated = $ev WHERE Id = $id",
+                    ("$sc", updatedTotalScore.Value),
+                    ("$ev", isEvaluated.Value ? 1 : 0),
+                    ("$id", submissionId));
+            }
+            else if (updatedTotalScore.HasValue)
+            {
+                Sql.Exec(conn, tx,
+                    "UPDATE Submissions SET TotalScore = $sc WHERE Id = $id",
+                    ("$sc", updatedTotalScore.Value),
+                    ("$id", submissionId));
+            }
+            else if (isEvaluated.HasValue)
+            {
+                Sql.Exec(conn, tx,
+                    "UPDATE Submissions SET IsEvaluated = $ev WHERE Id = $id",
+                    ("$ev", isEvaluated.Value ? 1 : 0),
+                    ("$id", submissionId));
+            }
+
+            tx.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Mevcut gönderimin toplam puanını, değerlendirme durumunu ve cevaplarındaki kod değerlendirme
+    /// sonuçlarını Submission.Id değerini koruyarak yerinde günceller.
+    /// </summary>
+    public void UpdateSubmissionEvaluation(Submission submission)
+    {
+        ArgumentNullException.ThrowIfNull(submission);
+
+        lock (DbConnectionFactory.SyncRoot)
+        {
+            using var conn = DbConnectionFactory.Open();
+            using var tx = conn.BeginTransaction();
+
+            EnsureSubmissionRecordExists(conn, tx, submission.Id);
+
+            Sql.Exec(conn, tx,
+                "UPDATE Submissions SET TotalScore = $sc, IsEvaluated = $ev WHERE Id = $id",
+                ("$sc", submission.Score),
+                ("$ev", submission.IsEvaluated ? 1 : 0),
+                ("$id", submission.Id));
+
+            foreach (var a in submission.Answers)
+            {
+                if (a.Evaluation is not { } ev) continue;
+
+                int answerId = EnsureAnswerId(conn, tx, submission.Id, a.QuestionId, a.Code ?? "");
+                UpsertCodeResult(conn, tx, answerId, ev);
+            }
+
+            tx.Commit();
+        }
+    }
+
+    private static void EnsureSubmissionRecordExists(SqliteConnection conn, SqliteTransaction tx, int submissionId)
+    {
+        if (Sql.Scalar(conn, tx, "SELECT Id FROM Submissions WHERE Id = $id", ("$id", submissionId)) == null)
+            throw new InvalidOperationException($"Gönderim bulunamadı (Id: {submissionId}).");
+    }
+
+    private static int EnsureAnswerId(SqliteConnection conn, SqliteTransaction tx, int submissionId, int questionId, string initialCode)
+    {
+        var existing = Sql.Scalar(conn, tx,
+            "SELECT Id FROM Answers WHERE SubmissionId = $s AND QuestionId = $q",
+            ("$s", submissionId), ("$q", questionId));
+        if (existing != null)
+            return Convert.ToInt32(existing);
+
+        EnsureQuestionExists(conn, tx, questionId);
+        Sql.Exec(conn, tx,
+            "INSERT INTO Answers (SubmissionId, QuestionId, SelectedOptionId, TextAnswer, Code) VALUES ($s, $q, NULL, '', $c)",
+            ("$s", submissionId), ("$q", questionId), ("$c", initialCode));
+        return Sql.LastId(conn, tx);
+    }
+
+    private static void UpsertCodeResult(SqliteConnection conn, SqliteTransaction tx, int answerId, EvaluationResult ev)
+    {
+        Sql.Exec(conn, tx,
+            "INSERT INTO CodeResults (AnswerId, Compiled, PassedTests, TotalTests, TimeComplexity, SpaceComplexity, PeakMemory, CompilerOutput) " +
+            "VALUES ($a, $c, $p, $t, $tc, $sc, $pm, $o) " +
+            "ON CONFLICT(AnswerId) DO UPDATE SET " +
+            "Compiled = excluded.Compiled, PassedTests = excluded.PassedTests, TotalTests = excluded.TotalTests, " +
+            "TimeComplexity = excluded.TimeComplexity, SpaceComplexity = excluded.SpaceComplexity, " +
+            "PeakMemory = excluded.PeakMemory, CompilerOutput = excluded.CompilerOutput",
+            ("$a", answerId),
+            ("$c", ev.Compiled ? 1 : 0),
+            ("$p", ev.PassedTests),
+            ("$t", ev.TotalTests),
+            ("$tc", ev.Complexity?.Time ?? "?"),
+            ("$sc", ev.Complexity?.Space ?? "?"),
+            ("$pm", (object?)ev.PeakMemory),
+            ("$o", ev.CompilerOutput ?? ""));
     }
 
     private static int EnsureStudentExists(SqliteConnection conn, SqliteTransaction tx, int studentId, string? studentName, string? studentNumber)
@@ -203,7 +322,7 @@ public class SqliteSubmissionRepository : ISubmissionRepository
                 "SELECT a.SubmissionId, a.QuestionId, a.TextAnswer, a.Code, " +
                 "  CASE WHEN a.SelectedOptionId IS NULL THEN -1 ELSE " +
                 "    (SELECT COUNT(*) FROM QuestionOptions o WHERE o.QuestionId = a.QuestionId AND o.Id < a.SelectedOptionId) END, " +
-                "  cr.AnswerId, cr.Compiled, cr.PassedTests, TotalTests, cr.TimeComplexity, cr.SpaceComplexity, cr.CompilerOutput " +
+                "  cr.AnswerId, cr.Compiled, cr.PassedTests, cr.TotalTests, cr.TimeComplexity, cr.SpaceComplexity, cr.PeakMemory, cr.CompilerOutput " +
                 "FROM Answers a LEFT JOIN CodeResults cr ON cr.AnswerId = a.Id " +
                 $"WHERE a.SubmissionId IN (SELECT s.Id FROM Submissions s {where}) ORDER BY a.Id", ps))
             using (var r = cmd.ExecuteReader())
@@ -219,9 +338,12 @@ public class SqliteSubmissionRepository : ISubmissionRepository
                     {
                         answer.Evaluation = new EvaluationResult
                         {
-                            Compiled = r.GetInt32(6) == 1, PassedTests = r.GetInt32(7), TotalTests = r.GetInt32(8),
+                            Compiled = r.GetInt32(6) == 1,
+                            PassedTests = r.GetInt32(7),
+                            TotalTests = r.GetInt32(8),
                             Complexity = new ComplexityResult { Time = r.GetString(9), Space = r.GetString(10) },
-                            CompilerOutput = r.GetString(11)
+                            PeakMemory = r.IsDBNull(11) ? null : r.GetInt64(11),
+                            CompilerOutput = r.GetString(12)
                         };
                     }
                     byId[r.GetInt32(0)].Answers.Add(answer);

@@ -181,7 +181,7 @@ public class ResultsViewModel : ObservableObject
                     if (Math.Abs(s.Score - recalculation) > 0.05)
                     {
                         s.Score = recalculation;
-                        try { AppServices.Submissions.Add(s); } catch { }
+                        try { AppServices.Submissions.UpdateSubmissionEvaluation(s); } catch { }
                     }
                 }
             }
@@ -449,8 +449,12 @@ public class ResultsViewModel : ObservableObject
                 if (a?.Evaluation != null)
                 {
                     var ev = a.Evaluation;
+                    string complexityPart = $"Zaman: {ev.Complexity?.Time ?? "?"}, Bellek: {ev.Complexity?.Space ?? "?"}";
+                    string memoryPart = ev.PeakMemory.HasValue
+                        ? $", Tepe Bellek: {FormatMemory(ev.PeakMemory.Value)}"
+                        : "";
                     evalSummary = ev.Compiled
-                        ? $"{ev.CompilerOutput} (Geçen Test: {ev.PassedTests}/{ev.TotalTests})"
+                        ? $"{ev.CompilerOutput} (Geçen Test: {ev.PassedTests}/{ev.TotalTests}, {complexityPart}{memoryPart})"
                         : $"Derleme Hatası: {ev.CompilerOutput}";
                 }
 
@@ -469,6 +473,13 @@ public class ResultsViewModel : ObservableObject
                 });
             }
         }
+    }
+
+    private static string FormatMemory(long bytes)
+    {
+        if (bytes < 1024) return $"{bytes} B";
+        if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F1} KB";
+        return $"{bytes / (1024.0 * 1024.0):F2} MB";
     }
 
     private static string FormatOption(string rawOption, int index)
