@@ -233,6 +233,25 @@ public class ExamViewModel : ObservableObject
     private string _remainingText = "";
     public string RemainingText { get => _remainingText; set => Set(ref _remainingText, value); }
 
+    private bool _isTimeExpiredLocked;
+    public bool IsTimeExpiredLocked
+    {
+        get => _isTimeExpiredLocked;
+        private set
+        {
+            if (Set(ref _isTimeExpiredLocked, value))
+            {
+                OnPropertyChanged(nameof(CanEditAnswers));
+                OnPropertyChanged(nameof(BottomStatusText));
+            }
+        }
+    }
+
+    public bool CanEditAnswers => !IsTimeExpiredLocked;
+    public string BottomStatusText => IsTimeExpiredLocked
+        ? "⏰ Süreniz doldu! Cevap alanları kilitlendi. Teslim etmek için 'Sınavı Bitir ve Gönder' butonuna basın."
+        : "Sınavı tamamladığınızda tüm yanıtlarınız sunucuya iletilir.";
+
     public ICommand SubmitCommand { get; }
     public ICommand NextCommand { get; }
     public ICommand PreviousCommand { get; }
@@ -290,7 +309,20 @@ public class ExamViewModel : ObservableObject
             }
 
             UpdateRemainingText();
-            if (_remaining <= TimeSpan.Zero) await SubmitAsync(auto: true);
+            if (_remaining <= TimeSpan.Zero)
+            {
+                _timer.Stop();
+                if (_exam.AutoSubmitOnTimeout)
+                {
+                    await SubmitAsync(auto: true);
+                }
+                else if (!IsTimeExpiredLocked)
+                {
+                    IsTimeExpiredLocked = true;
+                    RemainingText = "Süre doldu (00:00)";
+                    AppServices.Logs.Log($"Sınav süresi doldu (cevaplar kilitlendi, manuel gönderim bekleniyor): [Öğrenci: {AppServices.CurrentUser?.Username}] [Sınav: {_exam.Title}]");
+                }
+            }
         };
         _timer.Start();
     }

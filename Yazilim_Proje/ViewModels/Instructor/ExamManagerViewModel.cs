@@ -117,6 +117,13 @@ public class ExamManagerViewModel : ObservableObject
         }
     }
 
+    private bool _autoSubmitOnTimeout = true;
+    public bool AutoSubmitOnTimeout
+    {
+        get => _autoSubmitOnTimeout;
+        set => Set(ref _autoSubmitOnTimeout, value);
+    }
+
     private Exam? _selected;
     public Exam? Selected
     {
@@ -364,6 +371,7 @@ public class ExamManagerViewModel : ObservableObject
             : Selected.EndTime;
         NewDuration = Selected.DurationMinutes;
         IsInstructorStarted = Selected.IsInstructorStarted;
+        AutoSubmitOnTimeout = Selected.AutoSubmitOnTimeout;
         WeightTestsPercent = Math.Round((Selected.Weights?.TestCases ?? 0.70) * 100, 1);
         WeightTimePercent = Math.Round((Selected.Weights?.TimeComplexity ?? 0.20) * 100, 1);
         WeightSpacePercent = Math.Round((Selected.Weights?.SpaceComplexity ?? 0.10) * 100, 1);
@@ -397,6 +405,7 @@ public class ExamManagerViewModel : ObservableObject
         NewEndTime = DateTime.Now.AddMinutes(30).ToString("HH:mm");
         NewDuration = 30;
         IsInstructorStarted = true;
+        AutoSubmitOnTimeout = true;
         WeightTestsPercent = 70;
         WeightTimePercent = 20;
         WeightSpacePercent = 10;
@@ -471,6 +480,7 @@ public class ExamManagerViewModel : ObservableObject
                 StartTime = startTs.ToString(@"hh\:mm"),
                 EndTime = endTs.ToString(@"hh\:mm"),
                 IsInstructorStarted = IsInstructorStarted,
+                AutoSubmitOnTimeout = AutoSubmitOnTimeout,
                 IsPublished = existingExam?.IsPublished ?? false,
                 IsStarted = existingExam?.IsStarted ?? false,
                 QuestionIds = ids,
