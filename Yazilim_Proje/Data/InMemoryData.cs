@@ -5,8 +5,8 @@ using ProgLab.Services;
 
 namespace ProgLab.Data;
 
-// Testler ve veritabanı olmadan hızlı prototipleme için bellek içi sahte servis uygulamaları.
-// Canlı uygulamada AppServices üzerinden SQLite tabanlı sınıflar kullanılır.
+// KİŞİ 1: Bu dosyadaki InMemory sınıfları PROTOTİP içindir.
+// TODO(Kişi 1): SQLite/SQL Server tabanlı Repository sınıflarıyla değiştir (arayüzler aynı kalacak).
 
 public static class Hasher
 {
@@ -109,51 +109,6 @@ public class InMemorySubmissionRepository : ISubmissionRepository
     public IReadOnlyList<Submission> GetAll() => _items.ToList();
     public IReadOnlyList<Submission> GetByExam(int examId) => _items.Where(s => s.ExamId == examId).ToList();
     public void Add(Submission s) { s.Id = _nextId++; _items.Add(s); }
-    public void SetEvaluated(int submissionId, bool isEvaluated)
-    {
-        var item = _items.FirstOrDefault(s => s.Id == submissionId);
-        if (item != null) item.IsEvaluated = isEvaluated;
-    }
-
-    public void UpdateCodeEvaluation(int submissionId, int questionId, EvaluationResult evaluation, double? updatedTotalScore = null, bool? isEvaluated = null)
-    {
-        ArgumentNullException.ThrowIfNull(evaluation);
-        var item = _items.FirstOrDefault(s => s.Id == submissionId)
-            ?? throw new InvalidOperationException($"Gönderim bulunamadı (Id: {submissionId}).");
-
-        var ans = item.Answers.FirstOrDefault(a => a.QuestionId == questionId);
-        if (ans == null)
-        {
-            ans = new Answer { QuestionId = questionId };
-            item.Answers.Add(ans);
-        }
-        ans.Evaluation = evaluation;
-
-        if (updatedTotalScore.HasValue) item.Score = updatedTotalScore.Value;
-        if (isEvaluated.HasValue) item.IsEvaluated = isEvaluated.Value;
-    }
-
-    public void UpdateSubmissionEvaluation(Submission submission)
-    {
-        ArgumentNullException.ThrowIfNull(submission);
-        var item = _items.FirstOrDefault(s => s.Id == submission.Id)
-            ?? throw new InvalidOperationException($"Gönderim bulunamadı (Id: {submission.Id}).");
-
-        item.Score = submission.Score;
-        item.IsEvaluated = submission.IsEvaluated;
-
-        foreach (var ans in submission.Answers)
-        {
-            if (ans.Evaluation == null) continue;
-            var target = item.Answers.FirstOrDefault(a => a.QuestionId == ans.QuestionId);
-            if (target == null)
-            {
-                target = new Answer { QuestionId = ans.QuestionId, Code = ans.Code ?? "" };
-                item.Answers.Add(target);
-            }
-            target.Evaluation = ans.Evaluation;
-        }
-    }
 }
 
 public class InMemoryLogService : ILogService

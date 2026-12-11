@@ -14,8 +14,11 @@ using ProgLab.Services;
 namespace ProgLab.ViewModels.Instructor;
 
 /// <summary>
-/// Eğitmenin sistem olay kayıtlarını ve toplanan öğrenci cevap günlüklerini inceleyip
-/// filtreleyebildiği, ayrıca ham .log dosyalarını açabildiği ekran ViewModel'i.
+/// Eğitmen Log ve Merkezi Cevap Toplama Yönetimi ViewModel'i (Kişi 1).
+/// - Öğrencilerin sınav gönderim tarih/saatleri ve toplanan cevap özetlerinin listelenmesi
+/// - Giriş / çıkış, ağ bağlantısı, soru ve sınav işlemleri
+/// - Arama ve "Sadece Sınav Gönderimleri" filtreleme
+/// - Fiziksel proglab.log ve cevap_toplama.log dosyalarını doğrudan açma ve klasörünü gösterme
 /// </summary>
 public class LogsViewModel : ObservableObject
 {
@@ -91,6 +94,7 @@ public class LogsViewModel : ObservableObject
 
     public LogsViewModel()
     {
+        // Rol Güvenlik Kontrolü: Yalnızca eğitmen erişebilir
         if (AppServices.CurrentUser != null && AppServices.CurrentUser.Role != UserRole.Instructor)
         {
             AppServices.Logs.Log($"Yetkisiz erişim engellendi: '{AppServices.CurrentUser.Username}' Sistem Loglarına erişmeye çalıştı!");
@@ -103,7 +107,7 @@ public class LogsViewModel : ObservableObject
         OpenLogFolderCommand = new RelayCommand(OpenLogFolder);
         ClearFilterCommand = new RelayCommand(ClearFilter);
 
-        // Yeni sınav gönderimi geldikçe log listesini arka plandan UI thread'ine aktararak yenile
+        // Ağ üzerinden yeni öğrenci cevabı toplandığında log ekranını canlı güncelle
         AppServices.TcpServer.SubmissionReceived += _ =>
         {
             Application.Current?.Dispatcher?.InvokeAsync(Reload);

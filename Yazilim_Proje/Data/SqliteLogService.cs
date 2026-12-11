@@ -10,8 +10,10 @@ using ProgLab.Services;
 namespace ProgLab.Data;
 
 /// <summary>
-/// Sistem olaylarını ve sınav gönderim özetlerini hem SQLite Logs tablosuna hem de
-/// %LocalAppData%\ProgLab\logs altındaki proglab.log ve cevap_toplama.log dosyalarına kaydeder.
+/// Olay kayıtları ve Merkezi Cevap Toplama Log servisi (SQLite + Fiziksel Dosyalar - Kişi 1).
+/// 1. SQLite: Logs tablosuna kaydeder (Id, Time, UserId, Action, Detail).
+/// 2. Sistem Log Dosyası: %LocalAppData%\ProgLab\logs\proglab.log
+/// 3. Merkezi Cevap Toplama Log Dosyası: %LocalAppData%\ProgLab\logs\cevap_toplama.log
 /// </summary>
 public class SqliteLogService : ILogService
 {
@@ -32,8 +34,8 @@ public class SqliteLogService : ILogService
     }
 
     /// <summary>
-    /// Mesaj içinde ':' varsa öncesini işlem başlığı (Action), sonrasını detay (Detail) olarak ayırıp
-    /// aktif kullanıcının kimliğiyle veritabanına ve log dosyasına yazar.
+    /// ILogService sözleşmesi: Gelen metni varsa ikiye ayırır (Action ve Detail),
+    /// sisteme o an giriş yapmış kullanıcının (AppServices.CurrentUser) Id'siyle hem SQLite'a hem log dosyasına yazar.
     /// </summary>
     public void Log(string message)
     {
@@ -64,6 +66,7 @@ public class SqliteLogService : ILogService
     {
         var logTime = time ?? DateTime.Now;
 
+        // 1. SQLite Veritabanına Yaz
         lock (DbConnectionFactory.SyncRoot)
         {
             try
@@ -78,10 +81,11 @@ public class SqliteLogService : ILogService
             }
             catch
             {
-                // Veritabanı logu yazılamazsa oturum/sınav akışı kesintiye uğramamalı
+                // DB loglama hatası ana akışı engellememeli
             }
         }
 
+        // 2. Fiziksel Metin Log Dosyasına Yaz
         AppendToFile(logTime, userId, action, detail);
     }
 
@@ -154,10 +158,7 @@ public class SqliteLogService : ILogService
                 }
                 if (ans.Evaluation != null)
                 {
-                    string peakMem = ans.Evaluation.PeakMemory.HasValue
-                        ? $", Tepe Bellek={ans.Evaluation.PeakMemory.Value} bayt"
-                        : "";
-                    sb.AppendLine($"    -> Kod Analizi    : Derlendi={ans.Evaluation.Compiled}, Test={ans.Evaluation.PassedTests}/{ans.Evaluation.TotalTests}, Zaman={ans.Evaluation.Complexity?.Time}, Bellek={ans.Evaluation.Complexity?.Space}{peakMem}");
+                    sb.AppendLine($"    -> Kod Analizi    : Derlendi={ans.Evaluation.Compiled}, Test={ans.Evaluation.PassedTests}/{ans.Evaluation.TotalTests}, Zaman={ans.Evaluation.Complexity?.Time}, Bellek={ans.Evaluation.Complexity?.Space}");
                 }
                 shortAnswerSummaries.Add($"S{i + 1}:Kod({(ans.Evaluation != null ? $"{ans.Evaluation.PassedTests}/{ans.Evaluation.TotalTests}" : "Gönderildi")})");
             }
@@ -225,7 +226,7 @@ public class SqliteLogService : ILogService
             }
             if (!File.Exists(LogFilePath))
             {
-                File.WriteAllText(LogFilePath, $"# ProgLab Sistem Olay Günlüğü ({DateTime.Now:yyyy-MM-dd HH:mm:ss}){Environment.NewLine}", Encoding.UTF8);
+                File.WriteAllText(LogFilePath, $"# LabRat Sistem Olay Günlüğü ({DateTime.Now:yyyy-MM-dd HH:mm:ss}){Environment.NewLine}", Encoding.UTF8);
             }
 
             var ansDir = Path.GetDirectoryName(AnswerCollectionLogFilePath);
@@ -235,7 +236,7 @@ public class SqliteLogService : ILogService
             }
             if (!File.Exists(AnswerCollectionLogFilePath))
             {
-                File.WriteAllText(AnswerCollectionLogFilePath, $"# ProgLab Merkezi Öğrenci Cevap Toplama Günlüğü ({DateTime.Now:yyyy-MM-dd HH:mm:ss}){Environment.NewLine}{Environment.NewLine}", Encoding.UTF8);
+                File.WriteAllText(AnswerCollectionLogFilePath, $"# LabRat Merkezi Öğrenci Cevap Toplama Günlüğü ({DateTime.Now:yyyy-MM-dd HH:mm:ss}){Environment.NewLine}{Environment.NewLine}", Encoding.UTF8);
             }
         }
         catch { }

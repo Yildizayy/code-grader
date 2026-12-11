@@ -1,6 +1,6 @@
-using System.ComponentModel;
-
 namespace ProgLab.Models;
+
+// ORTAK MODELLER: Bu dosyayı değiştirmeden önce ekibe haber verin (Pull Request açın).
 
 public enum UserRole { Instructor, Student }
 
@@ -30,17 +30,17 @@ public class Question
     public string Category { get; set; } = "";
     public string Text { get; set; } = "";
 
-    // Çoktan seçmeli soru seçenekleri
+    // Çoktan seçmeli
     public List<string> Options { get; set; } = new();
     public int CorrectOptionIndex { get; set; }
 
-    // Klasik sorular için beklenen metin, kodlama soruları için referans çözüm kodu
+    // Klasik soru / Kodlama sorusu cevap anahtarı metni
     public string AnswerKey { get; set; } = "";
 
-    // Kodlama sorusu test senaryoları ve beklenen karmaşıklık sınırları
+    // Kodlama sorusu (FİNAL)
     public List<TestCase> TestCases { get; set; } = new();
-    public string ExpectedTimeComplexity { get; set; } = "";   // Örn. "O(n log n)"
-    public string ExpectedSpaceComplexity { get; set; } = "";  // Örn. "O(n)"
+    public string ExpectedTimeComplexity { get; set; } = "";   // örn. "O(n log n)"
+    public string ExpectedSpaceComplexity { get; set; } = "";  // örn. "O(n)"
 
     public string DisplayText
     {
@@ -66,43 +66,21 @@ public class Question
     public override string ToString() => $"[{Type}] {Text}";
 }
 
-public class Exam : INotifyPropertyChanged
+public class Exam
 {
-    public event PropertyChangedEventHandler? PropertyChanged;
-
-    private int _submittedStudentCount;
-
     public int Id { get; set; }
     public string Title { get; set; } = "";
     public int DurationMinutes { get; set; } = 30;
     public List<int> QuestionIds { get; set; } = new();
     public List<Question> Questions { get; set; } = new();
-    public Dictionary<int, double> QuestionPoints { get; set; } = new();
-    public ScoreWeights Weights { get; set; } = new();
     public string StartTime { get; set; } = "";
     public string EndTime { get; set; } = "";
     public bool IsPublished { get; set; }
     public bool IsStarted { get; set; }
     public bool IsInstructorStarted { get; set; }
 
-    public string WeightsSummaryText =>
-        $"Ağırlık: Test %{(int)Math.Round((Weights?.TestCases ?? 0.70) * 100)} / Zaman %{(int)Math.Round((Weights?.TimeComplexity ?? 0.20) * 100)} / Bellek %{(int)Math.Round((Weights?.SpaceComplexity ?? 0.10) * 100)}";
-
-    public int SubmittedStudentCount
-    {
-        get => _submittedStudentCount;
-        set
-        {
-            if (_submittedStudentCount != value)
-            {
-                _submittedStudentCount = value;
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SubmittedStudentCount)));
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SubmittedStudentCountText)));
-            }
-        }
-    }
-
-    public string SubmittedStudentCountText => $"Giren Öğrenci: {SubmittedStudentCount}";
+    /// <summary>Kodlama soruları için eğitmenin bu sınava özel belirlediği puan ağırlıkları (Exams.Weight* sütunları).</summary>
+    public ScoreWeights Weights { get; set; } = new();
 
     public string StartModeText => IsInstructorStarted ? "Hoca Başlatır" : "Öğrenciler Başlatır";
     public string PublishStatusText => !IsPublished ? "Yayınlanmadı" : (IsStarted ? "Yayında (Başlatıldı)" : "Yayında");
@@ -110,15 +88,12 @@ public class Exam : INotifyPropertyChanged
         ? $"{StartTime} - {EndTime}"
         : $"{DurationMinutes} dk";
 
-    public bool IsExpired => CalculateRemainingTime(DateTime.Now) <= TimeSpan.Zero;
-    public bool CanStudentClickStart => !IsExpired && (!IsInstructorStarted || IsStarted);
-    public string StudentActionText => IsExpired
-        ? "Süresi Doldu ⏳"
-        : (IsInstructorStarted && !IsStarted ? "Hoca Başlatacak (Bekleniyor)" : "Sınava Başla 🚀");
+    public bool CanStudentClickStart => !IsInstructorStarted || IsStarted;
+    public string StudentActionText => IsInstructorStarted && !IsStarted ? "Hoca Başlatacak (Bekleniyor)" : "Sınava Başla 🚀";
 
     /// <summary>
-    /// Sınavın planlanan bitiş saatine göre öğrencinin kalan süresini hesaplar; geç katılan öğrenciler
-    /// bitiş saatini aşmayacak şekilde yalnızca kalan süre kadar sınavda kalır.
+    /// Başlangıç ve bitiş saatine göre öğrencinin kalan sınav süresini hesaplar.
+    /// Örn: 14:00 - 14:30 (30 dk) sınavına 14:10'da (10 dk geç) giren öğrencinin 20 dk süresi kalır.
     /// </summary>
     public TimeSpan CalculateRemainingTime(DateTime now)
     {
@@ -151,37 +126,15 @@ public class Answer
     public EvaluationResult? Evaluation { get; set; }
 }
 
-public class Submission : INotifyPropertyChanged
+public class Submission
 {
-    public event PropertyChangedEventHandler? PropertyChanged;
-
-    private bool _isEvaluated;
-
     public int Id { get; set; }
     public int ExamId { get; set; }
-    public string ExamTitle { get; set; } = "";
     public int StudentId { get; set; }
     public string StudentName { get; set; } = "";
-    public string StudentNumber { get; set; } = "";
     public DateTime SubmittedAt { get; set; } = DateTime.Now;
     public List<Answer> Answers { get; set; } = new();
     public double Score { get; set; }
-
-    public bool IsEvaluated
-    {
-        get => _isEvaluated;
-        set
-        {
-            if (_isEvaluated != value)
-            {
-                _isEvaluated = value;
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEvaluated)));
-            }
-        }
-    }
-
-    public string DisplayStudentNumber => string.IsNullOrWhiteSpace(StudentNumber) ? "-" : StudentNumber;
-    public string ExamDisplayText => string.IsNullOrWhiteSpace(ExamTitle) ? $"Sınav #{ExamId}" : $"{ExamTitle} (#{ExamId})";
 }
 
 public class ComplexityResult
@@ -197,8 +150,6 @@ public class EvaluationResult
     public int PassedTests { get; set; }
     public int TotalTests { get; set; }
     public ComplexityResult Complexity { get; set; } = new();
-    /// <summary>Bayt cinsinden ölçülen en yüksek bellek kullanımı (ölçülmediyse null).</summary>
-    public long? PeakMemory { get; set; }
 }
 
 public class ScoreWeights

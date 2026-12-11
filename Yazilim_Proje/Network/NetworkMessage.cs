@@ -43,6 +43,6 @@ public class ConnectedStudentInfo
     public string DisplayNumber => string.IsNullOrWhiteSpace(StudentNumber) ? "Belirtilmedi" : StudentNumber;
     public string ConnectedTimeText => $"{ConnectedAt:HH:mm:ss} • {IpOnly}";
     public string StatusText => HasSubmitted ? "Teslim Etti ✅" : "Aktif / Bekliyor";
-    public string StatusBackground => HasSubmitted ? "#DCFCE7" : "#EFF6FF";
-    public string StatusForeground => HasSubmitted ? "#15803D" : "#1D4ED8";
+    public string StatusBackground => HasSubmitted ? "#D3EEDD" : "#D6E3F2";
+    public string StatusForeground => HasSubmitted ? "#1E8A4F" : "#2B67A8";
 }

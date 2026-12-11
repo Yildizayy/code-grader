@@ -11,8 +11,6 @@ namespace ProgLab.ViewModels.Instructor;
 public class SelectableQuestion : ObservableObject
 {
     private bool _isSelected;
-    private double _points = 10;
-
     public Question Question { get; }
     public bool IsSelected
     {
@@ -20,23 +18,15 @@ public class SelectableQuestion : ObservableObject
         set => Set(ref _isSelected, value);
     }
 
-    public double Points
-    {
-        get => _points;
-        set => Set(ref _points, value);
-    }
-
-    public SelectableQuestion(Question q, bool isSelected = false, double points = 10)
+    public SelectableQuestion(Question q, bool isSelected = false)
     {
         Question = q;
         _isSelected = isSelected;
-        _points = points;
     }
 }
 
 /// <summary>
-/// Eğitmenin sınav oluşturma, düzenleme, ağ üzerinden yayınlama/başlatma
-/// ve bağlı öğrencileri anlık izleme işlemlerini yöneten ViewModel.
+/// KİŞİ 3: Sınav Oluşturma, Düzenleme, Yayınlama, Başlatma ve Bağlı Öğrencileri Canlı İzleme.
 /// </summary>
 public class ExamManagerViewModel : ObservableObject
 {
@@ -96,6 +86,54 @@ public class ExamManagerViewModel : ObservableObject
     private int _newDuration = 30;
     public int NewDuration { get => _newDuration; set => Set(ref _newDuration, value); }
 
+    // Kodlama soruları puan ağırlıkları (yüzde olarak; toplamı 100 olmalı)
+    private string _weightTestsPercent = "70";
+    public string WeightTestsPercent { get => _weightTestsPercent; set { if (Set(ref _weightTestsPercent, value)) OnWeightsChanged(); } }
+
+    private string _weightTimePercent = "20";
+    public string WeightTimePercent { get => _weightTimePercent; set { if (Set(ref _weightTimePercent, value)) OnWeightsChanged(); } }
+
+    private string _weightSpacePercent = "10";
+    public string WeightSpacePercent { get => _weightSpacePercent; set { if (Set(ref _weightSpacePercent, value)) OnWeightsChanged(); } }
+
+    public bool AreWeightsValid => TryReadWeights(out _);
+    public string WeightSumText
+    {
+        get
+        {
+            int? a = ParsePercent(WeightTestsPercent), b = ParsePercent(WeightTimePercent), c = ParsePercent(WeightSpacePercent);
+            if (a == null || b == null || c == null) return "Ağırlıklar 0 ile 100 arasında tam sayı olmalı";
+            int sum = a.Value + b.Value + c.Value;
+            return sum == 100 ? "Toplam %100 ✓" : $"Toplam %{sum} — 100 olmalı";
+        }
+    }
+
+    private void OnWeightsChanged()
+    {
+        OnPropertyChanged(nameof(WeightSumText));
+        OnPropertyChanged(nameof(AreWeightsValid));
+    }
+
+    private static int? ParsePercent(string? text)
+        => int.TryParse(text?.Trim().TrimStart('%'), out var v) && v >= 0 && v <= 100 ? v : null;
+
+    private bool TryReadWeights(out ScoreWeights weights)
+    {
+        weights = new ScoreWeights();
+        int? a = ParsePercent(WeightTestsPercent), b = ParsePercent(WeightTimePercent), c = ParsePercent(WeightSpacePercent);
+        if (a == null || b == null || c == null || a + b + c != 100) return false;
+        weights = new ScoreWeights { TestCases = a.Value / 100.0, TimeComplexity = b.Value / 100.0, SpaceComplexity = c.Value / 100.0 };
+        return true;
+    }
+
+    private void SetWeightFields(ScoreWeights? w)
+    {
+        w ??= new ScoreWeights();
+        WeightTestsPercent = ((int)Math.Round(w.TestCases * 100)).ToString();
+        WeightTimePercent = ((int)Math.Round(w.TimeComplexity * 100)).ToString();
+        WeightSpacePercent = ((int)Math.Round(w.SpaceComplexity * 100)).ToString();
+    }
+
     private bool _isInstructorStarted = true;
     public bool IsInstructorStarted
     {
@@ -132,6 +170,7 @@ public class ExamManagerViewModel : ObservableObject
 
     public bool HasSelectedExam => Selected != null;
 
+    // Düzenleme (Edit) Durumu
     private bool _isEditMode;
     public bool IsEditMode
     {
@@ -151,54 +190,8 @@ public class ExamManagerViewModel : ObservableObject
 
     private int _editingExamId;
 
-    private double _weightTestsPercent = 70;
-    public double WeightTestsPercent
-    {
-        get => _weightTestsPercent;
-        set
-        {
-            if (Set(ref _weightTestsPercent, value))
-            {
-                OnPropertyChanged(nameof(WeightsTotalPercent));
-                OnPropertyChanged(nameof(WeightsTotalSummary));
-            }
-        }
-    }
-
-    private double _weightTimePercent = 20;
-    public double WeightTimePercent
-    {
-        get => _weightTimePercent;
-        set
-        {
-            if (Set(ref _weightTimePercent, value))
-            {
-                OnPropertyChanged(nameof(WeightsTotalPercent));
-                OnPropertyChanged(nameof(WeightsTotalSummary));
-            }
-        }
-    }
-
-    private double _weightSpacePercent = 10;
-    public double WeightSpacePercent
-    {
-        get => _weightSpacePercent;
-        set
-        {
-            if (Set(ref _weightSpacePercent, value))
-            {
-                OnPropertyChanged(nameof(WeightsTotalPercent));
-                OnPropertyChanged(nameof(WeightsTotalSummary));
-            }
-        }
-    }
-
-    public double WeightsTotalPercent => Math.Round(WeightTestsPercent + WeightTimePercent + WeightSpacePercent, 1);
-    public string WeightsTotalSummary => $"Toplam: %{WeightsTotalPercent:0.#}";
-
     public int SelectedQuestionCount => Choices.Count(c => c.IsSelected);
-    public double TotalSelectedPoints => Math.Round(Choices.Where(c => c.IsSelected).Sum(c => c.Points), 1);
-    public string SelectedCountSummary => $"Seçilen: {SelectedQuestionCount}/{Choices.Count} ({TotalSelectedPoints:0.#} Puan)";
+    public string SelectedCountSummary => $"Seçilen Soru: {SelectedQuestionCount} / {Choices.Count}";
 
     private string _status = "";
     public string Status { get => _status; set => Set(ref _status, value); }
@@ -214,7 +207,6 @@ public class ExamManagerViewModel : ObservableObject
     public ICommand StartExamCommand { get; }
     public ICommand SelectAllQuestionsCommand { get; }
     public ICommand DeselectAllQuestionsCommand { get; }
-    public ICommand DistributeEqualPointsCommand { get; }
     public ICommand ToggleStudentsPanelCommand { get; }
 
     public ExamManagerViewModel()
@@ -233,7 +225,6 @@ public class ExamManagerViewModel : ObservableObject
         StartExamCommand = new RelayCommand(async () => await StartExamAsync());
         SelectAllQuestionsCommand = new RelayCommand(() => ToggleAllQuestions(true));
         DeselectAllQuestionsCommand = new RelayCommand(() => ToggleAllQuestions(false));
-        DistributeEqualPointsCommand = new RelayCommand(DistributeEqualPoints);
         ToggleStudentsPanelCommand = new RelayCommand(() => IsStudentsPanelOpen = !IsStudentsPanelOpen);
 
         ReloadQuestions();
@@ -248,10 +239,6 @@ public class ExamManagerViewModel : ObservableObject
         AppServices.TcpServer.ConnectedStudentsChanged += () =>
         {
             Application.Current?.Dispatcher?.InvokeAsync(RefreshConnectedStudents);
-        };
-        AppServices.TcpServer.SubmissionReceived += _ =>
-        {
-            Application.Current?.Dispatcher?.InvokeAsync(() => Reload());
         };
         _ = AppServices.Server.StartAsync(AppServices.DefaultPort);
     }
@@ -292,33 +279,24 @@ public class ExamManagerViewModel : ObservableObject
             var selectable = new SelectableQuestion(q);
             selectable.PropertyChanged += (_, e) =>
             {
-                if (e.PropertyName is nameof(SelectableQuestion.IsSelected) or nameof(SelectableQuestion.Points))
+                if (e.PropertyName == nameof(SelectableQuestion.IsSelected))
                 {
                     OnPropertyChanged(nameof(SelectedQuestionCount));
-                    OnPropertyChanged(nameof(TotalSelectedPoints));
                     OnPropertyChanged(nameof(SelectedCountSummary));
                 }
             };
             Choices.Add(selectable);
         }
         OnPropertyChanged(nameof(SelectedQuestionCount));
-        OnPropertyChanged(nameof(TotalSelectedPoints));
         OnPropertyChanged(nameof(SelectedCountSummary));
     }
 
     private void Reload(int? selectId = null)
     {
         int? targetId = selectId ?? Selected?.Id;
-        var submissionCounts = AppServices.Submissions.GetAll()
-            .GroupBy(s => s.ExamId)
-            .ToDictionary(g => g.Key, g => g.Count());
-
         Exams.Clear();
         foreach (var e in AppServices.Exams.GetAll())
-        {
-            e.SubmittedStudentCount = submissionCounts.TryGetValue(e.Id, out int count) ? count : 0;
             Exams.Add(e);
-        }
 
         if (targetId.HasValue)
             Selected = Exams.FirstOrDefault(x => x.Id == targetId.Value);
@@ -328,24 +306,6 @@ public class ExamManagerViewModel : ObservableObject
     {
         foreach (var c in Choices)
             c.IsSelected = select;
-    }
-
-    private void DistributeEqualPoints()
-    {
-        var selected = Choices.Where(c => c.IsSelected).ToList();
-        if (selected.Count == 0)
-        {
-            SetStatus("Eşit puanlamak için önce en az bir soru seçin.", true);
-            return;
-        }
-
-        double each = Math.Round(100.0 / selected.Count, 1);
-        for (int i = 0; i < selected.Count - 1; i++)
-            selected[i].Points = each;
-
-        double assignedSoFar = each * (selected.Count - 1);
-        selected[^1].Points = Math.Round(100.0 - assignedSoFar, 1);
-        SetStatus($"Seçili {selected.Count} soruya toplam 100 puan eşit dağıtıldı.", false);
     }
 
     private void LoadSelectedForEdit()
@@ -364,31 +324,18 @@ public class ExamManagerViewModel : ObservableObject
             : Selected.EndTime;
         NewDuration = Selected.DurationMinutes;
         IsInstructorStarted = Selected.IsInstructorStarted;
-        WeightTestsPercent = Math.Round((Selected.Weights?.TestCases ?? 0.70) * 100, 1);
-        WeightTimePercent = Math.Round((Selected.Weights?.TimeComplexity ?? 0.20) * 100, 1);
-        WeightSpacePercent = Math.Round((Selected.Weights?.SpaceComplexity ?? 0.10) * 100, 1);
+        SetWeightFields(Selected.Weights);
 
         var questionIdSet = new HashSet<int>(Selected.QuestionIds);
         foreach (var choice in Choices)
         {
             choice.IsSelected = questionIdSet.Contains(choice.Question.Id);
-            choice.Points = (Selected.QuestionPoints != null &&
-                             Selected.QuestionPoints.TryGetValue(choice.Question.Id, out var pts) &&
-                             pts > 0)
-                ? pts
-                : 10;
         }
 
         SetStatus($"Sınav #{_editingExamId} ('{Selected.Title}') düzenleme moduna alındı.", false);
     }
 
     private void CancelEdit()
-    {
-        ResetFormDefaults();
-        SetStatus("Sınav düzenleme iptal edildi.", false);
-    }
-
-    private void ResetFormDefaults()
     {
         IsEditMode = false;
         _editingExamId = 0;
@@ -397,22 +344,16 @@ public class ExamManagerViewModel : ObservableObject
         NewEndTime = DateTime.Now.AddMinutes(30).ToString("HH:mm");
         NewDuration = 30;
         IsInstructorStarted = true;
-        WeightTestsPercent = 70;
-        WeightTimePercent = 20;
-        WeightSpacePercent = 10;
-        foreach (var c in Choices)
-        {
-            c.IsSelected = false;
-            c.Points = 10;
-        }
+        SetWeightFields(null);
+        ToggleAllQuestions(false);
+        SetStatus("Sınav düzenleme iptal edildi.", false);
     }
 
     private void SaveExam()
     {
         SetStatus("", false);
 
-        var selectedChoices = Choices.Where(c => c.IsSelected).ToList();
-        var ids = selectedChoices.Select(c => c.Question.Id).ToList();
+        var ids = Choices.Where(c => c.IsSelected).Select(c => c.Question.Id).ToList();
         if (string.IsNullOrWhiteSpace(NewTitle))
         {
             SetStatus("Lütfen sınav başlığını girin.", true);
@@ -446,16 +387,9 @@ public class ExamManagerViewModel : ObservableObject
             return;
         }
 
-        if (selectedChoices.Any(c => c.Points <= 0))
+        if (!TryReadWeights(out var weights))
         {
-            SetStatus("Seçilen tüm soruların puanı 0'dan büyük olmalıdır.", true);
-            return;
-        }
-
-        if (WeightTestsPercent < 0 || WeightTimePercent < 0 || WeightSpacePercent < 0 ||
-            Math.Abs(WeightsTotalPercent - 100.0) > 0.1)
-        {
-            SetStatus("Kodlama puan ağırlıkları negatif olamaz ve toplamı %100 olmalıdır.", true);
+            SetStatus("Puan ağırlıkları 0-100 arası tam sayı olmalı ve toplamları 100 etmeli.", true);
             return;
         }
 
@@ -474,29 +408,31 @@ public class ExamManagerViewModel : ObservableObject
                 IsPublished = existingExam?.IsPublished ?? false,
                 IsStarted = existingExam?.IsStarted ?? false,
                 QuestionIds = ids,
-                QuestionPoints = selectedChoices.ToDictionary(c => c.Question.Id, c => Math.Round(c.Points, 2)),
-                Weights = new ScoreWeights
-                {
-                    TestCases = Math.Round(WeightTestsPercent / 100.0, 4),
-                    TimeComplexity = Math.Round(WeightTimePercent / 100.0, 4),
-                    SpaceComplexity = Math.Round(WeightSpacePercent / 100.0, 4)
-                }
+                Weights = weights
             };
 
             if (IsEditMode)
             {
                 AppServices.Exams.Update(exam);
-                AppServices.Logs.Log($"Sınav güncellendi: [ID: {exam.Id}] '{exam.Title}' ({exam.StartTime}-{exam.EndTime}, {exam.DurationMinutes} dk, {exam.StartModeText}, {exam.WeightsSummaryText})");
+                AppServices.Logs.Log($"Sınav güncellendi: [ID: {exam.Id}] '{exam.Title}' ({exam.StartTime}-{exam.EndTime}, {exam.DurationMinutes} dk, {exam.StartModeText})");
                 SetStatus($"'{exam.Title}' sınavı başarıyla güncellendi.", false);
             }
             else
             {
                 AppServices.Exams.Add(exam);
-                AppServices.Logs.Log($"Sınav oluşturuldu: [ID: {exam.Id}] '{exam.Title}' ({exam.StartTime}-{exam.EndTime}, {exam.DurationMinutes} dk, {exam.StartModeText}, {exam.WeightsSummaryText})");
+                AppServices.Logs.Log($"Sınav oluşturuldu: [ID: {exam.Id}] '{exam.Title}' ({exam.StartTime}-{exam.EndTime}, {exam.DurationMinutes} dk, {exam.StartModeText})");
                 SetStatus($"'{exam.Title}' sınavı başarıyla oluşturuldu.", false);
             }
 
-            ResetFormDefaults();
+            IsEditMode = false;
+            _editingExamId = 0;
+            NewTitle = "";
+            NewStartTime = DateTime.Now.ToString("HH:mm");
+            NewEndTime = DateTime.Now.AddMinutes(30).ToString("HH:mm");
+            NewDuration = 30;
+            IsInstructorStarted = true;
+            SetWeightFields(null);
+            ToggleAllQuestions(false);
             Reload(exam.Id);
         }
         catch (Exception ex)

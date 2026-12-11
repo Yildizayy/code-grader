@@ -8,9 +8,26 @@ using ProgLab.Services;
 
 namespace ProgLab.ViewModels.Instructor;
 
+/// <summary>Kodlama sorusu formundaki tek bir test senaryosu satırı (girdi + beklenen çıktı).</summary>
+public class TestCaseRow : ObservableObject
+{
+    private int _number;
+    public int Number { get => _number; set => Set(ref _number, value); }
+
+    private string _input = "";
+    public string Input { get => _input; set => Set(ref _input, value); }
+
+    private string _expectedOutput = "";
+    public string ExpectedOutput { get => _expectedOutput; set => Set(ref _expectedOutput, value); }
+}
+
 /// <summary>
-/// Eğitmen soru bankası ekranının ViewModel'i: soru ekleme/düzenleme, kategori ve metin bazlı
-/// filtreleme, çoktan seçmeli şablon yönetimi ve güvenli silme işlemlerini yürütür.
+/// KİŞİ 3: Soru Bankası Yönetimi (Hafta 1 & Hafta 2).
+/// - Soru ekleme ve DÜZENLEME (Update modu)
+/// - Soru metninde canlı ARAMA
+/// - Kategoriye göre FİLTRELEME
+/// - Çoktan seçmeli (şık sayısı seçimi + A, B, C, D şablonu), Klasik ve Kodlama (hazır başlangıç koduyla cevap anahtarı) tipleri
+/// - Onay pencereli güvenli silme
 /// </summary>
 public class QuestionBankViewModel : ObservableObject
 {
@@ -32,10 +49,15 @@ public class QuestionBankViewModel : ObservableObject
     public ObservableCollection<string> FilterCategories { get; } = new();
     public QuestionType[] Types { get; } = Enum.GetValues<QuestionType>();
 
-    // Çoktan seçmeli sorularda desteklenen şık sayıları (2'den 5'e kadar A-E)
+    // Çoktan seçmeli sorular için şık sayısı seçenekleri (2: A-B, 3: A-C, 4: A-D, 5: A-E)
     public int[] OptionCounts { get; } = { 2, 3, 4, 5 };
 
-    // Doğru cevap ComboBox'ında şık metinlerini soru alanıyla uyumlu ("A) ...") göstermek için kullanılır
+    // Kodlama sorusu: test senaryoları ve beklenen karmaşıklık seçenekleri
+    public ObservableCollection<TestCaseRow> TestCases { get; } = new();
+    public string[] ComplexityOptions { get; } = ComplexityClasses.All;
+    public string TestCaseCountText => $"{TestCases.Count} test senaryosu";
+
+    // Cevap anahtarında şıkların aynı formatta (A) ..., B) ..., C) ..., D) ...) gösterilmesi
     public ObservableCollection<string> AnswerChoiceOptions { get; } = new();
 
     private Question? _selected;
@@ -53,6 +75,7 @@ public class QuestionBankViewModel : ObservableObject
 
     public bool HasSelectedQuestion => Selected != null;
 
+    // Arama ve Filtreleme
     private string _searchText = "";
     public string SearchText
     {
@@ -77,6 +100,7 @@ public class QuestionBankViewModel : ObservableObject
 
     public string FilteredCountText => $"Listelenen Soru: {Questions.Count} / {_allQuestions.Count}";
 
+    // Düzenleme (Edit) Durumu
     private bool _isEditMode;
     public bool IsEditMode
     {
@@ -96,6 +120,7 @@ public class QuestionBankViewModel : ObservableObject
 
     private int _editingQuestionId;
 
+    // Form Alanları
     private QuestionType _newType = QuestionType.MultipleChoice;
     public QuestionType NewType
     {
@@ -203,6 +228,8 @@ public class QuestionBankViewModel : ObservableObject
     public ICommand DeleteCommand { get; }
     public ICommand ClearFormCommand { get; }
     public ICommand ClearFilterCommand { get; }
+    public ICommand AddTestCaseCommand { get; }
+    public ICommand RemoveTestCaseCommand { get; }
 
     public QuestionBankViewModel()
     {
@@ -223,6 +250,9 @@ public class QuestionBankViewModel : ObservableObject
         DeleteCommand = new RelayCommand(Delete);
         ClearFormCommand = new RelayCommand(ClearForm);
         ClearFilterCommand = new RelayCommand(ClearFilter);
+        AddTestCaseCommand = new RelayCommand(() => AddTestCase());
+        RemoveTestCaseCommand = new RelayCommand(p => RemoveTestCase(p as TestCaseRow));
+        TestCases.CollectionChanged += (_, _) => OnPropertyChanged(nameof(TestCaseCountText));
 
         Reload();
         InitializeFormForCurrentType();
@@ -232,7 +262,7 @@ public class QuestionBankViewModel : ObservableObject
     {
         if (_isUpdatingTemplate) return;
 
-        // Çoktan seçmeliden klasik/kodlama tipine geçerken alttaki A) B) C) şık satırlarını soru kökünden ayıkla
+        // Çoktan seçmeliden başka bir türe geçilirken şablon A) B) C) D) satırlarını soru metninden temizle
         if (previousType == QuestionType.MultipleChoice && newType != QuestionType.MultipleChoice)
         {
             var (stem, _) = ParseMultipleChoiceText(NewText);
@@ -252,6 +282,7 @@ public class QuestionBankViewModel : ObservableObject
             {
                 NewAnswerKey = DefaultCodingAnswerKey;
             }
+            if (TestCases.Count == 0) AddTestCase();
         }
         else if (newType == QuestionType.Classic)
         {
@@ -272,7 +303,27 @@ public class QuestionBankViewModel : ObservableObject
         else if (IsCoding)
         {
             NewAnswerKey = DefaultCodingAnswerKey;
+            if (TestCases.Count == 0) AddTestCase();
         }
+    }
+
+    private void AddTestCase(string input = "", string expectedOutput = "")
+    {
+        TestCases.Add(new TestCaseRow { Input = input, ExpectedOutput = expectedOutput });
+        RenumberTestCases();
+    }
+
+    private void RemoveTestCase(TestCaseRow? row)
+    {
+        if (row == null) return;
+        TestCases.Remove(row);
+        RenumberTestCases();
+    }
+
+    private void RenumberTestCases()
+    {
+        for (int i = 0; i < TestCases.Count; i++)
+            TestCases[i].Number = i + 1;
     }
 
     /// <summary>
@@ -443,8 +494,11 @@ public class QuestionBankViewModel : ObservableObject
         _isUpdatingTemplate = true;
         NewType = Selected.Type;
         NewCategory = Selected.Category;
-        NewTimeComplexity = Selected.ExpectedTimeComplexity;
-        NewSpaceComplexity = Selected.ExpectedSpaceComplexity;
+        NewTimeComplexity = ComplexityClasses.Normalize(Selected.ExpectedTimeComplexity);
+        NewSpaceComplexity = ComplexityClasses.Normalize(Selected.ExpectedSpaceComplexity);
+        TestCases.Clear();
+        foreach (var tc in Selected.TestCases)
+            AddTestCase(tc.Input, tc.ExpectedOutput);
 
         if (Selected.Type == QuestionType.MultipleChoice)
         {
@@ -475,6 +529,7 @@ public class QuestionBankViewModel : ObservableObject
             NewAnswerKey = string.IsNullOrWhiteSpace(Selected.AnswerKey)
                 ? DefaultCodingAnswerKey
                 : Selected.AnswerKey;
+            if (TestCases.Count == 0) AddTestCase();
             _isUpdatingTemplate = false;
         }
         else
@@ -566,8 +621,36 @@ public class QuestionBankViewModel : ObservableObject
                 return;
             }
 
+            if (TestCases.Count == 0)
+            {
+                SetStatus("Kodlama sorusu için en az bir test senaryosu ekleyin.", true);
+                return;
+            }
+
+            var emptyOutput = TestCases.FirstOrDefault(t => string.IsNullOrWhiteSpace(t.ExpectedOutput));
+            if (emptyOutput != null)
+            {
+                SetStatus($"Test {emptyOutput.Number} için beklenen çıktıyı yazın.", true);
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(NewTimeComplexity) || string.IsNullOrWhiteSpace(NewSpaceComplexity))
+            {
+                SetStatus("Beklenen zaman ve yer karmaşıklığını seçin.", true);
+                return;
+            }
+
             q.Text = NewText.Trim();
             q.AnswerKey = NewAnswerKey.Trim();
+            q.TestCases = TestCases
+                .Select(t => new TestCase { Input = t.Input ?? "", ExpectedOutput = t.ExpectedOutput.TrimEnd() })
+                .ToList();
+        }
+        else
+        {
+            // Kodlama dışı sorularda karmaşıklık alanları kullanılmaz
+            q.ExpectedTimeComplexity = "";
+            q.ExpectedSpaceComplexity = "";
         }
 
         try
@@ -646,6 +729,8 @@ public class QuestionBankViewModel : ObservableObject
         NewTimeComplexity = "";
         NewSpaceComplexity = "";
         NewAnswerKey = IsCoding ? DefaultCodingAnswerKey : "";
+        TestCases.Clear();
+        if (IsCoding) AddTestCase();
         _isUpdatingTemplate = false;
 
         if (IsMultipleChoice)

@@ -168,11 +168,10 @@ public class SqliteQuestionRepository : IQuestionRepository
 
     private static void InsertTestCases(SqliteConnection conn, SqliteTransaction tx, Question q)
     {
-        if (q.TestCases == null) return;
         foreach (var tc in q.TestCases)
             Sql.Exec(conn, tx,
                 "INSERT INTO TestCases (QuestionId, Input, ExpectedOutput) VALUES ($q, $i, $o)",
-                ("$q", q.Id), ("$i", tc.Input ?? ""), ("$o", tc.ExpectedOutput ?? ""));
+                ("$q", q.Id), ("$i", tc.Input), ("$o", tc.ExpectedOutput));
     }
 
     /// <summary>Giriş yapan kullanıcı Users tablosunda varsa Id'sini, yoksa NULL döndürür (FK hatası olmasın).</summary>
