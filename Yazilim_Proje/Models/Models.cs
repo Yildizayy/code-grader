@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text.Json.Serialization;
 
 namespace ProgLab.Models;
 
@@ -199,6 +200,14 @@ public class EvaluationResult
     public ComplexityResult Complexity { get; set; } = new();
     /// <summary>Bayt cinsinden ölçülen en yüksek bellek kullanımı (ölçülmediyse null).</summary>
     public long? PeakMemory { get; set; }
+
+    /// <summary><see cref="PeakMemory"/> için bayt birimini açıkça belirten eş anlamlı özellik (JSON serileştirmede PeakMemory ile tek alan olarak taşınır).</summary>
+    [JsonIgnore]
+    public long? PeakMemoryBytes
+    {
+        get => PeakMemory;
+        set => PeakMemory = value;
+    }
 }
 
 public class ScoreWeights
