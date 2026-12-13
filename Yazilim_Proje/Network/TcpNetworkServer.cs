@@ -1,6 +1,9 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using ProgLab.Data;
 using ProgLab.Models;
@@ -9,11 +12,15 @@ using ProgLab.Services;
 namespace ProgLab.Network;
 
 /// <summary>
-/// Bağlı bir öğrenciyi temsil eder. Her istemci için tek bir writer tutulur
+/// Bağlı bir öğrenciyi temsil eder. Her istemci için tek bir UTF-8 writer tutulur
 /// ve yazma işlemleri kilitle korunur (aynı anda iki mesaj iç içe girmesin).
 /// </summary>
 internal sealed class ClientConnection
 {
+    private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+    private const int StreamBufferSize = 64 * 1024;
+    private const int SendTimeoutMs = 5000;
+
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private long _lastSeenTick = Environment.TickCount64;
 
@@ -31,7 +38,10 @@ internal sealed class ClientConnection
     public ClientConnection(TcpClient client)
     {
         Client = client;
-        Writer = new StreamWriter(client.GetStream()) { AutoFlush = true };
+        Writer = new StreamWriter(client.GetStream(), Utf8NoBom, StreamBufferSize, leaveOpen: true)
+        {
+            AutoFlush = true
+        };
 
         try { Endpoint = client.Client.RemoteEndPoint?.ToString() ?? "?"; }
         catch { Endpoint = "?"; }
@@ -41,12 +51,16 @@ internal sealed class ClientConnection
 
     public void Touch() => Volatile.Write(ref _lastSeenTick, Environment.TickCount64);
 
-    public async Task SendAsync(string jsonLine)
+    public async Task SendAsync(string jsonLine, CancellationToken cancellationToken = default)
     {
-        await _writeLock.WaitAsync();
+        using var timeoutCts = new CancellationTokenSource(SendTimeoutMs);
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
+
+        await _writeLock.WaitAsync(linkedCts.Token).ConfigureAwait(false);
         try
         {
-            await Writer.WriteLineAsync(jsonLine);
+            await Writer.WriteLineAsync(jsonLine.AsMemory(), linkedCts.Token).ConfigureAwait(false);
+            await Writer.FlushAsync(linkedCts.Token).ConfigureAwait(false);
         }
         finally
         {
@@ -60,27 +74,55 @@ internal sealed class ClientConnection
     }
 }
 
+/// <summary>
+/// Sunucu tarafında tek bir aktif sınavın kesin zaman sınırlarını ve sonlandırılma durumunu tutar.
+/// </summary>
+internal sealed class ActiveExamSession
+{
+    public int ExamId { get; init; }
+    public string Title { get; set; } = "";
+    public DateTime StartUtc { get; set; }
+    public DateTime EndUtc { get; set; }
+    public bool IsEnded { get; set; }
+    public bool EndedByInstructor { get; set; }
+    public DateTime? EndedAtUtc { get; set; }
+    public bool ExpirationBroadcasted { get; set; }
+}
+
 public class TcpNetworkServer : INetworkServer, IDisposable
 {
-    private const int ToleranceMinutes = 1;      // Ağ gecikmesi toleransı
+    private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+    private const int StreamBufferSize = 64 * 1024;
+
+    /// <summary>
+    /// Süre bittiğinde veya eğitmen sınavı sonlandırdığında yoldaki otomatik teslim paketleri
+    /// için tanınan kısa ağ geçiş toleransı. Bu süreden sonraki tüm gönderimler kesin reddedilir.
+    /// </summary>
+    private static readonly TimeSpan AutoSubmitGracePeriod = TimeSpan.FromSeconds(10);
+
     private const int ClientTimeoutMs = 20000;   // Bu süre sessiz kalan istemci kopmuş sayılır
     private const int MonitorIntervalMs = 5000;
+    private const int TimeSyncIntervalMs = 2000; // Öğrenci sayaçları 2 sn'de bir sunucuyla senkronize edilir
 
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
+    private readonly LanDiscoveryResponder _discoveryResponder = new();
     private readonly List<ClientConnection> _clients = new();
+    private readonly ConcurrentDictionary<int, ActiveExamSession> _activeExams = new();
     private readonly object _lock = new();
     private volatile bool _isRunning;
-
-    // Sunucu tarafı süre kontrolü (UTC ticks, 0 = aktif sınav yok)
-    private long _examEndTicks;
-
-    // Sınavdan sonra bağlanan / yeniden bağlanan öğrencilere göndermek için
-    private string? _currentExamLine;
+    private int _port;
 
     public event Action<Submission>? SubmissionReceived;
+    public event Action<CodeEvaluationTransferDto>? CodeEvaluationReceived;
     public event Action<int>? ClientCountChanged;
     public event Action? ConnectedStudentsChanged;
+    public event Action<bool>? ServerStateChanged;
+    public event Action<int, string>? ExamAutoEnded;
+
+    public bool IsRunning => _isRunning;
+    public bool IsDiscoveryActive => _discoveryResponder.IsRunning;
+    public int Port => _port;
 
     public int ClientCount
     {
@@ -113,13 +155,24 @@ public class TcpNetworkServer : INetworkServer, IDisposable
     {
         if (_isRunning) return Task.CompletedTask;
 
-        _listener = new TcpListener(IPAddress.Any, port);
+        _port = port > 0 ? port : AppServices.DefaultPort;
+        _listener = new TcpListener(IPAddress.Any, _port);
         _listener.Start();
         _cts = new CancellationTokenSource();
         _isRunning = true;
 
+        // Aynı yerel ağdaki öğrencilerin IP girmeden sunucuyu bulabilmesi için UDP keşif servisini başlat
+        _discoveryResponder.Start(_port, AppServices.DiscoveryPort);
+
+        // Veritabanında zaten yayında olan aktif sınavların süre oturumlarını belleğe yükle
+        RestorePublishedExamSessions();
+
         _ = AcceptClientsAsync(_cts.Token);
         _ = MonitorClientsAsync(_cts.Token);
+        _ = TimerSyncLoopAsync(_cts.Token);
+
+        AppServices.Logs.Log($"Eğitmen TCP sunucusu başlatıldı (Port: {_port}, Otomatik Ağ Keşfi: Aktif).");
+        ServerStateChanged?.Invoke(true);
         return Task.CompletedTask;
     }
 
@@ -128,6 +181,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         if (!_isRunning) return;
         _isRunning = false;
 
+        _discoveryResponder.Stop();
         try { _cts?.Cancel(); } catch { }
         try { _listener?.Stop(); } catch { }
 
@@ -139,11 +193,47 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         }
 
         foreach (var c in snapshot) c.Close();
+        _activeExams.Clear();
+
         ClientCountChanged?.Invoke(0);
         ConnectedStudentsChanged?.Invoke();
+        ServerStateChanged?.Invoke(false);
     }
 
     public void Dispose() => Stop();
+
+    private void RestorePublishedExamSessions()
+    {
+        try
+        {
+            var published = AppServices.Exams.GetAll().Where(e => e.IsPublished).ToList();
+            foreach (var exam in published)
+            {
+                if (_activeExams.ContainsKey(exam.Id))
+                    continue;
+
+                var remaining = exam.CalculateRemainingTime(DateTime.Now);
+                var nowUtc = DateTime.UtcNow;
+                bool expired = remaining <= TimeSpan.Zero;
+
+                _activeExams[exam.Id] = new ActiveExamSession
+                {
+                    ExamId = exam.Id,
+                    Title = exam.Title,
+                    StartUtc = nowUtc,
+                    EndUtc = expired ? nowUtc : nowUtc.Add(remaining),
+                    IsEnded = expired,
+                    EndedByInstructor = false,
+                    EndedAtUtc = expired ? nowUtc : null,
+                    ExpirationBroadcasted = expired
+                };
+            }
+        }
+        catch
+        {
+            // Başlangıçta DB okuma uyarısı sunucunun açılmasını engellemesin
+        }
+    }
 
     // ------------------------------------------------------------------
     // Bağlantı kabul
@@ -155,7 +245,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         {
             try
             {
-                var tcp = await _listener.AcceptTcpClientAsync();
+                var tcp = await _listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
                 tcp.NoDelay = true;
 
                 var conn = new ClientConnection(tcp);
@@ -166,20 +256,21 @@ public class TcpNetworkServer : INetworkServer, IDisposable
                     count = _clients.Count;
                 }
 
-                AppServices.Logs.Log($"Öğrenci bağlandı: {conn.Endpoint}");
+                AppServices.Logs.Log($"Öğrenci sunucuya bağlandı ({conn.Endpoint}).");
                 ClientCountChanged?.Invoke(count);
                 ConnectedStudentsChanged?.Invoke();
 
-                // Her öğrenci için ayrı dinleme görevi (çoklu istemci)
-                _ = HandleClientAsync(conn);
+                // Her öğrenci için ayrı eşzamanlı dinleme görevi (çoklu istemci / thread)
+                _ = HandleClientAsync(conn, ct);
             }
+            catch (OperationCanceledException) { break; }
             catch (ObjectDisposedException) { break; }
             catch (SocketException) when (!_isRunning) { break; }
             catch (Exception ex)
             {
                 if (!_isRunning) break;
                 AppServices.Logs.Log($"Bağlantı kabul hatası: {ex.Message}");
-                await Task.Delay(500);
+                try { await Task.Delay(500, ct).ConfigureAwait(false); } catch { break; }
             }
         }
     }
@@ -188,36 +279,33 @@ public class TcpNetworkServer : INetworkServer, IDisposable
     // İstemci dinleme
     // ------------------------------------------------------------------
 
-    private async Task HandleClientAsync(ClientConnection conn)
+    private async Task HandleClientAsync(ClientConnection conn, CancellationToken ct)
     {
         try
         {
-            using var reader = new StreamReader(conn.Client.GetStream());
+            using var reader = new StreamReader(conn.Client.GetStream(), Utf8NoBom, detectEncodingFromByteOrderMarks: false, StreamBufferSize, leaveOpen: true);
 
-            // Sınav zaten başladıysa geç bağlanan / yeniden bağlanan öğrenciye hemen gönder
-            await SendCurrentExamIfActiveAsync(conn);
+            // Sınav zaten yayındaysa yeni bağlanan / yeniden bağlanan öğrenciye sınavı ve güncel süreyi hemen ilet
+            await SendCurrentExamsAndSyncAsync(conn, ct).ConfigureAwait(false);
 
-            while (_isRunning && conn.Client.Connected)
+            while (_isRunning && !ct.IsCancellationRequested && conn.Client.Connected)
             {
-                string? line = await reader.ReadLineAsync();
+                string? line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
                 if (line == null) break;       // Karşı taraf bağlantıyı kapattı
                 conn.Touch();
                 if (line.Length == 0) continue; // Boş satır bağlantıyı kapatmasın
 
                 try
                 {
-                    await ProcessMessageAsync(conn, line);
+                    await ProcessMessageAsync(conn, line).ConfigureAwait(false);
                 }
-                catch (JsonException)
-                {
-                    AppServices.Logs.Log($"Bozuk mesaj yok sayıldı ({conn.Endpoint}).");
-                }
-                catch (Exception ex) when (ex is not IOException and not ObjectDisposedException)
+                catch (Exception ex) when (ex is not IOException and not ObjectDisposedException and not OperationCanceledException)
                 {
                     AppServices.Logs.Log($"Mesaj işlenirken hata ({conn.Endpoint}): {ex.Message}");
                 }
             }
         }
+        catch (OperationCanceledException) { }
         catch (IOException) { /* Öğrenci bağlantıyı aniden kapattı */ }
         catch (ObjectDisposedException) { /* Soket kapatıldı */ }
         catch (SocketException) { }
@@ -229,14 +317,21 @@ public class TcpNetworkServer : INetworkServer, IDisposable
 
     private async Task ProcessMessageAsync(ClientConnection conn, string line)
     {
-        var message = JsonSerializer.Deserialize<NetworkMessage>(line);
-        if (message == null) return;
+        if (!NetworkProtocol.TryDeserializeAndVerify(line, out var message, out var error) || message == null)
+        {
+            AppServices.Logs.Log($"Geçersiz/bozuk mesaj reddedildi ({conn.Endpoint}): {error}");
+            if (line.Contains("\"Type\":1", StringComparison.Ordinal) || line.Contains("CevapGonder", StringComparison.OrdinalIgnoreCase))
+            {
+                await SendAsync(conn, NetworkMessageType.CevapReddedildi, $"Gönderim bütünlüğü doğrulanamadı: {error}").ConfigureAwait(false);
+            }
+            return;
+        }
 
         switch (message.Type)
         {
             case NetworkMessageType.BaglantiKontrol:
                 // Ping geldi -> Pong dön
-                await SendAsync(conn, NetworkMessageType.BaglantiKontrol, "pong");
+                await SendAsync(conn, NetworkMessageType.BaglantiKontrol, "pong").ConfigureAwait(false);
                 break;
 
             case NetworkMessageType.OgrenciTanit:
@@ -244,20 +339,52 @@ public class TcpNetworkServer : INetworkServer, IDisposable
                 break;
 
             case NetworkMessageType.CevapGonder:
-                await HandleSubmissionAsync(conn, message.Payload);
+                await HandleSubmissionAsync(conn, message).ConfigureAwait(false);
+                break;
+
+            case NetworkMessageType.KodSonucuGonder:
+                HandleCodeEvaluationTransfer(conn, message.Payload);
                 break;
         }
     }
 
     private void HandleStudentIdentity(ClientConnection conn, string payload)
     {
-        var dto = JsonSerializer.Deserialize<StudentIdentityDto>(payload);
+        var dto = NetworkProtocol.DeserializePayload<StudentIdentityDto>(payload);
         if (dto == null) return;
 
         conn.StudentId = dto.StudentId;
         conn.FullName = dto.FullName?.Trim() ?? "";
         conn.StudentNumber = dto.StudentNumber?.Trim() ?? "";
         conn.Username = dto.Username?.Trim() ?? "";
+
+        // Aynı öğrenci anlık kopma sonrası hızlıca yeniden bağlandıysa eski yarı-açık bağlantısını temizle
+        List<ClientConnection> staleDuplicates = new();
+        lock (_lock)
+        {
+            foreach (var other in _clients)
+            {
+                if (ReferenceEquals(other, conn)) continue;
+
+                bool sameStudentId = conn.StudentId > 0 && other.StudentId == conn.StudentId;
+                bool sameUsername = !string.IsNullOrWhiteSpace(conn.Username) &&
+                                    string.Equals(other.Username, conn.Username, StringComparison.OrdinalIgnoreCase);
+                if (sameStudentId || sameUsername)
+                {
+                    staleDuplicates.Add(other);
+                }
+            }
+
+            foreach (var stale in staleDuplicates)
+            {
+                _clients.Remove(stale);
+            }
+        }
+
+        foreach (var stale in staleDuplicates)
+        {
+            stale.Close();
+        }
 
         try
         {
@@ -273,28 +400,82 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         catch { }
 
         string noLabel = string.IsNullOrWhiteSpace(conn.StudentNumber) ? "-" : conn.StudentNumber;
-        AppServices.Logs.Log($"Öğrenci ağa katıldı: {conn.FullName} (Öğrenci No: {noLabel}, IP: {conn.Endpoint})");
+        AppServices.Logs.Log($"Öğrenci ağa katıldı: {conn.FullName} (Öğrenci No: {noLabel})");
+        ClientCountChanged?.Invoke(ClientCount);
         ConnectedStudentsChanged?.Invoke();
     }
 
-    private async Task HandleSubmissionAsync(ClientConnection conn, string payload)
+    private void HandleCodeEvaluationTransfer(ClientConnection conn, string payload)
     {
-        var submission = JsonSerializer.Deserialize<Submission>(payload);
+        var dto = NetworkProtocol.DeserializePayload<CodeEvaluationTransferDto>(payload);
+        if (dto == null) return;
+
+        if (string.IsNullOrWhiteSpace(dto.StudentName) && !string.IsNullOrWhiteSpace(conn.FullName))
+            dto.StudentName = conn.FullName;
+
+        string studentLabel = string.IsNullOrWhiteSpace(dto.StudentName) ? $"Öğrenci #{dto.StudentId}" : dto.StudentName;
+        var ev = dto.Evaluation;
+        string evalInfo = ev == null
+            ? "Değerlendirme yok"
+            : $"Derlendi={ev.Compiled}, Test={ev.PassedTests}/{ev.TotalTests}, Zaman={ev.Complexity?.Time ?? "?"}, Bellek={ev.Complexity?.Space ?? "?"}" +
+              (ev.PeakMemory.HasValue ? $", TepeBellek={ev.PeakMemory.Value}B" : "");
+
+        AppServices.Logs.Log($"Kod değerlendirme verisi alındı: [Öğrenci: {studentLabel}] [Sınav #{dto.ExamId}] [Soru #{dto.QuestionId}] [Kod: {dto.Code?.Length ?? 0} karakter] [{evalInfo}]");
+        CodeEvaluationReceived?.Invoke(dto);
+    }
+
+    private async Task HandleSubmissionAsync(ClientConnection conn, NetworkMessage rawMessage)
+    {
+        var submission = NetworkProtocol.DeserializePayload<Submission>(rawMessage.Payload);
         if (submission == null)
         {
-            await SendAsync(conn, NetworkMessageType.CevapReddedildi, "Cevap verisi okunamadı.");
+            await SendAsync(conn, NetworkMessageType.CevapReddedildi, "Cevap verisi okunamadı.").ConfigureAwait(false);
             return;
+        }
+
+        // ------------------------------------------------------------------
+        // SUNUCU TARAFI KESİN SÜRE KONTROLÜ (istemci saatine güvenilmez)
+        // ------------------------------------------------------------------
+        var nowUtc = DateTime.UtcNow;
+        if (TryGetSubmissionRejectionReason(submission.ExamId, nowUtc, out string rejectionReason))
+        {
+            string lateStudent = string.IsNullOrWhiteSpace(submission.StudentName) ? conn.FullName : submission.StudentName;
+            AppServices.Logs.Log($"Geç sınav gönderimi reddedildi (Sunucu Süre Kontrolü): [Öğrenci: {lateStudent}] [Sınav #{submission.ExamId}] -> {rejectionReason}");
+            await SendAsync(conn, NetworkMessageType.CevapReddedildi, rejectionReason).ConfigureAwait(false);
+            return;
+        }
+
+        // Sunucu saatini esas al; cevap ve kod değerlendirme nesnelerini kayıpsız normalize et
+        submission.SubmittedAt = DateTime.Now;
+        submission.Answers ??= new List<Answer>();
+        int codingAnswerCount = 0;
+
+        foreach (var ans in submission.Answers)
+        {
+            ans.Text ??= "";
+            ans.Code ??= "";
+            if (ans.Evaluation != null)
+            {
+                ans.Evaluation.CompilerOutput ??= "";
+                ans.Evaluation.Complexity ??= new ComplexityResult();
+                ans.Evaluation.Complexity.Time = string.IsNullOrWhiteSpace(ans.Evaluation.Complexity.Time) ? "?" : ans.Evaluation.Complexity.Time.Trim();
+                ans.Evaluation.Complexity.Space = string.IsNullOrWhiteSpace(ans.Evaluation.Complexity.Space) ? "?" : ans.Evaluation.Complexity.Space.Trim();
+            }
+
+            if (!string.IsNullOrWhiteSpace(ans.Code) || ans.Evaluation != null)
+                codingAnswerCount++;
         }
 
         Exam? exam = null;
         List<Question> questions = new();
 
-        // Sunucu tarafındaki soru ve cevap anahtarı ile puanı doğrula / yeniden hesapla
+        // Sunucu tarafındaki soru, cevap anahtarı, test/karmaşıklık ağırlıkları ile puanı doğrula
         try
         {
             exam = AppServices.Exams.GetAll().FirstOrDefault(e => e.Id == submission.ExamId);
             if (exam != null)
             {
+                submission.ExamTitle = exam.Title;
                 questions = exam.QuestionIds
                     .Select(id => AppServices.Questions.GetById(id))
                     .Where(q => q != null)
@@ -314,29 +495,91 @@ public class TcpNetworkServer : INetworkServer, IDisposable
 
         try
         {
-            // AppServices veritabanına kaydeder ve Sonuçlar ekranını canlı tetikler.
+            // AppServices veritabanına kaydeder (Submissions + Answers + CodeResults) ve Sonuçlar ekranını canlı tetikler.
             SubmissionReceived?.Invoke(submission);
 
             conn.HasSubmitted = true;
             if (string.IsNullOrWhiteSpace(conn.FullName) && !string.IsNullOrWhiteSpace(submission.StudentName))
                 conn.FullName = submission.StudentName;
+            if (string.IsNullOrWhiteSpace(conn.StudentNumber) && !string.IsNullOrWhiteSpace(submission.StudentNumber))
+                conn.StudentNumber = submission.StudentNumber;
             ConnectedStudentsChanged?.Invoke();
 
-            // Öğrenci cevaplarını merkezi cevap toplama log dosyasına (cevap_toplama.log) ve sistem loglarına yaz
+            // Öğrenci cevaplarını, C kodlarını ve karmaşıklık analizlerini merkezi cevap toplama loguna ve sistem loglarına yaz
             SqliteLogService.LogCollectedSubmission(submission, exam, questions, conn.Endpoint);
         }
         catch (Exception ex)
         {
             AppServices.Logs.Log($"SubmissionReceived işlenirken hata: {ex.Message}");
-            await SendAsync(conn, NetworkMessageType.CevapReddedildi, "Cevap sunucuda işlenemedi.");
+            await SendAsync(conn, NetworkMessageType.CevapReddedildi, "Cevap sunucuda işlenemedi.").ConfigureAwait(false);
             return;
         }
 
-        await SendAsync(conn, NetworkMessageType.CevapAlindi, "");
+        var receipt = new SubmissionReceiptDto
+        {
+            ExamId = submission.ExamId,
+            AcceptedAtUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            VerifiedChecksum = rawMessage.Checksum ?? "",
+            TotalAnswerCount = submission.Answers.Count,
+            CodingAnswerCount = codingAnswerCount
+        };
+
+        await SendAsync(conn, NetworkMessageType.CevapAlindi, JsonSerializer.Serialize(receipt, NetworkProtocol.JsonOptions)).ConfigureAwait(false);
+    }
+
+    private bool TryGetSubmissionRejectionReason(int examId, DateTime nowUtc, out string reason)
+    {
+        reason = "";
+
+        if (_activeExams.TryGetValue(examId, out var session))
+        {
+            if (session.IsEnded)
+            {
+                DateTime endedReference = session.EndedAtUtc ?? session.EndUtc;
+                if (nowUtc > endedReference.Add(AutoSubmitGracePeriod))
+                {
+                    reason = session.EndedByInstructor
+                        ? "Sınav eğitmen tarafından sonlandırıldığı için gönderiminiz sunucu tarafından reddedildi."
+                        : "Sınav süresi dolduğu için geç gönderiminiz sunucu tarafından reddedildi.";
+                    return true;
+                }
+                return false;
+            }
+
+            if (nowUtc > session.EndUtc.Add(AutoSubmitGracePeriod))
+            {
+                session.IsEnded = true;
+                session.EndedAtUtc ??= session.EndUtc;
+                reason = "Sınav süresi dolduğu için geç gönderiminiz sunucu tarafından reddedildi.";
+                return true;
+            }
+
+            return false;
+        }
+
+        // Oturum bellekte yoksa veritabanındaki sınav planlanan bitiş saatine göre doğrula
+        try
+        {
+            var dbExam = AppServices.Exams.GetAll().FirstOrDefault(e => e.Id == examId);
+            if (dbExam != null &&
+                !string.IsNullOrWhiteSpace(dbExam.StartTime) &&
+                !string.IsNullOrWhiteSpace(dbExam.EndTime))
+            {
+                var remainingWithGrace = dbExam.CalculateRemainingTime(DateTime.Now - AutoSubmitGracePeriod);
+                if (remainingWithGrace <= TimeSpan.Zero)
+                {
+                    reason = "Sınav süresi dolduğu için geç gönderiminiz sunucu tarafından reddedildi.";
+                    return true;
+                }
+            }
+        }
+        catch { }
+
+        return false;
     }
 
     // ------------------------------------------------------------------
-    // Sınav dağıtımı
+    // Sınav dağıtımı, sonlandırma ve süre senkronizasyonu
     // ------------------------------------------------------------------
 
     public async Task BroadcastExamAsync(Exam exam)
@@ -350,37 +593,108 @@ public class TcpNetworkServer : INetworkServer, IDisposable
                 .ToList();
         }
 
-        var msg = new NetworkMessage
+        // Sunucu tarafı kesin bitiş zamanını hesapla ve kaydet
+        var nowUtc = DateTime.UtcNow;
+        var remaining = exam.CalculateRemainingTime(DateTime.Now);
+        bool alreadyExpired = remaining <= TimeSpan.Zero;
+
+        var session = new ActiveExamSession
         {
-            Type = NetworkMessageType.SinavGonder,
-            Payload = JsonSerializer.Serialize(exam)
+            ExamId = exam.Id,
+            Title = exam.Title,
+            StartUtc = nowUtc,
+            EndUtc = alreadyExpired ? nowUtc : nowUtc.Add(remaining),
+            IsEnded = alreadyExpired,
+            EndedByInstructor = false,
+            EndedAtUtc = alreadyExpired ? nowUtc : null,
+            ExpirationBroadcasted = alreadyExpired
         };
-        string jsonLine = JsonSerializer.Serialize(msg);
+        _activeExams[exam.Id] = session;
 
-        // Süreyi sunucu tarafında kaydet (+tolerans) ve sınavı geç bağlananlar için sakla
-        long endTicks = DateTime.UtcNow.AddMinutes(exam.DurationMinutes + ToleranceMinutes).Ticks;
-        lock (_lock)
-        {
-            _currentExamLine = jsonLine;
-        }
-        Interlocked.Exchange(ref _examEndTicks, endTicks);
+        string examLine = NetworkProtocol.SerializeLine(NetworkMessageType.SinavGonder, exam);
+        string syncLine = NetworkProtocol.SerializeLine(NetworkMessageType.SureSenkronize, BuildTimeSyncDto(session, nowUtc));
 
-        List<ClientConnection> snapshot;
-        lock (_lock)
-        {
-            snapshot = _clients.ToList();
-        }
+        var snapshot = GetClientSnapshot();
+        var sw = Stopwatch.StartNew();
 
-        // Tüm öğrencilere AYNI ANDA gönder (sıralı await yerine paralel)
-        await Task.WhenAll(snapshot.Select(c => SendToClientSafeAsync(c, jsonLine)));
+        // Tüm bağlı öğrencilere AYNI ANDA paralel gönderim (çoklu async görev)
+        await Task.WhenAll(snapshot.Select(c => BroadcastExamToSingleClientAsync(c, examLine, syncLine))).ConfigureAwait(false);
+
+        sw.Stop();
+        AppServices.Logs.Log($"Sınav eş zamanlı dağıtıldı: [ID: {exam.Id}] '{exam.Title}' -> {snapshot.Count} öğrenciye {sw.ElapsedMilliseconds} ms içinde gönderildi.");
     }
 
-    private async Task SendCurrentExamIfActiveAsync(ClientConnection conn)
+    /// <summary>
+    /// Eğitmen sınavı erken sonlandırdığında sunucu oturumunu kapatır, sonraki geç gönderimleri engeller
+    /// ve bağlı tüm öğrencilere otomatik teslim yapmaları için <see cref="NetworkMessageType.SinavBitir"/> yayınlar.
+    /// </summary>
+    public async Task EndExamAsync(int examId, string? reason = null)
+    {
+        var nowUtc = DateTime.UtcNow;
+        string finalReason = string.IsNullOrWhiteSpace(reason)
+            ? "Sınav eğitmen tarafından sonlandırıldı."
+            : reason.Trim();
+
+        var session = _activeExams.AddOrUpdate(
+            examId,
+            id => new ActiveExamSession
+            {
+                ExamId = id,
+                Title = $"Sınav #{id}",
+                StartUtc = nowUtc,
+                EndUtc = nowUtc,
+                IsEnded = true,
+                EndedByInstructor = true,
+                EndedAtUtc = nowUtc,
+                ExpirationBroadcasted = true
+            },
+            (_, existing) =>
+            {
+                existing.EndUtc = nowUtc;
+                existing.IsEnded = true;
+                existing.EndedByInstructor = true;
+                existing.EndedAtUtc = nowUtc;
+                existing.ExpirationBroadcasted = true;
+                return existing;
+            });
+
+        var endDto = new ExamEndDto
+        {
+            ExamId = examId,
+            Reason = finalReason,
+            ServerUtcMs = new DateTimeOffset(nowUtc).ToUnixTimeMilliseconds(),
+            EndedByInstructor = true
+        };
+
+        string endLine = NetworkProtocol.SerializeLine(NetworkMessageType.SinavBitir, endDto);
+        string syncLine = NetworkProtocol.SerializeLine(NetworkMessageType.SureSenkronize, BuildTimeSyncDto(session, nowUtc, finalReason));
+
+        var snapshot = GetClientSnapshot();
+        await Task.WhenAll(snapshot.Select(c => BroadcastExamToSingleClientAsync(c, syncLine, endLine))).ConfigureAwait(false);
+
+        AppServices.Logs.Log($"Sınav sonlandırma komutu yayınlandı: [ID: {examId}] '{session.Title}' ({snapshot.Count} bağlı öğrenciye iletildi).");
+    }
+
+    private async Task BroadcastExamToSingleClientAsync(ClientConnection conn, string firstLine, string secondLine)
     {
         try
         {
-            // Yayında olan tüm sınavları (sorularıyla birlikte) yeni bağlanan öğrenciye hemen ilet
+            await conn.SendAsync(firstLine).ConfigureAwait(false);
+            await conn.SendAsync(secondLine).ConfigureAwait(false);
+        }
+        catch
+        {
+            RemoveClient(conn);
+        }
+    }
+
+    private async Task SendCurrentExamsAndSyncAsync(ClientConnection conn, CancellationToken ct)
+    {
+        try
+        {
             var publishedExams = AppServices.Exams.GetAll().Where(e => e.IsPublished).ToList();
+            var nowUtc = DateTime.UtcNow;
+
             foreach (var exam in publishedExams)
             {
                 exam.Questions = exam.QuestionIds
@@ -389,29 +703,124 @@ public class TcpNetworkServer : INetworkServer, IDisposable
                     .Cast<Question>()
                     .ToList();
 
-                var msg = new NetworkMessage
+                string examLine = NetworkProtocol.SerializeLine(NetworkMessageType.SinavGonder, exam);
+                await conn.SendAsync(examLine, ct).ConfigureAwait(false);
+
+                // Yeni veya yeniden bağlanan öğrenciye aktif sınavın sunucu kalan süresini hemen senkronize et
+                if (_activeExams.TryGetValue(exam.Id, out var session))
                 {
-                    Type = NetworkMessageType.SinavGonder,
-                    Payload = JsonSerializer.Serialize(exam)
-                };
-                await conn.SendAsync(JsonSerializer.Serialize(msg));
+                    string syncLine = NetworkProtocol.SerializeLine(
+                        NetworkMessageType.SureSenkronize,
+                        BuildTimeSyncDto(session, nowUtc));
+                    await conn.SendAsync(syncLine, ct).ConfigureAwait(false);
+                }
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             AppServices.Logs.Log($"Yeni bağlanan öğrenciye aktif sınavlar gönderilirken uyarı: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// Aktif sınavlar için her 2 saniyede bir tüm öğrencilere sunucu kaynaklı kalan süreyi yayınlar.
+    /// Süre sunucu saatine göre sıfıra indiğinde tüm öğrencilere otomatik teslim emri (SinavBitir) gönderir.
+    /// </summary>
+    private async Task TimerSyncLoopAsync(CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested && _isRunning)
+            {
+                await Task.Delay(TimeSyncIntervalMs, ct).ConfigureAwait(false);
+
+                if (_activeExams.IsEmpty)
+                    continue;
+
+                var nowUtc = DateTime.UtcNow;
+                var snapshot = GetClientSnapshot();
+
+                foreach (var session in _activeExams.Values)
+                {
+                    if (!session.IsEnded && nowUtc >= session.EndUtc)
+                    {
+                        session.IsEnded = true;
+                        session.EndedAtUtc ??= session.EndUtc;
+                    }
+
+                    if (session.IsEnded && !session.ExpirationBroadcasted)
+                    {
+                        session.ExpirationBroadcasted = true;
+                        string expireReason = "Sınav süresi sunucu saatine göre sona erdi.";
+
+                        var endDto = new ExamEndDto
+                        {
+                            ExamId = session.ExamId,
+                            Reason = expireReason,
+                            ServerUtcMs = new DateTimeOffset(nowUtc).ToUnixTimeMilliseconds(),
+                            EndedByInstructor = false
+                        };
+
+                        string syncLine = NetworkProtocol.SerializeLine(
+                            NetworkMessageType.SureSenkronize,
+                            BuildTimeSyncDto(session, nowUtc, expireReason));
+                        string endLine = NetworkProtocol.SerializeLine(NetworkMessageType.SinavBitir, endDto);
+
+                        if (snapshot.Count > 0)
+                        {
+                            await Task.WhenAll(snapshot.Select(c => BroadcastExamToSingleClientAsync(c, syncLine, endLine))).ConfigureAwait(false);
+                        }
+
+                        AppServices.Logs.Log($"Sınav süresi sunucu tarafından sonlandırıldı: [ID: {session.ExamId}] '{session.Title}' ({snapshot.Count} öğrenciye bildirildi).");
+                        ExamAutoEnded?.Invoke(session.ExamId, expireReason);
+                    }
+                    else if (!session.IsEnded && snapshot.Count > 0)
+                    {
+                        string syncLine = NetworkProtocol.SerializeLine(
+                            NetworkMessageType.SureSenkronize,
+                            BuildTimeSyncDto(session, nowUtc));
+                        await Task.WhenAll(snapshot.Select(c => SendToClientSafeAsync(c, syncLine))).ConfigureAwait(false);
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private static TimeSyncDto BuildTimeSyncDto(ActiveExamSession session, DateTime nowUtc, string? reason = null)
+    {
+        int remainingSec = session.IsEnded
+            ? 0
+            : Math.Max(0, (int)Math.Ceiling((session.EndUtc - nowUtc).TotalSeconds));
+
+        return new TimeSyncDto
+        {
+            ExamId = session.ExamId,
+            ServerUtcMs = new DateTimeOffset(nowUtc).ToUnixTimeMilliseconds(),
+            ExamEndUtcMs = new DateTimeOffset(session.EndUtc).ToUnixTimeMilliseconds(),
+            RemainingSeconds = remainingSec,
+            IsEnded = session.IsEnded || remainingSec <= 0,
+            Reason = reason
+        };
     }
 
     // ------------------------------------------------------------------
     // Yardımcılar
     // ------------------------------------------------------------------
 
+    private List<ClientConnection> GetClientSnapshot()
+    {
+        lock (_lock)
+        {
+            return _clients.ToList();
+        }
+    }
+
     private async Task SendToClientSafeAsync(ClientConnection conn, string jsonLine)
     {
         try
         {
-            await conn.SendAsync(jsonLine);
+            await conn.SendAsync(jsonLine).ConfigureAwait(false);
         }
         catch
         {
@@ -422,8 +831,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
 
     private Task SendAsync(ClientConnection conn, NetworkMessageType type, string payload)
     {
-        var msg = new NetworkMessage { Type = type, Payload = payload };
-        return SendToClientSafeAsync(conn, JsonSerializer.Serialize(msg));
+        return SendToClientSafeAsync(conn, NetworkProtocol.SerializeLine(type, payload));
     }
 
     private void RemoveClient(ClientConnection conn)
@@ -442,7 +850,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         {
             string studentDesc = string.IsNullOrWhiteSpace(conn.FullName)
                 ? conn.Endpoint
-                : $"{conn.FullName} (No: {(string.IsNullOrWhiteSpace(conn.StudentNumber) ? "-" : conn.StudentNumber)}, IP: {conn.Endpoint})";
+                : $"{conn.FullName} (No: {(string.IsNullOrWhiteSpace(conn.StudentNumber) ? "-" : conn.StudentNumber)})";
             AppServices.Logs.Log($"Öğrenci bağlantısı koptu: {studentDesc}");
             ClientCountChanged?.Invoke(count);
             ConnectedStudentsChanged?.Invoke();
@@ -459,20 +867,15 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         {
             while (!ct.IsCancellationRequested)
             {
-                await Task.Delay(MonitorIntervalMs, ct);
+                await Task.Delay(MonitorIntervalMs, ct).ConfigureAwait(false);
 
-                List<ClientConnection> snapshot;
-                lock (_lock)
-                {
-                    snapshot = _clients.ToList();
-                }
-
+                var snapshot = GetClientSnapshot();
                 long now = Environment.TickCount64;
                 foreach (var c in snapshot)
                 {
                     if (now - c.LastSeenTick > ClientTimeoutMs)
                     {
-                        AppServices.Logs.Log($"Öğrenci yanıt vermiyor, bağlantı kapatılıyor: {c.Endpoint}");
+                        AppServices.Logs.Log($"Öğrenci yanıt vermiyor, bağlantı kapatılıyor: {(string.IsNullOrWhiteSpace(c.FullName) ? c.Endpoint : c.FullName)}");
                         c.Close();
                     }
                 }

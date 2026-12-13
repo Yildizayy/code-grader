@@ -116,7 +116,9 @@ public class SqliteLogService : ILogService
         {
             var ans = submission.Answers[i];
             qDict.TryGetValue(ans.QuestionId, out var q);
-            var qType = q?.Type ?? QuestionType.Classic;
+            var qType = q?.Type ?? ((!string.IsNullOrWhiteSpace(ans.Code) || ans.Evaluation != null)
+                ? QuestionType.Coding
+                : QuestionType.Classic);
             string qTitle = q != null ? FirstLine(q.Text, 80) : $"Soru ID #{ans.QuestionId}";
 
             sb.AppendLine($"  Soru {i + 1} [{qType}] (ID: {ans.QuestionId}): {qTitle}");
@@ -147,19 +149,33 @@ public class SqliteLogService : ILogService
             else if (qType == QuestionType.Coding)
             {
                 string code = string.IsNullOrWhiteSpace(ans.Code) ? "[Boş Bırakıldı]" : ans.Code.Trim();
-                sb.AppendLine("    -> Öğrenci Kodu   :");
+                sb.AppendLine($"    -> Öğrenci Kodu   ({(string.IsNullOrWhiteSpace(ans.Code) ? 0 : ans.Code.Length)} karakter):");
                 foreach (var line in code.Split('\n'))
                 {
                     sb.AppendLine($"       {line.TrimEnd('\r')}");
                 }
+                if (q != null && (!string.IsNullOrWhiteSpace(q.ExpectedTimeComplexity) || !string.IsNullOrWhiteSpace(q.ExpectedSpaceComplexity)))
+                {
+                    sb.AppendLine($"    -> Beklenen Karmaşıklık : Zaman={q.ExpectedTimeComplexity}, Bellek={q.ExpectedSpaceComplexity}");
+                }
                 if (ans.Evaluation != null)
                 {
+                    string measuredTime = ans.Evaluation.Complexity?.Time ?? "?";
+                    string measuredSpace = ans.Evaluation.Complexity?.Space ?? "?";
                     string peakMem = ans.Evaluation.PeakMemory.HasValue
                         ? $", Tepe Bellek={ans.Evaluation.PeakMemory.Value} bayt"
                         : "";
-                    sb.AppendLine($"    -> Kod Analizi    : Derlendi={ans.Evaluation.Compiled}, Test={ans.Evaluation.PassedTests}/{ans.Evaluation.TotalTests}, Zaman={ans.Evaluation.Complexity?.Time}, Bellek={ans.Evaluation.Complexity?.Space}{peakMem}");
+                    sb.AppendLine($"    -> Kod Analizi    : Derlendi={ans.Evaluation.Compiled}, Test={ans.Evaluation.PassedTests}/{ans.Evaluation.TotalTests}, Zaman={measuredTime}, Bellek={measuredSpace}{peakMem}");
+                    if (!string.IsNullOrWhiteSpace(ans.Evaluation.CompilerOutput))
+                    {
+                        sb.AppendLine($"    -> Derleyici Çıktısı: {FirstLine(ans.Evaluation.CompilerOutput, 240)}");
+                    }
+                    shortAnswerSummaries.Add($"S{i + 1}:Kod({ans.Evaluation.PassedTests}/{ans.Evaluation.TotalTests}, Z:{measuredTime}, B:{measuredSpace})");
                 }
-                shortAnswerSummaries.Add($"S{i + 1}:Kod({(ans.Evaluation != null ? $"{ans.Evaluation.PassedTests}/{ans.Evaluation.TotalTests}" : "Gönderildi")})");
+                else
+                {
+                    shortAnswerSummaries.Add($"S{i + 1}:Kod(Gönderildi)");
+                }
             }
         }
 

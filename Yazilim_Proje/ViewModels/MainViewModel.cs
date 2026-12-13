@@ -30,9 +30,16 @@ public class MainViewModel : ObservableObject
         User = user;
         LogoutCommand = new RelayCommand(() =>
         {
+            (Current as IDisposable)?.Dispose();
+
             if (User.Role == UserRole.Student)
             {
+                AppServices.TcpClient.ClearPendingSubmissions();
                 AppServices.TcpClient.Disconnect();
+            }
+            else if (User.Role == UserRole.Instructor)
+            {
+                AppServices.TcpServer.Stop();
             }
 
             AppServices.Logs.Log($"Kullanıcı çıkış yaptı: {User.Username} ({User.FullName})");
@@ -42,7 +49,7 @@ public class MainViewModel : ObservableObject
 
         if (user.Role == UserRole.Instructor)
         {
-            // Eğitmen oturum açtığında öğrencilerden gelen bağlantıları kabul etmek için TCP sunucusu başlatılır
+            // Eğitmen oturum açtığında TCP sunucusu ve UDP otomatik keşif yayını başlatılır
             _ = AppServices.Server.StartAsync(AppServices.DefaultPort);
 
             AddMenu("Soru Bankası", () => new QuestionBankViewModel());
@@ -53,6 +60,8 @@ public class MainViewModel : ObservableObject
         }
         else
         {
+            // Öğrenci oturum açtığında yerel ağdaki eğitmen sunucusunu arka planda otomatik aramaya başla
+            AppServices.TcpClient.StartAutoConnect();
             AddMenu("Sınavlarım", () => new StudentHomeViewModel(Navigate));
         }
 
@@ -71,7 +80,11 @@ public class MainViewModel : ObservableObject
             return;
         }
 
-        Current = vm;
+        if (!ReferenceEquals(Current, vm))
+        {
+            (Current as IDisposable)?.Dispose();
+            Current = vm;
+        }
     }
 
     public bool IsAuthorized(ObservableObject vm)

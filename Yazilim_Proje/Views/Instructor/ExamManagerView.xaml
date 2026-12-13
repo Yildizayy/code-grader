@@ -65,6 +65,35 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="RedActionButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#DC2626"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Padding" Value="16,9"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="Shadow" CornerRadius="10" Background="#DC2626" Effect="{StaticResource NeuShadowSubtle}"/>
+                            <Border x:Name="BtnBorder" CornerRadius="10" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="BtnBorder" Property="Background" Value="#B91C1C"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="BtnBorder" Property="Opacity" Value="0.45"/>
+                                <Setter TargetName="Shadow" Property="Opacity" Value="0.15"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
 
     <Grid>
@@ -94,15 +123,21 @@
                             BorderBrush="#F8FAFC"
                             BorderThickness="1,1,0,0"
                             CornerRadius="14"
-                            Padding="12,7">
+                            Padding="12,7"
+                            ToolTip="Aynı yerel ağdaki (Wi-Fi / LAN / Hotspot) öğrenciler hiçbir IP adresi girmeden bu sunucuyu otomatik bulup bağlanır.">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="📡 Sunucu IP: " FontWeight="Bold" Foreground="#0F766E" FontSize="12" VerticalAlignment="Center"/>
-                            <TextBlock Text="{Binding ServerIpOnly}" FontWeight="Bold" Foreground="#0F172A" FontSize="12" Margin="0,0,4,0" VerticalAlignment="Center"/>
-                            <TextBlock Text="(Port: " FontWeight="SemiBold" Foreground="#64748B" FontSize="11.5" VerticalAlignment="Center"/>
-                            <TextBlock Text="{Binding ServerPort}" FontWeight="Bold" Foreground="#64748B" FontSize="11.5" VerticalAlignment="Center"/>
-                            <TextBlock Text=")   " FontWeight="SemiBold" Foreground="#64748B" FontSize="11.5" VerticalAlignment="Center"/>
+                            <Ellipse Width="9" Height="9"
+                                     Fill="{Binding NetworkStatusColor}"
+                                     VerticalAlignment="Center"
+                                     Margin="0,0,7,0"/>
+                            <TextBlock Text="{Binding NetworkStatusText}"
+                                       FontWeight="Bold"
+                                       Foreground="{Binding NetworkStatusColor}"
+                                       FontSize="12"
+                                       Margin="0,0,12,0"
+                                       VerticalAlignment="Center"/>
                             <TextBlock Text="👥 " FontSize="12" VerticalAlignment="Center"/>
-                            <TextBlock Text="{Binding ConnectedClientsText}" FontWeight="Bold" Foreground="#15803D" FontSize="12" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding ConnectedClientsText}" FontWeight="Bold" Foreground="#0F172A" FontSize="12" VerticalAlignment="Center"/>
                             <Button Content="{Binding ToggleStudentsButtonText}"
                                     Command="{Binding ToggleStudentsPanelCommand}"
                                     Style="{StaticResource TealButtonStyle}"
@@ -129,6 +164,12 @@
                             IsEnabled="{Binding HasSelectedExam}"
                             Style="{StaticResource GreenActionButtonStyle}"
                             Margin="0,0,10,4"/>
+                    <Button Content="Sınavı Bitir"
+                            Command="{Binding EndExamCommand}"
+                            IsEnabled="{Binding HasSelectedExam}"
+                            Style="{StaticResource RedActionButtonStyle}"
+                            Margin="0,0,10,4"
+                            ToolTip="Seçili sınavı tüm bağlı öğrenciler için sonlandırır ve otomatik teslim yaptırır"/>
                     <Button Command="{Binding EditSelectedCommand}"
                             IsEnabled="{Binding HasSelectedExam}"
                             Style="{StaticResource NeuButtonStyle}"
@@ -494,7 +535,7 @@
                             <StackPanel HorizontalAlignment="Center">
                                 <TextBlock Text="⏳" FontSize="26" HorizontalAlignment="Center" Margin="0,0,0,6"/>
                                 <TextBlock Text="Henüz Bağlı Öğrenci Yok" FontWeight="Bold" FontSize="13" Foreground="#1E293B" HorizontalAlignment="Center"/>
-                                <TextBlock Text="Öğrenciler giriş yapıp sunucu IP adresine bağlandığında burada Ad Soyad ve Öğrenci Numaralarıyla görünecektir."
+                                <TextBlock Text="Aynı yerel ağdaki öğrenciler giriş yaptığında sunucuyu otomatik bulup bağlanacak ve burada Ad Soyad ve Öğrenci Numaralarıyla görünecektir."
                                            Foreground="#64748B" FontSize="11.5" TextWrapping="Wrap" TextAlignment="Center" Margin="0,4,0,0"/>
                             </StackPanel>
                         </Border>
