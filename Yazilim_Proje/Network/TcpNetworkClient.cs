@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.IO;
 using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using ProgLab.Models;
 using ProgLab.Services;
@@ -8,127 +10,253 @@ namespace ProgLab.Network;
 
 public class TcpNetworkClient : INetworkClient, IDisposable
 {
-    private const int ReconnectDelayMs = 3000;
+    private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+    private const int StreamBufferSize = 64 * 1024;
+    private const int ConnectTimeoutMs = 4000;
+    private const int ReconnectDelayMs = 2000;
     private const int PingIntervalMs = 5000;
     private const int ServerTimeoutMs = 20000; // Sunucudan bu kadar süre ses gelmezse kopmuş say
 
     private TcpClient? _client;
     private StreamWriter? _writer;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
+    private readonly SemaphoreSlim _connectGate = new(1, 1);
+    private readonly SemaphoreSlim _wakeAutoLoop = new(0, 1);
 
-    // Bağlantı yokken gönderilemeyen cevaplar burada bekler, bağlantı gelince yollanır
-    private readonly Queue<Submission> _pending = new();
+    // Bağlantı yokken gönderilemeyen cevaplar FIFO sırasıyla burada bekler, bağlantı gelince otomatik yollanır
+    private readonly List<Submission> _pending = new();
     private readonly object _pendingLock = new();
+
+    // Sunucudan gelen en güncel sınav süre senkronizasyonları (ExamId -> (Dto, LocalTickMs))
+    private readonly ConcurrentDictionary<int, (TimeSyncDto Sync, long ReceivedTickMs)> _latestTimeSyncs = new();
 
     private CancellationTokenSource? _cts;
     private string _ip = "";
-    private int _port;
+    private int _port = AppServices.DefaultPort;
+    private string _serverDisplayName = "";
     private volatile bool _isConnected;
-    private bool _started;
+    private volatile bool _hasEverConnected;
+    private volatile bool _autoLoopStarted;
+    private volatile ClientConnectionState _connectionState = ClientConnectionState.Disconnected;
     private long _lastReceivedTick;
 
     // NOT: Bu olaylar arka plan thread'inde tetiklenir.
     // WPF'te UI güncellerken Dispatcher.Invoke kullanılmalı.
     public event Action<Exam>? ExamReceived;
     public event Action<bool>? ConnectionStateChanged; // true = bağlandı, false = koptu
+    public event Action<ClientConnectionState>? DetailedStateChanged;
     public event Action<string>? SubmissionRejected;   // Parametre: reddedilme sebebi
     public event Action? SubmissionAccepted;
+    public event Action<SubmissionReceiptDto?>? SubmissionReceiptReceived;
+    public event Action<TimeSyncDto>? TimeSynced;
+    public event Action<ExamEndDto>? ExamEnded;
+    public event Action<int>? PendingCountChanged;
 
     public bool IsConnected => _isConnected;
-    public string CurrentIp => _ip;
-    public int CurrentPort => _port;
+    public ClientConnectionState ConnectionState => _connectionState;
+    public string ConnectedServerName => _serverDisplayName;
+
+    public int PendingSubmissionCount
+    {
+        get
+        {
+            lock (_pendingLock) { return _pending.Count; }
+        }
+    }
+
+    public bool TryGetLatestTimeSync(int examId, out TimeSyncDto? sync, out long receivedTickMs)
+    {
+        if (_latestTimeSyncs.TryGetValue(examId, out var entry))
+        {
+            sync = entry.Sync;
+            receivedTickMs = entry.ReceivedTickMs;
+            return true;
+        }
+
+        sync = null;
+        receivedTickMs = 0;
+        return false;
+    }
 
     // ------------------------------------------------------------------
-    // Bağlantı
+    // Otomatik keşif ve bağlantı yönetimi
     // ------------------------------------------------------------------
 
     /// <summary>
-    /// IP veya "IP:Port" formatındaki kullanıcı girdisini ayrıştırır.
-    /// Örn: "192.168.127.67:5000" -> ("192.168.127.67", 5000)
-    /// Örn: "192.168.127.67" -> ("192.168.127.67", 5000)
+    /// Arka planda sürekli çalışan otomatik sunucu keşfi ve yeniden bağlanma döngüsünü başlatır.
+    /// Öğrenci hiçbir IP adresi görmez veya girmez.
     /// </summary>
-    public static (string Host, int Port) ParseEndpoint(string rawInput, int defaultPort = 5000)
+    public void StartAutoConnect()
     {
-        if (string.IsNullOrWhiteSpace(rawInput))
-            return ("127.0.0.1", defaultPort > 0 ? defaultPort : 5000);
-
-        string clean = rawInput.Trim();
-        if (clean.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
-            clean = clean.Substring(7);
-        else if (clean.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-            clean = clean.Substring(8);
-
-        clean = clean.TrimEnd('/');
-
-        if (clean.Contains(':'))
+        if (_autoLoopStarted && _cts != null && !_cts.IsCancellationRequested)
         {
-            var parts = clean.Split(':');
-            string host = parts[0].Trim();
-            if (parts.Length > 1 && int.TryParse(parts[1].Trim(), out int p) && p > 0 && p <= 65535)
-            {
-                return (host, p);
-            }
-            return (host, defaultPort > 0 ? defaultPort : 5000);
+            if (_isConnected)
+                _ = SendStudentIdentityAsync();
+            return;
         }
 
-        return (clean, defaultPort > 0 ? defaultPort : 5000);
+        _cts = new CancellationTokenSource();
+        _autoLoopStarted = true;
+        _ = AutoConnectLoopAsync(_cts.Token);
     }
 
     /// <summary>
-    /// İlk bağlantı başarısız olursa istisna fırlatır (yanlış IP/port UI'da gösterilebilsin).
-    /// Başarılı olursa sonraki kopmalarda otomatik yeniden bağlanır.
-    /// Farklı bir IP girilirse eski bağlantıyı kapatıp yenisine bağlanır.
+    /// Yerel ağdaki eğitmen sunucusunu UDP broadcast ile anında arayıp bağlanmayı dener.
+    /// Bulunamazsa arka plan otomatik arama döngüsü çalışmaya devam eder.
+    /// </summary>
+    public async Task<bool> ConnectAutomaticallyAsync(CancellationToken cancellationToken = default)
+    {
+        if (_isConnected)
+        {
+            await SendStudentIdentityAsync().ConfigureAwait(false);
+            await TryFlushPendingSafeAsync().ConfigureAwait(false);
+            return true;
+        }
+
+        bool connected = await DiscoverAndConnectOnceAsync(cancellationToken).ConfigureAwait(false);
+
+        // Bağlantı kurulsa da kurulmasa da arka planda dinleme / otomatik yeniden bağlanma döngüsü çalışsın
+        if (!_autoLoopStarted || _cts == null || _cts.IsCancellationRequested)
+        {
+            StartAutoConnect();
+        }
+
+        return connected;
+    }
+
+    /// <summary>
+    /// INetworkClient sözleşmesi için doğrudan adresle bağlantı desteği.
     /// </summary>
     public async Task ConnectAsync(string ip, int port)
     {
-        var (parsedHost, parsedPort) = ParseEndpoint(ip, port > 0 ? port : 5000);
+        string cleanHost = string.IsNullOrWhiteSpace(ip) ? "127.0.0.1" : ip.Trim();
+        int effectivePort = port > 0 ? port : AppServices.DefaultPort;
 
-        if (_started)
+        await _connectGate.WaitAsync().ConfigureAwait(false);
+        try
         {
-            if (_ip == parsedHost && _port == parsedPort && _isConnected)
+            if (_isConnected && string.Equals(_ip, cleanHost, StringComparison.OrdinalIgnoreCase) && _port == effectivePort)
             {
-                await SendStudentIdentityAsync();
+                await SendStudentIdentityAsync().ConfigureAwait(false);
                 return;
             }
 
-            Disconnect();
+            CloseCurrentConnection();
+            _ip = cleanHost;
+            _port = effectivePort;
+            await OpenConnectionAsync(CancellationToken.None).ConfigureAwait(false);
+            await TryFlushPendingSafeAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _connectGate.Release();
         }
 
-        _ip = parsedHost;
-        _port = parsedPort;
+        if (!_autoLoopStarted || _cts == null || _cts.IsCancellationRequested)
+        {
+            StartAutoConnect();
+        }
+    }
 
-        await OpenConnectionAsync();
-
-        _started = true;
-        _cts = new CancellationTokenSource();
-        _ = RunAsync(_cts.Token);
+    public void ClearPendingSubmissions()
+    {
+        lock (_pendingLock)
+        {
+            _pending.Clear();
+        }
+        PendingCountChanged?.Invoke(0);
     }
 
     public void Disconnect()
     {
-        _started = false;
+        _autoLoopStarted = false;
+        _hasEverConnected = false;
+        _ip = "";
+        _serverDisplayName = "";
+        _latestTimeSyncs.Clear();
 
         try { _cts?.Cancel(); } catch { }
         CloseCurrentConnection();
-        SetState(false);
+        SetConnectionState(ClientConnectionState.Disconnected, connected: false);
     }
 
     public void Dispose() => Disconnect();
 
-    private async Task OpenConnectionAsync()
+    private async Task<bool> DiscoverAndConnectOnceAsync(CancellationToken ct)
+    {
+        await _connectGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_isConnected)
+                return true;
+
+            SetConnectionState(_hasEverConnected ? ClientConnectionState.Reconnecting : ClientConnectionState.Searching, connected: false);
+
+            var discovered = await LanServerDiscovery.DiscoverAsync(
+                AppServices.DiscoveryPort,
+                TimeSpan.FromMilliseconds(2200),
+                ct).ConfigureAwait(false);
+
+            if (discovered != null)
+            {
+                _ip = discovered.Host;
+                _port = discovered.TcpPort;
+                _serverDisplayName = string.IsNullOrWhiteSpace(discovered.InstructorName)
+                    ? discovered.ServerName
+                    : discovered.InstructorName;
+
+                SetConnectionState(ClientConnectionState.Connecting, connected: false);
+                try
+                {
+                    await OpenConnectionAsync(ct).ConfigureAwait(false);
+                    await TryFlushPendingSafeAsync().ConfigureAwait(false);
+                    return true;
+                }
+                catch
+                {
+                    CloseCurrentConnection();
+                    SetConnectionState(_hasEverConnected ? ClientConnectionState.Reconnecting : ClientConnectionState.Searching, connected: false);
+                    return false;
+                }
+            }
+
+            // UDP yayını geçici olarak yanıt vermezse bilinen son sunucu adresiyle hızlı bir TCP denemesi yap
+            if (!string.IsNullOrWhiteSpace(_ip))
+            {
+                SetConnectionState(ClientConnectionState.Reconnecting, connected: false);
+                try
+                {
+                    await OpenConnectionAsync(ct).ConfigureAwait(false);
+                    await TryFlushPendingSafeAsync().ConfigureAwait(false);
+                    return true;
+                }
+                catch
+                {
+                    CloseCurrentConnection();
+                }
+            }
+
+            SetConnectionState(_hasEverConnected ? ClientConnectionState.Reconnecting : ClientConnectionState.Searching, connected: false);
+            return false;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+        finally
+        {
+            _connectGate.Release();
+        }
+    }
+
+    private async Task OpenConnectionAsync(CancellationToken ct)
     {
         var client = new TcpClient();
         try
         {
-            var connectTask = client.ConnectAsync(_ip, _port);
-            var delayTask = Task.Delay(4000);
-            var completedTask = await Task.WhenAny(connectTask, delayTask);
-            if (completedTask != connectTask)
-            {
-                client.Dispose();
-                throw new TimeoutException($"Sunucuya ({_ip}:{_port}) 4 saniye içinde ulaşılamadı.");
-            }
-            await connectTask;
+            using var timeoutCts = new CancellationTokenSource(ConnectTimeoutMs);
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
+            await client.ConnectAsync(_ip, _port, linkedCts.Token).ConfigureAwait(false);
         }
         catch
         {
@@ -137,15 +265,32 @@ public class TcpNetworkClient : INetworkClient, IDisposable
         }
 
         client.NoDelay = true;
-        var writer = new StreamWriter(client.GetStream()) { AutoFlush = true };
+        var writer = new StreamWriter(client.GetStream(), Utf8NoBom, StreamBufferSize, leaveOpen: true)
+        {
+            AutoFlush = true
+        };
 
         _client = client;
         _writer = writer;
+        _hasEverConnected = true;
         Volatile.Write(ref _lastReceivedTick, Environment.TickCount64);
-        SetState(true);
+        SetConnectionState(ClientConnectionState.Connected, connected: true);
 
         // Bağlantı kurulur kurulmaz (veya yeniden bağlanınca) öğrenci kimliğini sunucuya tanıt
-        await SendStudentIdentityAsync();
+        await SendStudentIdentityAsync().ConfigureAwait(false);
+
+        // Arka plan dinleme döngüsü beklemedeyse hemen uyandır ki ListenServerAsync gecikmeden başlasın
+        SignalAutoLoopWake();
+    }
+
+    private void SignalAutoLoopWake()
+    {
+        try
+        {
+            if (_wakeAutoLoop.CurrentCount == 0)
+                _wakeAutoLoop.Release();
+        }
+        catch (SemaphoreFullException) { }
     }
 
     /// <summary>
@@ -166,11 +311,7 @@ public class TcpNetworkClient : INetworkClient, IDisposable
                 Username = u.Username
             };
 
-            await SendAsync(new NetworkMessage
-            {
-                Type = NetworkMessageType.OgrenciTanit,
-                Payload = JsonSerializer.Serialize(identity)
-            });
+            await SendAsync(NetworkProtocol.CreateMessage(NetworkMessageType.OgrenciTanit, identity)).ConfigureAwait(false);
         }
         catch
         {
@@ -180,48 +321,79 @@ public class TcpNetworkClient : INetworkClient, IDisposable
 
     private void CloseCurrentConnection()
     {
-        try { _client?.Close(); } catch { }
+        var oldClient = Interlocked.Exchange(ref _client, null);
+        _writer = null;
+        try { oldClient?.Close(); } catch { }
+        try { oldClient?.Dispose(); } catch { }
     }
 
-    private void SetState(bool connected)
+    private void SetConnectionState(ClientConnectionState state, bool connected)
     {
-        bool changed = _isConnected != connected;
+        bool boolChanged = _isConnected != connected;
+        bool stateChanged = _connectionState != state;
+
         _isConnected = connected;
-        if (changed) ConnectionStateChanged?.Invoke(connected);
+        _connectionState = state;
+
+        if (boolChanged) ConnectionStateChanged?.Invoke(connected);
+        if (stateChanged) DetailedStateChanged?.Invoke(state);
     }
 
     /// <summary>
-    /// Ana döngü: dinle -> koparsa yeniden bağlanmayı dene -> bekleyen cevapları gönder -> tekrar dinle.
+    /// Ana arka plan döngüsü: sunucuyu otomatik bul -> bağlan -> kuyruktaki cevapları ilet -> dinle -> koparsa yeniden bul ve bağlan.
     /// </summary>
-    private async Task RunAsync(CancellationToken ct)
+    private async Task AutoConnectLoopAsync(CancellationToken ct)
     {
-        while (!ct.IsCancellationRequested)
+        try
         {
-            var client = _client;
-            if (client != null)
-            {
-                try { await ListenServerAsync(client, ct); }
-                catch (OperationCanceledException) { return; }
-                catch { /* kopma olarak değerlendirilecek */ }
-            }
-
-            SetState(false);
-            CloseCurrentConnection();
-
-            // Yeniden bağlanma döngüsü
             while (!ct.IsCancellationRequested)
             {
-                try
+                if (!_isConnected || _client == null)
                 {
-                    await Task.Delay(ReconnectDelayMs, ct);
-                    await OpenConnectionAsync();
-                    await FlushPendingAsync();
-                    break;
+                    bool ok = await DiscoverAndConnectOnceAsync(ct).ConfigureAwait(false);
+                    if (!ok)
+                    {
+                        await WaitForReconnectOrWakeAsync(ct).ConfigureAwait(false);
+                        continue;
+                    }
                 }
-                catch (OperationCanceledException) { return; }
-                catch { /* sunucuya ulaşılamadı, tekrar dene */ }
+
+                var activeClient = _client;
+                if (activeClient != null)
+                {
+                    try
+                    {
+                        await ListenServerAsync(activeClient, ct).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return;
+                    }
+                    catch
+                    {
+                        // Kopma olarak değerlendirilip yeniden keşfe geçilecek
+                    }
+                }
+
+                CloseCurrentConnection();
+                if (!ct.IsCancellationRequested)
+                {
+                    SetConnectionState(_hasEverConnected ? ClientConnectionState.Reconnecting : ClientConnectionState.Searching, connected: false);
+                    await WaitForReconnectOrWakeAsync(ct).ConfigureAwait(false);
+                }
             }
         }
+        catch (OperationCanceledException) { }
+    }
+
+    private async Task WaitForReconnectOrWakeAsync(CancellationToken ct)
+    {
+        try
+        {
+            await _wakeAutoLoop.WaitAsync(ReconnectDelayMs, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch { }
     }
 
     // ------------------------------------------------------------------
@@ -235,11 +407,11 @@ public class TcpNetworkClient : INetworkClient, IDisposable
 
         try
         {
-            using var reader = new StreamReader(client.GetStream());
+            using var reader = new StreamReader(client.GetStream(), Utf8NoBom, detectEncodingFromByteOrderMarks: false, StreamBufferSize, leaveOpen: true);
 
             while (!ct.IsCancellationRequested)
             {
-                string? line = await reader.ReadLineAsync();
+                string? line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
                 if (line == null) break; // Sunucu bağlantıyı kapattı
 
                 Volatile.Write(ref _lastReceivedTick, Environment.TickCount64);
@@ -248,10 +420,6 @@ public class TcpNetworkClient : INetworkClient, IDisposable
                 try
                 {
                     HandleMessage(line);
-                }
-                catch (JsonException)
-                {
-                    // Bozuk tek mesaj yüzünden bağlantı kopmasın
                 }
                 catch (Exception ex) when (ex is not IOException and not ObjectDisposedException)
                 {
@@ -268,13 +436,16 @@ public class TcpNetworkClient : INetworkClient, IDisposable
 
     private void HandleMessage(string line)
     {
-        var message = JsonSerializer.Deserialize<NetworkMessage>(line);
-        if (message == null) return;
+        if (!NetworkProtocol.TryDeserializeAndVerify(line, out var message, out var error) || message == null)
+        {
+            AppServices.Logs.Log($"İstemci bozuk mesajı yok saydı: {error}");
+            return;
+        }
 
         switch (message.Type)
         {
             case NetworkMessageType.SinavGonder:
-                var exam = JsonSerializer.Deserialize<Exam>(message.Payload);
+                var exam = NetworkProtocol.DeserializePayload<Exam>(message.Payload);
                 if (exam != null)
                 {
                     // NOT: Yeniden bağlanınca sunucu sınavı tekrar gönderebilir.
@@ -283,7 +454,41 @@ public class TcpNetworkClient : INetworkClient, IDisposable
                 }
                 break;
 
+            case NetworkMessageType.SureSenkronize:
+                var sync = NetworkProtocol.DeserializePayload<TimeSyncDto>(message.Payload);
+                if (sync != null)
+                {
+                    _latestTimeSyncs[sync.ExamId] = (sync, Environment.TickCount64);
+                    TimeSynced?.Invoke(sync);
+                }
+                break;
+
+            case NetworkMessageType.SinavBitir:
+                var endDto = NetworkProtocol.DeserializePayload<ExamEndDto>(message.Payload);
+                if (endDto != null)
+                {
+                    _latestTimeSyncs[endDto.ExamId] = (new TimeSyncDto
+                    {
+                        ExamId = endDto.ExamId,
+                        ServerUtcMs = endDto.ServerUtcMs,
+                        ExamEndUtcMs = endDto.ServerUtcMs,
+                        RemainingSeconds = 0,
+                        IsEnded = true,
+                        Reason = endDto.Reason
+                    }, Environment.TickCount64);
+
+                    ExamEnded?.Invoke(endDto);
+                }
+                break;
+
             case NetworkMessageType.CevapAlindi:
+                SubmissionReceiptDto? receipt = null;
+                if (!string.IsNullOrWhiteSpace(message.Payload))
+                {
+                    try { receipt = NetworkProtocol.DeserializePayload<SubmissionReceiptDto>(message.Payload); }
+                    catch { }
+                }
+                SubmissionReceiptReceived?.Invoke(receipt);
                 SubmissionAccepted?.Invoke();
                 break;
 
@@ -306,7 +511,7 @@ public class TcpNetworkClient : INetworkClient, IDisposable
         {
             while (!token.IsCancellationRequested)
             {
-                await Task.Delay(PingIntervalMs, token);
+                await Task.Delay(PingIntervalMs, token).ConfigureAwait(false);
 
                 if (Environment.TickCount64 - Volatile.Read(ref _lastReceivedTick) > ServerTimeoutMs)
                 {
@@ -314,11 +519,7 @@ public class TcpNetworkClient : INetworkClient, IDisposable
                     return;
                 }
 
-                await SendAsync(new NetworkMessage
-                {
-                    Type = NetworkMessageType.BaglantiKontrol,
-                    Payload = "ping"
-                });
+                await SendAsync(NetworkProtocol.CreateMessage(NetworkMessageType.BaglantiKontrol, "ping")).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) { }
@@ -329,7 +530,7 @@ public class TcpNetworkClient : INetworkClient, IDisposable
     }
 
     // ------------------------------------------------------------------
-    // Gönderme
+    // Gönderme ve kuyruk yönetimi
     // ------------------------------------------------------------------
 
     private async Task SendAsync(NetworkMessage msg)
@@ -338,12 +539,14 @@ public class TcpNetworkClient : INetworkClient, IDisposable
         if (writer == null || !_isConnected)
             throw new IOException("Sunucu bağlantısı yok.");
 
-        string jsonLine = JsonSerializer.Serialize(msg);
+        string jsonLine = NetworkProtocol.SerializeLine(msg);
 
-        await _writeLock.WaitAsync();
+        using var timeoutCts = new CancellationTokenSource(5000);
+        await _writeLock.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
         try
         {
-            await writer.WriteLineAsync(jsonLine);
+            await writer.WriteLineAsync(jsonLine.AsMemory(), timeoutCts.Token).ConfigureAwait(false);
+            await writer.FlushAsync(timeoutCts.Token).ConfigureAwait(false);
         }
         finally
         {
@@ -352,37 +555,84 @@ public class TcpNetworkClient : INetworkClient, IDisposable
     }
 
     /// <summary>
-    /// true  = cevap sunucuya gönderildi.
-    /// false = bağlantı yok/koptu; cevap kuyruğa alındı, bağlantı gelince otomatik gönderilecek.
-    /// (Cevabın kabul/ret sonucu SubmissionAccepted / SubmissionRejected olaylarıyla gelir.)
+    /// Öğrencinin bir kodlama sorusunu derleyip çalıştırdığında elde edilen C kodu, test ve karmaşıklık
+    /// sonuçlarını sunucuya güvenli (SHA-256 doğrulamalı) şekilde iletir.
     /// </summary>
-    public async Task<bool> SubmitAsync(Submission submission)
+    public async Task<bool> SendCodeEvaluationAsync(CodeEvaluationTransferDto dto)
     {
-        var msg = new NetworkMessage
-        {
-            Type = NetworkMessageType.CevapGonder,
-            Payload = JsonSerializer.Serialize(submission)
-        };
+        if (!_isConnected)
+            return false;
 
         try
         {
-            await SendAsync(msg);
+            if (dto.EvaluatedAtUtcMs <= 0)
+                dto.EvaluatedAtUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+            await SendAsync(NetworkProtocol.CreateMessage(NetworkMessageType.KodSonucuGonder, dto)).ConfigureAwait(false);
             return true;
         }
         catch
         {
-            lock (_pendingLock)
-            {
-                _pending.Enqueue(submission);
-            }
+            return false;
+        }
+    }
 
-            // Dinleme döngüsünü sonlandırıp yeniden bağlanmayı tetikle
+    /// <summary>
+    /// true  = cevap sunucuya SHA-256 bütünlük doğrulamasıyla gönderildi.
+    /// false = bağlantı yok/koptu; cevap kuyruğa alındı, sunucu otomatik bulunduğunda gönderilecek.
+    /// (Cevabın kabul/ret sonucu SubmissionAccepted / SubmissionRejected olaylarıyla gelir.)
+    /// </summary>
+    public async Task<bool> SubmitAsync(Submission submission)
+    {
+        var msg = NetworkProtocol.CreateMessage(NetworkMessageType.CevapGonder, submission);
+
+        try
+        {
+            await SendAsync(msg).ConfigureAwait(false);
+            return true;
+        }
+        catch
+        {
+            EnqueuePending(submission);
+
+            // Kopuk soketi kapatıp arka plan otomatik keşif ve yeniden bağlanma döngüsünü garantiye al
             CloseCurrentConnection();
+            SetConnectionState(ClientConnectionState.Reconnecting, connected: false);
+            StartAutoConnect();
             return false;
         }
     }
 
     Task INetworkClient.SubmitAsync(Submission submission) => SubmitAsync(submission);
+
+    private void EnqueuePending(Submission submission)
+    {
+        int count;
+        lock (_pendingLock)
+        {
+            // Aynı öğrenci aynı sınavı kuyrukta tekrar bekletiyorsa son halini tut
+            int existingIdx = _pending.FindIndex(x => x.ExamId == submission.ExamId && x.StudentId == submission.StudentId);
+            if (existingIdx >= 0)
+                _pending[existingIdx] = submission;
+            else
+                _pending.Add(submission);
+
+            count = _pending.Count;
+        }
+        PendingCountChanged?.Invoke(count);
+    }
+
+    private async Task TryFlushPendingSafeAsync()
+    {
+        try
+        {
+            await FlushPendingAsync().ConfigureAwait(false);
+        }
+        catch
+        {
+            // Gönderim sırasında bağlantı tekrar koparsa cevap kuyrukta korunur
+        }
+    }
 
     private async Task FlushPendingAsync()
     {
@@ -391,25 +641,29 @@ public class TcpNetworkClient : INetworkClient, IDisposable
             Submission? next;
             lock (_pendingLock)
             {
-                if (_pending.Count == 0) return;
-                next = _pending.Dequeue();
+                if (_pending.Count == 0)
+                    return;
+
+                next = _pending[0];
             }
 
             try
             {
-                await SendAsync(new NetworkMessage
+                await SendAsync(NetworkProtocol.CreateMessage(NetworkMessageType.CevapGonder, next)).ConfigureAwait(false);
+
+                int remainingCount;
+                lock (_pendingLock)
                 {
-                    Type = NetworkMessageType.CevapGonder,
-                    Payload = JsonSerializer.Serialize(next)
-                });
+                    if (_pending.Count > 0 && ReferenceEquals(_pending[0], next))
+                        _pending.RemoveAt(0);
+                    remainingCount = _pending.Count;
+                }
+                PendingCountChanged?.Invoke(remainingCount);
+                AppServices.Logs.Log($"Kuyrukta bekleyen sınav gönderimi bağlantı gelince sunucuya iletildi (Sınav #{next.ExamId}).");
             }
             catch
             {
-                // Tekrar koptu: cevabı geri koy, sonraki bağlantıda yeniden denenecek
-                lock (_pendingLock)
-                {
-                    _pending.Enqueue(next);
-                }
+                // Tekrar koptu: cevap kuyruğun başında kalır, sonraki bağlantıda sırasıyla tekrar denenir
                 throw;
             }
         }

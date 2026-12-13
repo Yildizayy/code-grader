@@ -1,5 +1,3 @@
-using System.Net;
-using System.Net.Sockets;
 using ProgLab.Data;
 using ProgLab.Models;
 using ProgLab.Network;
@@ -12,7 +10,7 @@ namespace ProgLab.Services;
 public static class AppServices
 {
     public const int DefaultPort = 5000;
-    public static string ServerIp { get; set; } = "127.0.0.1";
+    public const int DiscoveryPort = LanServerDiscovery.DefaultDiscoveryPort;
 
     public static IAuthService Auth { get; } = new SqliteAuthService();
     public static IQuestionRepository Questions { get; } = new SqliteQuestionRepository();
@@ -35,37 +33,6 @@ public static class AppServices
     {
         // Ağdan gelen her sınav gönderimi doğrudan veritabanına işlenir
         _server.SubmissionReceived += s => Submissions.Add(s);
-    }
-
-    /// <summary>
-    /// Makinenin yerel ağdaki (Wi-Fi / Ethernet) IPv4 adresini bulmaya çalışır.
-    /// Öğrenci istemcileri eğitmen bilgisayarına bağlanırken bu adresi kullanır.
-    /// </summary>
-    public static string GetLocalIpAddress()
-    {
-        try
-        {
-            using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, 0);
-            socket.Connect("8.8.8.8", 65530);
-            if (socket.LocalEndPoint is IPEndPoint endPoint)
-                return endPoint.Address.ToString();
-        }
-        catch { }
-
-        try
-        {
-            var host = Dns.GetHostEntry(Dns.GetHostName());
-            foreach (var ip in host.AddressList)
-            {
-                if (ip.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ip))
-                {
-                    return ip.ToString();
-                }
-            }
-        }
-        catch { }
-
-        return "127.0.0.1";
     }
 
     /// <summary>Aktif oturumdaki kullanıcı; giriş yapılmamışsa null olur.</summary>

@@ -127,40 +127,35 @@
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <TextBlock Text="📡 Sunucu"
-                                   Foreground="#475569"
-                                   FontSize="12"
-                                   FontWeight="SemiBold"
-                                   VerticalAlignment="Center"
-                                   Margin="0,0,10,0"/>
+                        <Border Background="#FEF3C7"
+                                BorderBrush="#FCD34D"
+                                BorderThickness="1"
+                                CornerRadius="14"
+                                Padding="11,6"
+                                Margin="0,0,10,0"
+                                VerticalAlignment="Center"
+                                Visibility="{Binding HasPendingSubmissions, Converter={StaticResource BoolToVis}}"
+                                ToolTip="Bağlantı koptuğunda gönderilemeyen sınav cevapları bağlantı gelince otomatik iletilir.">
+                            <TextBlock Text="{Binding PendingBadgeText}"
+                                       Foreground="#B45309"
+                                       FontSize="11.5"
+                                       FontWeight="Bold"
+                                       VerticalAlignment="Center"/>
+                        </Border>
 
-                        <TextBox Text="{Binding ServerIp, UpdateSourceTrigger=PropertyChanged}"
-                                 Style="{StaticResource NeuTextBoxStyle}"
-                                 Width="165" Height="34"
-                                 Margin="0,0,10,0"
-                                 FontSize="12.5"
-                                 ToolTip="Öğretmenin ekranında görünen IP adresini girin (Örn: 192.168.127.67 veya 192.168.127.67:5000)"/>
-
-                        <Button Content="Bağlan"
-                                Command="{Binding ConnectCommand}"
-                                Style="{StaticResource TealButtonStyle}"
-                                Height="34"
-                                Padding="18,0"
-                                FontSize="12.5"
-                                Margin="0,0,12,0"/>
-
-                        <Grid VerticalAlignment="Center">
+                        <Grid VerticalAlignment="Center" Margin="0,0,10,0">
                             <Border Background="#EAEFF5" CornerRadius="17" Effect="{StaticResource NeuShadowSubtle}"/>
                             <Border Background="#EAEFF5"
                                     BorderBrush="#F8FAFC"
                                     BorderThickness="1,1,0,0"
                                     CornerRadius="17"
-                                    Padding="14,7">
+                                    Padding="14,7"
+                                    ToolTip="Aynı yerel ağdaki eğitmen sunucusu IP adresi girilmeden arka planda otomatik bulunur.">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Ellipse Width="8" Height="8"
+                                    <Ellipse Width="9" Height="9"
                                              Fill="{Binding ConnectionStatusColor}"
                                              VerticalAlignment="Center"
-                                             Margin="0,0,7,0"/>
+                                             Margin="0,0,8,0"/>
                                     <TextBlock Text="{Binding ConnectionStatusText}"
                                                Foreground="{Binding ConnectionStatusColor}"
                                                FontSize="12"
@@ -169,6 +164,14 @@
                                 </StackPanel>
                             </Border>
                         </Grid>
+
+                        <Button Content="{Binding RefreshButtonText}"
+                                Command="{Binding RefreshConnectionCommand}"
+                                Style="{StaticResource TealButtonStyle}"
+                                Height="34"
+                                Padding="16,0"
+                                FontSize="12"
+                                ToolTip="Yerel ağdaki eğitmen sunucusunu yeniden ara ve sınav listesini güncelle"/>
                     </StackPanel>
                 </Grid>
             </Border>
