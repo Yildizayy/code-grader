@@ -64,11 +64,8 @@ public class ScoringService : IScoringService
                     ratio = CalculateClassicScore(a.Text, q.AnswerKey);
                     break;
 
-                case QuestionType.Coding when a.Evaluation is { Compiled: true } ev:
-                    double tests = ev.TotalTests == 0 ? 0 : (double)ev.PassedTests / ev.TotalTests;
-                    double time = AreComplexitiesEqual(ev.Complexity?.Time, q.ExpectedTimeComplexity) ? 1 : 0;
-                    double space = AreComplexitiesEqual(ev.Complexity?.Space, q.ExpectedSpaceComplexity) ? 1 : 0;
-                    ratio = Math.Clamp((weights.TestCases * tests + weights.TimeComplexity * time + weights.SpaceComplexity * space) / wSum, 0.0, 1.0);
+                case QuestionType.Coding:
+                    ratio = CalculateCodingScore(q, a.Evaluation, weights);
                     break;
             }
 
@@ -76,6 +73,34 @@ public class ScoringService : IScoringService
         }
 
         return totalWeight <= 0 ? 0 : Math.Round(earned / totalWeight * 100, 1);
+    }
+
+    /// <summary>
+    /// Kodlama sorusunda derleme, test başarısı ve zaman/bellek karmaşıklığı bileşenlerinden
+    /// 0.0 - 1.0 aralığında puan oranı hesaplar. Test senaryosu yoksa (totalTests &lt;= 0) test oranı 0.0 döner.
+    /// </summary>
+    public static double CalculateCodingScore(Question question, EvaluationResult? evaluation, ScoreWeights? weights = null)
+    {
+        if (evaluation is not { Compiled: true })
+            return 0.0;
+
+        var w = weights ?? new ScoreWeights();
+        double wSum = w.TestCases + w.TimeComplexity + w.SpaceComplexity;
+        if (wSum <= 0)
+        {
+            w = new ScoreWeights();
+            wSum = 1.0;
+        }
+
+        int totalTests = evaluation.TotalTests;
+        double tests = totalTests <= 0
+            ? 0.0
+            : Math.Clamp((double)evaluation.PassedTests / totalTests, 0.0, 1.0);
+
+        double time = AreComplexitiesEqual(evaluation.Complexity?.Time, question.ExpectedTimeComplexity) ? 1.0 : 0.0;
+        double space = AreComplexitiesEqual(evaluation.Complexity?.Space, question.ExpectedSpaceComplexity) ? 1.0 : 0.0;
+
+        return Math.Clamp((w.TestCases * tests + w.TimeComplexity * time + w.SpaceComplexity * space) / wSum, 0.0, 1.0);
     }
 
     /// <summary>
