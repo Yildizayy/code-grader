@@ -10,7 +10,7 @@ public interface IAuthService
 {
     User? Login(string username, string password);
     (bool Success, string Message) Register(string username, string password, string fullName, UserRole role = UserRole.Student, string? className = null, string? email = null);
-    (bool Success, string Message) ResetPassword(string username, string newPassword);
+    (bool Success, string Message) ResetPassword(string username, string verificationValue, string newPassword);
 }
 
 /// <summary>Soru bankası veritabanı erişim arayüzü.</summary>
@@ -26,6 +26,7 @@ public interface IQuestionRepository
 public interface IExamRepository
 {
     IReadOnlyList<Exam> GetAll();
+    Exam? GetById(int id);
     void Add(Exam e);
     void Update(Exam e);
     void Delete(int id);
@@ -52,13 +53,15 @@ public interface INetworkServer
 {
     Task StartAsync(int port);
     Task BroadcastExamAsync(Exam exam);
+    Task EndExamAsync(int examId, string? reason = null);
     event Action<Submission>? SubmissionReceived;
 }
 
-/// <summary>Öğrenci tarafında sunucuya bağlanıp sınav alıp gönderen istemci arayüzü.</summary>
+/// <summary>Öğrenci tarafında sunucuyu otomatik bulup sınav alıp gönderen istemci arayüzü.</summary>
 public interface INetworkClient
 {
     Task ConnectAsync(string ip, int port);
+    Task<bool> ConnectAutomaticallyAsync(CancellationToken cancellationToken = default);
     Task SubmitAsync(Submission submission);
     event Action<Exam>? ExamReceived;
 }

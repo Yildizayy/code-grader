@@ -22,12 +22,8 @@ public class TestCaseRow : ObservableObject
 }
 
 /// <summary>
-/// KİŞİ 3: Soru Bankası Yönetimi (Hafta 1 & Hafta 2).
-/// - Soru ekleme ve DÜZENLEME (Update modu)
-/// - Soru metninde canlı ARAMA
-/// - Kategoriye göre FİLTRELEME
-/// - Çoktan seçmeli (şık sayısı seçimi + A, B, C, D şablonu), Klasik ve Kodlama (hazır başlangıç koduyla cevap anahtarı) tipleri
-/// - Onay pencereli güvenli silme
+/// Eğitmen soru bankası ekranının ViewModel'i: soru ekleme/düzenleme, kategori ve metin bazlı
+/// filtreleme, çoktan seçmeli şablon yönetimi ve güvenli silme işlemlerini yürütür.
 /// </summary>
 public class QuestionBankViewModel : ObservableObject
 {
@@ -49,7 +45,7 @@ public class QuestionBankViewModel : ObservableObject
     public ObservableCollection<string> FilterCategories { get; } = new();
     public QuestionType[] Types { get; } = Enum.GetValues<QuestionType>();
 
-    // Çoktan seçmeli sorular için şık sayısı seçenekleri (2: A-B, 3: A-C, 4: A-D, 5: A-E)
+    // Çoktan seçmeli sorularda desteklenen şık sayıları (2'den 5'e kadar A-E)
     public int[] OptionCounts { get; } = { 2, 3, 4, 5 };
 
     // Kodlama sorusu: test senaryoları ve beklenen karmaşıklık seçenekleri
@@ -57,7 +53,7 @@ public class QuestionBankViewModel : ObservableObject
     public string[] ComplexityOptions { get; } = ComplexityClasses.All;
     public string TestCaseCountText => $"{TestCases.Count} test senaryosu";
 
-    // Cevap anahtarında şıkların aynı formatta (A) ..., B) ..., C) ..., D) ...) gösterilmesi
+    // Doğru cevap ComboBox'ında şık metinlerini soru alanıyla uyumlu ("A) ...") göstermek için kullanılır
     public ObservableCollection<string> AnswerChoiceOptions { get; } = new();
 
     private Question? _selected;
@@ -75,7 +71,6 @@ public class QuestionBankViewModel : ObservableObject
 
     public bool HasSelectedQuestion => Selected != null;
 
-    // Arama ve Filtreleme
     private string _searchText = "";
     public string SearchText
     {
@@ -100,7 +95,6 @@ public class QuestionBankViewModel : ObservableObject
 
     public string FilteredCountText => $"Listelenen Soru: {Questions.Count} / {_allQuestions.Count}";
 
-    // Düzenleme (Edit) Durumu
     private bool _isEditMode;
     public bool IsEditMode
     {
@@ -120,7 +114,6 @@ public class QuestionBankViewModel : ObservableObject
 
     private int _editingQuestionId;
 
-    // Form Alanları
     private QuestionType _newType = QuestionType.MultipleChoice;
     public QuestionType NewType
     {
@@ -216,6 +209,9 @@ public class QuestionBankViewModel : ObservableObject
     private string _newSpaceComplexity = "";
     public string NewSpaceComplexity { get => _newSpaceComplexity; set => Set(ref _newSpaceComplexity, value); }
 
+    private bool _newProvideStarterCode = true;
+    public bool NewProvideStarterCode { get => _newProvideStarterCode; set => Set(ref _newProvideStarterCode, value); }
+
     private string _status = "";
     public string Status { get => _status; set => Set(ref _status, value); }
 
@@ -262,7 +258,7 @@ public class QuestionBankViewModel : ObservableObject
     {
         if (_isUpdatingTemplate) return;
 
-        // Çoktan seçmeliden başka bir türe geçilirken şablon A) B) C) D) satırlarını soru metninden temizle
+        // Çoktan seçmeliden klasik/kodlama tipine geçerken alttaki A) B) C) şık satırlarını soru kökünden ayıkla
         if (previousType == QuestionType.MultipleChoice && newType != QuestionType.MultipleChoice)
         {
             var (stem, _) = ParseMultipleChoiceText(NewText);
@@ -499,6 +495,7 @@ public class QuestionBankViewModel : ObservableObject
         TestCases.Clear();
         foreach (var tc in Selected.TestCases)
             AddTestCase(tc.Input, tc.ExpectedOutput);
+        NewProvideStarterCode = Selected.ProvideStarterCode;
 
         if (Selected.Type == QuestionType.MultipleChoice)
         {
@@ -561,6 +558,7 @@ public class QuestionBankViewModel : ObservableObject
             Category = string.IsNullOrWhiteSpace(NewCategory) ? "Genel" : NewCategory.Trim(),
             ExpectedTimeComplexity = NewTimeComplexity.Trim(),
             ExpectedSpaceComplexity = NewSpaceComplexity.Trim(),
+            ProvideStarterCode = NewType != QuestionType.Coding || NewProvideStarterCode,
         };
 
         if (NewType == QuestionType.MultipleChoice)
@@ -658,13 +656,13 @@ public class QuestionBankViewModel : ObservableObject
             if (IsEditMode)
             {
                 _repo.Update(q);
-                AppServices.Logs.Log($"Soru güncellendi: [ID: {q.Id}, Tip: {q.Type}] {q.Text}");
+                AppServices.Logs.Log($"Soru güncellendi: [ID: {q.Id}, Tip: {q.Type}, Kategori: {q.Category}]");
                 SetStatus("Soru başarıyla güncellendi.", false);
             }
             else
             {
                 _repo.Add(q);
-                AppServices.Logs.Log($"Soru eklendi: [ID: {q.Id}, Tip: {q.Type}, Kategori: {q.Category}] {q.Text}");
+                AppServices.Logs.Log($"Soru eklendi: [ID: {q.Id}, Tip: {q.Type}, Kategori: {q.Category}]");
                 SetStatus("Soru başarıyla kaydedildi.", false);
             }
 
@@ -700,7 +698,7 @@ public class QuestionBankViewModel : ObservableObject
         try
         {
             _repo.Delete(questionToDelete.Id);
-            AppServices.Logs.Log($"Soru silindi: [ID: {questionToDelete.Id}] {questionToDelete.Text}");
+            AppServices.Logs.Log($"Soru silindi: [ID: {questionToDelete.Id}, Tip: {questionToDelete.Type}, Kategori: {questionToDelete.Category}]");
 
             if (IsEditMode && _editingQuestionId == questionToDelete.Id)
                 CancelEdit();
@@ -728,6 +726,7 @@ public class QuestionBankViewModel : ObservableObject
         SelectedCorrectOptionIndex = 0;
         NewTimeComplexity = "";
         NewSpaceComplexity = "";
+        NewProvideStarterCode = true;
         NewAnswerKey = IsCoding ? DefaultCodingAnswerKey : "";
         TestCases.Clear();
         if (IsCoding) AddTestCase();

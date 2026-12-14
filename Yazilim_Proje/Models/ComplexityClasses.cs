@@ -3,8 +3,7 @@ namespace ProgLab.Models;
 /// <summary>
 /// Zaman / yer karmaşıklığı sınıflarının ORTAK yazımı.
 /// Eğitmen beklenen karmaşıklığı bu listeden seçer; değerlendirme motoru da sonucunu
-/// aynı yazımla (örn. "O(n^2)") üretmelidir. Puanlama iki metni karşılaştırdığı için
-/// farklı yazımlar ("O(n²)", "O(nlogn)") eşleşmez. Gerekirse <see cref="Normalize"/> kullanın.
+/// (ComplexityAnalyzer) aynı yazımı üretir.
 /// </summary>
 public static class ComplexityClasses
 {
@@ -41,13 +40,13 @@ public static class ComplexityClasses
 
     /// <summary>
     /// Ölçülen değer beklenenle aynı mı? Ölçüm yoksa null döner.
-    /// ScoringService ile tutarlı olması için metinler birebir (boşluklar kırpılarak) karşılaştırılır.
+    /// Puanlama ile aynı karşılaştırmayı (ScoringService) kullanır.
     /// </summary>
     public static bool? Matches(string? measured, string? expected)
     {
         if (!IsMeasured(measured)) return null;
         if (string.IsNullOrWhiteSpace(expected)) return null;
-        return measured!.Trim() == expected.Trim();
+        return Services.ScoringService.AreComplexitiesEqual(measured, expected);
     }
 
     public static bool IsMeasured(string? value)

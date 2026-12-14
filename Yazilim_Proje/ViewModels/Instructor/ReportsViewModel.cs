@@ -47,6 +47,7 @@ public class StudentReportRow
     public string TestsText { get; init; } = "—";
     public string TimeText { get; init; } = "—";
     public string SpaceText { get; init; } = "—";
+    public string MemoryText { get; init; } = "—";
     public DateTime SubmittedAt { get; init; }
 }
 
@@ -70,7 +71,7 @@ public class ComplexityPill
 /// sınıf ortalaması, puan dağılımı, soru bazında doğru sayıları, öğrenci bazında doğruluk ve
 /// karmaşıklık sonuçları; CSV olarak dışa aktarma.
 /// </summary>
-public class ReportsViewModel : ObservableObject
+public class ReportsViewModel : ObservableObject, IDisposable
 {
     private const double MaxBarHeight = 150;
 
@@ -128,11 +129,15 @@ public class ReportsViewModel : ObservableObject
         ExportCsvCommand = new RelayCommand(_ => ExportCsv(), _ => HasSubmissions);
 
         // Yeni gönderim gelince raporu canlı güncelle
-        AppServices.TcpServer.SubmissionReceived += _ =>
-            Application.Current?.Dispatcher?.InvokeAsync(BuildReport);
+        AppServices.TcpServer.SubmissionReceived += OnSubmissionReceived;
 
         Reload();
     }
+
+    private void OnSubmissionReceived(Submission _) =>
+        Application.Current?.Dispatcher?.InvokeAsync(BuildReport);
+
+    public void Dispose() => AppServices.TcpServer.SubmissionReceived -= OnSubmissionReceived;
 
     private void Reload()
     {
@@ -269,6 +274,7 @@ public class ReportsViewModel : ObservableObject
                 TestsText = coding.Count == 0 ? "—" : $"{coding.Sum(o => o.PassedTests)} / {coding.Sum(o => o.TotalTests)}",
                 TimeText = coding.Count == 0 ? "—" : $"{coding.Count(o => o.TimeMatch == true)} / {coding.Count} uyumlu",
                 SpaceText = coding.Count == 0 ? "—" : $"{coding.Count(o => o.SpaceMatch == true)} / {coding.Count} uyumlu",
+                MemoryText = ExamAnalysis.DisplayMemory(coding.Max(o => o.PeakMemory)),
                 SubmittedAt = s.SubmittedAt
             });
         }
@@ -350,9 +356,9 @@ public class ReportsViewModel : ObservableObject
             sb.AppendLine();
 
             Row("ÖĞRENCİ BAZINDA");
-            Row("Öğrenci", "Doğru Sayısı", "Puan", "Kod Testleri", "Zaman Karmaşıklığı", "Yer Karmaşıklığı", "Gönderim");
+            Row("Öğrenci", "Doğru Sayısı", "Puan", "Kod Testleri", "Zaman Karmaşıklığı", "Yer Karmaşıklığı", "En Yüksek Bellek", "Gönderim");
             foreach (var r in StudentRows)
-                Row(r.StudentName, r.CorrectText, r.Score.ToString("0.0"), r.TestsText, r.TimeText, r.SpaceText, r.SubmittedAt.ToString("dd.MM.yyyy HH:mm:ss"));
+                Row(r.StudentName, r.CorrectText, r.Score.ToString("0.0"), r.TestsText, r.TimeText, r.SpaceText, r.MemoryText, r.SubmittedAt.ToString("dd.MM.yyyy HH:mm:ss"));
             sb.AppendLine();
 
             Row("SORU BAZINDA");

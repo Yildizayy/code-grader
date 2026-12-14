@@ -16,8 +16,18 @@ dotnet run --project Yazilim_Proje/ProgLab.csproj
 
 Veya `ProgLab.sln` dosyasını Visual Studio'da açıp **F5** ile çalıştırabilirsiniz.
 
+### Tek Dosyalık Exe (Kurulumsuz Çalıştırma)
+
+Uygulamayı .NET kurulu olmayan bilgisayarlarda da (ör. öğrenci makineleri) çift tıklayarak çalıştırmak için tek bir `LabRat.exe` üretebilirsiniz:
+
+```bash
+dotnet publish Yazilim_Proje/ProgLab.csproj -p:PublishProfile=LabRat-Exe
+```
+
+Çıktı: `Yazilim_Proje/bin/Publish/LabRat.exe` (~70 MB; .NET çalışma ortamı ve SQLite içine gömülüdür). Bu dosyayı masaüstüne veya USB belleğe kopyalayıp doğrudan çalıştırabilirsiniz. Veritabanı ve loglar her bilgisayarda `%LocalAppData%\ProgLab` altında tutulur.
+
 **Varsayılan Demo Hesaplar:**
-- **Eğitmen:** `hoca` / `123`
+- **Eğitmenler:** `hoca` / `123`, `hoca2` / `123` (her eğitmen yalnızca kendi sorularını, sınavlarını ve sonuçlarını görür)
 - **Öğrenciler:** `ogrenci` / `123`, `ogrenci2` / `123`, `ogrenci3` / `123`
 - Ayrıca giriş ekranından yeni öğrenci/eğitmen kaydı ve şifre sıfırlama işlemleri yapılabilir.
 

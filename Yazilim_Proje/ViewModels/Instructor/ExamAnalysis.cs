@@ -26,9 +26,8 @@ public class QuestionOutcome
     public string MeasuredSpace { get; init; } = ComplexityClasses.NotMeasured;
     public bool? TimeMatch { get; init; }
     public bool? SpaceMatch { get; init; }
-    public double TestsPart { get; init; }
-    public double TimePart { get; init; }
-    public double SpacePart { get; init; }
+    /// <summary>Ölçülen en yüksek bellek kullanımı (bayt); ölçülmediyse null.</summary>
+    public long? PeakMemory { get; init; }
 }
 
 /// <summary>Sınav gönderimlerini soru bazında çözümleyen yardımcılar.</summary>
@@ -63,15 +62,10 @@ public static class ExamAnalysis
                 if (ev == null)
                     return new QuestionOutcome { Question = q, Answer = a, IsEmpty = empty, TotalTests = q.TestCases.Count };
 
-                double ratio = ev.TotalTests == 0 ? 0 : (double)ev.PassedTests / ev.TotalTests;
                 string mt = string.IsNullOrWhiteSpace(ev.Complexity?.Time) ? ComplexityClasses.NotMeasured : ev.Complexity!.Time;
                 string ms = string.IsNullOrWhiteSpace(ev.Complexity?.Space) ? ComplexityClasses.NotMeasured : ev.Complexity!.Space;
                 bool? tm = ComplexityClasses.Matches(mt, q.ExpectedTimeComplexity);
                 bool? sm = ComplexityClasses.Matches(ms, q.ExpectedSpaceComplexity);
-
-                double testsPart = ev.Compiled ? w.TestCases * ratio : 0;
-                double timePart = ev.Compiled && tm == true ? w.TimeComplexity : 0;
-                double spacePart = ev.Compiled && sm == true ? w.SpaceComplexity : 0;
 
                 return new QuestionOutcome
                 {
@@ -87,10 +81,8 @@ public static class ExamAnalysis
                     MeasuredSpace = ms,
                     TimeMatch = tm,
                     SpaceMatch = sm,
-                    TestsPart = testsPart,
-                    TimePart = timePart,
-                    SpacePart = spacePart,
-                    Fraction = testsPart + timePart + spacePart,
+                    PeakMemory = ev.PeakMemory,
+                    Fraction = ScoringService.CalculateCodingScore(q, ev, w),
                     IsCorrect = ev.Compiled && ev.TotalTests > 0 && ev.PassedTests == ev.TotalTests
                 };
             }
@@ -118,6 +110,13 @@ public static class ExamAnalysis
     // Rozet renkleri (temadaki tint/ana renklerle aynı)
     public static string MatchBackground(bool? match) => match switch { true => "#FFD3EEDD", false => "#FFF3D9D9", null => "#FFDEE4EB" };
     public static string MatchForeground(bool? match) => match switch { true => "#FF1E8A4F", false => "#FFC73B3B", null => "#FF556275" };
+
+    public static string DisplayMemory(long? bytes) => bytes switch
+    {
+        null or <= 0 => "—",
+        < 1024 * 1024 => $"{bytes.Value / 1024.0:0.#} KB",
+        _ => $"{bytes.Value / (1024.0 * 1024.0):0.##} MB"
+    };
 
     public static string DisplayComplexity(string? value)
         => ComplexityClasses.IsMeasured(value) ? value!.Trim() : "Ölçülmedi";

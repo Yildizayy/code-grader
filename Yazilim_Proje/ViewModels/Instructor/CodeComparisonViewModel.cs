@@ -39,9 +39,11 @@ public class CodeComparisonRow
     public string SpaceMatchText { get; init; } = "";
     public string SpaceMatchBackground { get; init; } = "#FFDEE4EB";
     public string SpaceMatchForeground { get; init; } = "#FF556275";
+    public string MemoryText { get; init; } = "—";
+    public long PeakMemory { get; init; }
     public double Fraction { get; init; }
     public string ScoreText => $"%{Fraction * 100:0}";
-    public string Summary => $"{CompileText}  ·  Test {TestsText}  ·  ⏱ {MeasuredTime}  ·  💾 {MeasuredSpace}  ·  Puan {ScoreText}";
+    public string Summary => $"{CompileText}  ·  Test {TestsText}  ·  ⏱ {MeasuredTime}  ·  💾 {MeasuredSpace} ({MemoryText})  ·  Puan {ScoreText}";
 
     public override string ToString() => StudentName;
 }
@@ -50,7 +52,7 @@ public class CodeComparisonRow
 /// Öğrenci kodlarının doğruluk ve karmaşıklık sonuçlarını karşılaştırmalı gösterir
 /// (Eğitmen arayüzü maddesi 5 / Hedef 6). İki öğrencinin kodu yan yana açılabilir.
 /// </summary>
-public class CodeComparisonViewModel : ObservableObject
+public class CodeComparisonViewModel : ObservableObject, IDisposable
 {
     public ObservableCollection<Exam> Exams { get; } = new();
     public ObservableCollection<CodingQuestionChoice> CodingQuestions { get; } = new();
@@ -109,11 +111,15 @@ public class CodeComparisonViewModel : ObservableObject
         }
 
         RefreshCommand = new RelayCommand(Reload);
-        AppServices.TcpServer.SubmissionReceived += _ =>
-            Application.Current?.Dispatcher?.InvokeAsync(BuildRows);
+        AppServices.TcpServer.SubmissionReceived += OnSubmissionReceived;
 
         Reload();
     }
+
+    private void OnSubmissionReceived(Submission _) =>
+        Application.Current?.Dispatcher?.InvokeAsync(BuildRows);
+
+    public void Dispose() => AppServices.TcpServer.SubmissionReceived -= OnSubmissionReceived;
 
     private void Reload()
     {
@@ -186,6 +192,8 @@ public class CodeComparisonViewModel : ObservableObject
                     SpaceMatchText = ExamAnalysis.MatchText(o.SpaceMatch),
                     SpaceMatchBackground = ExamAnalysis.MatchBackground(o.SpaceMatch),
                     SpaceMatchForeground = ExamAnalysis.MatchForeground(o.SpaceMatch),
+                    MemoryText = ExamAnalysis.DisplayMemory(o.PeakMemory),
+                    PeakMemory = o.PeakMemory ?? 0,
                     Fraction = o.Fraction
                 };
             })
@@ -197,6 +205,7 @@ public class CodeComparisonViewModel : ObservableObject
 
         LeftRow = Rows.FirstOrDefault(r => r.StudentName == leftName) ?? Rows.ElementAtOrDefault(0);
         RightRow = Rows.FirstOrDefault(r => r.StudentName == rightName) ?? Rows.ElementAtOrDefault(1) ?? Rows.ElementAtOrDefault(0);
+        if (ReferenceEquals(LeftRow, RightRow)) RightRow = Rows.FirstOrDefault(r => !ReferenceEquals(r, LeftRow)) ?? LeftRow;
 
         int compiled = Rows.Count(r => r.CompileText.StartsWith("✓"));
         int allPassed = Rows.Count(r => r.TestRatio >= 1 && r.CompileText.StartsWith("✓"));

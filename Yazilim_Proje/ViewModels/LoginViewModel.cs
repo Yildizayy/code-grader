@@ -8,8 +8,8 @@ using ProgLab.Services;
 namespace ProgLab.ViewModels;
 
 /// <summary>
-/// Rol Tabanlı Giriş (Öğrenci / Eğitmen), Kayıt (Öğrenci + Yetki Kodlu Eğitmen)
-/// ve Şifremi Unuttum ekranı ViewModel'i (Kişi 1).
+/// Giriş, yeni kullanıcı kaydı ve şifre sıfırlama ekranının ViewModel'i.
+/// Öğrenci ve eğitmen sekmelerini, yetki kodu doğrulamasını ve hatalı deneme kilidini yönetir.
 /// </summary>
 public class LoginViewModel : ObservableObject
 {
@@ -17,7 +17,7 @@ public class LoginViewModel : ObservableObject
     /// Eğitmen hesabı oluşturabilmek için gereken kurum/bölüm doğrulama anahtarı.
     /// Öğrencilerin yetkisiz şekilde eğitmen hesabı açmasını engeller.
     /// </summary>
-    public const string InstructorAccessKey = "PROGLAB2026";
+    public const string InstructorAccessKey = AppServices.InstructorAccessKey;
 
     private UserRole _selectedRole = UserRole.Student;
     private string _username = "";
@@ -26,17 +26,16 @@ public class LoginViewModel : ObservableObject
     private bool _isRegisterMode;
     private bool _isResetPasswordMode;
 
-    // Kayıt alanları
     private string _regUsername = "";
     private string _regFirstName = "";
     private string _regLastName = "";
     private string _regEmail = "";
     private string _regClassName = "";
 
-    // Şifre sıfırlama alanları
     private string _resetUsername = "";
+    private string _resetVerification = "";
 
-    // Hatalı deneme kısıtlaması
+    // Art arda 5 başarısız girişten sonra geçici bekleme süresi uygulamak için kullanılır
     private int _failedAttempts;
     private DateTime? _lockoutEndTime;
     private readonly DispatcherTimer _lockoutTimer;
@@ -59,7 +58,6 @@ public class LoginViewModel : ObservableObject
     public bool IsStudentSelected => SelectedRole == UserRole.Student;
     public bool IsInstructorSelected => SelectedRole == UserRole.Instructor;
 
-    // Rol bazlı dinamik metin ve renkler
     public string LoginTitle => IsInstructorSelected ? "Eğitmen Girişi" : "Öğrenci Girişi";
     public string LoginSubtitle => IsInstructorSelected
         ? "Soru bankası, sınav yönetimi ve sonuç paneli için giriş yapın"
@@ -120,7 +118,6 @@ public class LoginViewModel : ObservableObject
 
     public bool IsLoginMode => !IsRegisterMode && !IsResetPasswordMode;
 
-    // Kayıt Özellikleri
     public string RegUsername { get => _regUsername; set => Set(ref _regUsername, value); }
     public string RegFirstName { get => _regFirstName; set => Set(ref _regFirstName, value); }
     public string RegLastName { get => _regLastName; set => Set(ref _regLastName, value); }
@@ -130,8 +127,8 @@ public class LoginViewModel : ObservableObject
     public string RegConfirmPassword { get; set; } = "";
     public string RegInstructorCode { get; set; } = "";
 
-    // Yeni Şifre Oluşturma Özellikleri
     public string ResetUsername { get => _resetUsername; set => Set(ref _resetUsername, value); }
+    public string ResetVerification { get => _resetVerification; set => Set(ref _resetVerification, value); }
     public string ResetNewPassword { get; set; } = "";
     public string ResetConfirmPassword { get; set; } = "";
 
@@ -169,6 +166,7 @@ public class LoginViewModel : ObservableObject
         SwitchToResetPasswordCommand = new RelayCommand(() =>
         {
             ResetUsername = Username.Trim();
+            ResetVerification = "";
             IsResetPasswordMode = true;
             ClearPasswordBoxesRequested?.Invoke();
         });
@@ -240,7 +238,7 @@ public class LoginViewModel : ObservableObject
             return;
         }
 
-        // Rol Tabanlı Giriş Doğrulaması: Seçilen giriş ekranı ile kullanıcının rolü eşleşmelidir
+        // Kullanıcı bilgisi doğru olsa bile seçilen giriş sekmesiyle hesap rolü uyuşmuyorsa oturum açtırılmaz
         if (user.Role != SelectedRole)
         {
             if (SelectedRole == UserRole.Instructor && user.Role == UserRole.Student)
@@ -385,21 +383,34 @@ public class LoginViewModel : ObservableObject
             return;
         }
 
+        if (string.IsNullOrWhiteSpace(ResetVerification))
+        {
+            Error = "Lütfen doğrulama için kayıtlı e-posta adresinizi (eğitmenler için yetki kodunu) girin.";
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(ResetNewPassword) || ResetNewPassword.Length < 3)
         {
             Error = "Yeni şifre en az 3 karakter olmalıdır.";
             return;
         }
 
-        if (!string.IsNullOrEmpty(ResetConfirmPassword) && ResetNewPassword != ResetConfirmPassword)
+        if (string.IsNullOrEmpty(ResetConfirmPassword))
+        {
+            Error = "Lütfen yeni şifrenizi tekrar girin.";
+            return;
+        }
+
+        if (ResetNewPassword != ResetConfirmPassword)
         {
             Error = "Yeni şifre ve şifre tekrarı eşleşmiyor.";
             return;
         }
 
-        var (success, message) = AppServices.Auth.ResetPassword(ResetUsername, ResetNewPassword);
+        var (success, message) = AppServices.Auth.ResetPassword(ResetUsername, ResetVerification, ResetNewPassword);
         if (!success)
         {
+            AppServices.Logs.Log($"Başarısız şifre sıfırlama denemesi: '{ResetUsername.Trim()}' ({message})");
             Error = message;
             return;
         }
@@ -410,6 +421,7 @@ public class LoginViewModel : ObservableObject
         AppServices.Logs.Log($"Şifre yenilendi: '{ResetUsername.Trim()}'");
 
         ResetUsername = "";
+        ResetVerification = "";
         ResetNewPassword = "";
         ResetConfirmPassword = "";
         ClearPasswordBoxesRequested?.Invoke();

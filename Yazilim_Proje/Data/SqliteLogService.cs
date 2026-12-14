@@ -10,10 +10,8 @@ using ProgLab.Services;
 namespace ProgLab.Data;
 
 /// <summary>
-/// Olay kayıtları ve Merkezi Cevap Toplama Log servisi (SQLite + Fiziksel Dosyalar - Kişi 1).
-/// 1. SQLite: Logs tablosuna kaydeder (Id, Time, UserId, Action, Detail).
-/// 2. Sistem Log Dosyası: %LocalAppData%\ProgLab\logs\proglab.log
-/// 3. Merkezi Cevap Toplama Log Dosyası: %LocalAppData%\ProgLab\logs\cevap_toplama.log
+/// Sistem olaylarını ve sınav gönderim özetlerini hem SQLite Logs tablosuna hem de
+/// %LocalAppData%\ProgLab\logs altındaki proglab.log ve cevap_toplama.log dosyalarına kaydeder.
 /// </summary>
 public class SqliteLogService : ILogService
 {
@@ -34,8 +32,8 @@ public class SqliteLogService : ILogService
     }
 
     /// <summary>
-    /// ILogService sözleşmesi: Gelen metni varsa ikiye ayırır (Action ve Detail),
-    /// sisteme o an giriş yapmış kullanıcının (AppServices.CurrentUser) Id'siyle hem SQLite'a hem log dosyasına yazar.
+    /// Mesaj içinde ':' varsa öncesini işlem başlığı (Action), sonrasını detay (Detail) olarak ayırıp
+    /// aktif kullanıcının kimliğiyle veritabanına ve log dosyasına yazar.
     /// </summary>
     public void Log(string message)
     {
@@ -66,7 +64,6 @@ public class SqliteLogService : ILogService
     {
         var logTime = time ?? DateTime.Now;
 
-        // 1. SQLite Veritabanına Yaz
         lock (DbConnectionFactory.SyncRoot)
         {
             try
@@ -81,11 +78,10 @@ public class SqliteLogService : ILogService
             }
             catch
             {
-                // DB loglama hatası ana akışı engellememeli
+                // Veritabanı logu yazılamazsa oturum/sınav akışı kesintiye uğramamalı
             }
         }
 
-        // 2. Fiziksel Metin Log Dosyasına Yaz
         AppendToFile(logTime, userId, action, detail);
     }
 
@@ -120,7 +116,9 @@ public class SqliteLogService : ILogService
         {
             var ans = submission.Answers[i];
             qDict.TryGetValue(ans.QuestionId, out var q);
-            var qType = q?.Type ?? QuestionType.Classic;
+            var qType = q?.Type ?? ((!string.IsNullOrWhiteSpace(ans.Code) || ans.Evaluation != null)
+                ? QuestionType.Coding
+                : QuestionType.Classic);
             string qTitle = q != null ? FirstLine(q.Text, 80) : $"Soru ID #{ans.QuestionId}";
 
             sb.AppendLine($"  Soru {i + 1} [{qType}] (ID: {ans.QuestionId}): {qTitle}");
@@ -151,16 +149,33 @@ public class SqliteLogService : ILogService
             else if (qType == QuestionType.Coding)
             {
                 string code = string.IsNullOrWhiteSpace(ans.Code) ? "[Boş Bırakıldı]" : ans.Code.Trim();
-                sb.AppendLine("    -> Öğrenci Kodu   :");
+                sb.AppendLine($"    -> Öğrenci Kodu   ({(string.IsNullOrWhiteSpace(ans.Code) ? 0 : ans.Code.Length)} karakter):");
                 foreach (var line in code.Split('\n'))
                 {
                     sb.AppendLine($"       {line.TrimEnd('\r')}");
                 }
+                if (q != null && (!string.IsNullOrWhiteSpace(q.ExpectedTimeComplexity) || !string.IsNullOrWhiteSpace(q.ExpectedSpaceComplexity)))
+                {
+                    sb.AppendLine($"    -> Beklenen Karmaşıklık : Zaman={q.ExpectedTimeComplexity}, Bellek={q.ExpectedSpaceComplexity}");
+                }
                 if (ans.Evaluation != null)
                 {
-                    sb.AppendLine($"    -> Kod Analizi    : Derlendi={ans.Evaluation.Compiled}, Test={ans.Evaluation.PassedTests}/{ans.Evaluation.TotalTests}, Zaman={ans.Evaluation.Complexity?.Time}, Bellek={ans.Evaluation.Complexity?.Space}");
+                    string measuredTime = ans.Evaluation.Complexity?.Time ?? "?";
+                    string measuredSpace = ans.Evaluation.Complexity?.Space ?? "?";
+                    string peakMem = ans.Evaluation.PeakMemory.HasValue
+                        ? $", Tepe Bellek={ans.Evaluation.PeakMemory.Value} bayt"
+                        : "";
+                    sb.AppendLine($"    -> Kod Analizi    : Derlendi={ans.Evaluation.Compiled}, Test={ans.Evaluation.PassedTests}/{ans.Evaluation.TotalTests}, Zaman={measuredTime}, Bellek={measuredSpace}{peakMem}");
+                    if (!string.IsNullOrWhiteSpace(ans.Evaluation.CompilerOutput))
+                    {
+                        sb.AppendLine($"    -> Derleyici Çıktısı: {FirstLine(ans.Evaluation.CompilerOutput, 240)}");
+                    }
+                    shortAnswerSummaries.Add($"S{i + 1}:Kod({ans.Evaluation.PassedTests}/{ans.Evaluation.TotalTests}, Z:{measuredTime}, B:{measuredSpace})");
                 }
-                shortAnswerSummaries.Add($"S{i + 1}:Kod({(ans.Evaluation != null ? $"{ans.Evaluation.PassedTests}/{ans.Evaluation.TotalTests}" : "Gönderildi")})");
+                else
+                {
+                    shortAnswerSummaries.Add($"S{i + 1}:Kod(Gönderildi)");
+                }
             }
         }
 
@@ -226,7 +241,7 @@ public class SqliteLogService : ILogService
             }
             if (!File.Exists(LogFilePath))
             {
-                File.WriteAllText(LogFilePath, $"# LabRat Sistem Olay Günlüğü ({DateTime.Now:yyyy-MM-dd HH:mm:ss}){Environment.NewLine}", Encoding.UTF8);
+                File.WriteAllText(LogFilePath, $"# ProgLab Sistem Olay Günlüğü ({DateTime.Now:yyyy-MM-dd HH:mm:ss}){Environment.NewLine}", Encoding.UTF8);
             }
 
             var ansDir = Path.GetDirectoryName(AnswerCollectionLogFilePath);
@@ -236,7 +251,7 @@ public class SqliteLogService : ILogService
             }
             if (!File.Exists(AnswerCollectionLogFilePath))
             {
-                File.WriteAllText(AnswerCollectionLogFilePath, $"# LabRat Merkezi Öğrenci Cevap Toplama Günlüğü ({DateTime.Now:yyyy-MM-dd HH:mm:ss}){Environment.NewLine}{Environment.NewLine}", Encoding.UTF8);
+                File.WriteAllText(AnswerCollectionLogFilePath, $"# ProgLab Merkezi Öğrenci Cevap Toplama Günlüğü ({DateTime.Now:yyyy-MM-dd HH:mm:ss}){Environment.NewLine}{Environment.NewLine}", Encoding.UTF8);
             }
         }
         catch { }

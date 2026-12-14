@@ -3,6 +3,10 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:t="clr-namespace:ProgLab.Themes">
     <UserControl.Resources>
+        <ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary Source="/ProgLab;component/Themes/Neumorphism.xaml"/>
+        </ResourceDictionary.MergedDictionaries>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
 
         <!-- Kod paneli: lacivert konsol görünümü -->
@@ -17,6 +21,7 @@
                 </Border>
             </DockPanel>
         </DataTemplate>
+        </ResourceDictionary>
     </UserControl.Resources>
 
     <Grid>
@@ -143,6 +148,7 @@
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="Bellek" Binding="{Binding MemoryText}" Width="90" SortMemberPath="PeakMemory"/>
                         <DataGridTextColumn Header="Soru Puanı" Binding="{Binding ScoreText}" Width="100" SortMemberPath="Fraction">
                             <DataGridTextColumn.ElementStyle>
                                 <Style TargetType="TextBlock">

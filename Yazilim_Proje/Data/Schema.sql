@@ -27,14 +27,15 @@ CREATE TABLE IF NOT EXISTS Users (
 -- ExpectedTime/ExpectedSpace: kodlama sorusu için beklenen karmaşıklık (örn. "O(n log n)")
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS Questions (
-    Id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    Type          INTEGER NOT NULL CHECK (Type IN (0, 1, 2)),
-    Category      TEXT    NOT NULL DEFAULT '',
-    Text          TEXT    NOT NULL,
-    AnswerKey     TEXT    NOT NULL DEFAULT '',
-    ExpectedTime  TEXT    NOT NULL DEFAULT '',
-    ExpectedSpace TEXT    NOT NULL DEFAULT '',
-    CreatedBy     INTEGER NULL,
+    Id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    Type               INTEGER NOT NULL CHECK (Type IN (0, 1, 2)),
+    Category           TEXT    NOT NULL DEFAULT '',
+    Text               TEXT    NOT NULL,
+    AnswerKey          TEXT    NOT NULL DEFAULT '',
+    ExpectedTime       TEXT    NOT NULL DEFAULT '',
+    ExpectedSpace      TEXT    NOT NULL DEFAULT '',
+    ProvideStarterCode INTEGER NOT NULL DEFAULT 1,
+    CreatedBy          INTEGER NULL,
     FOREIGN KEY (CreatedBy) REFERENCES Users(Id) ON DELETE SET NULL
 );
 
@@ -75,6 +76,7 @@ CREATE TABLE IF NOT EXISTS Exams (
     IsPublished         INTEGER NOT NULL DEFAULT 0,
     IsStarted           INTEGER NOT NULL DEFAULT 0,
     IsInstructorStarted INTEGER NOT NULL DEFAULT 0,
+    AutoSubmitOnTimeout INTEGER NOT NULL DEFAULT 1,
     WeightTests         REAL    NOT NULL DEFAULT 0.70,
     WeightTime          REAL    NOT NULL DEFAULT 0.20,
     WeightSpace         REAL    NOT NULL DEFAULT 0.10,
@@ -105,6 +107,7 @@ CREATE TABLE IF NOT EXISTS Submissions (
     StudentId   INTEGER NOT NULL,
     SubmittedAt TEXT    NOT NULL,
     TotalScore  REAL    NOT NULL DEFAULT 0,
+    IsEvaluated INTEGER NOT NULL DEFAULT 0,
     UNIQUE (ExamId, StudentId),
     FOREIGN KEY (ExamId)    REFERENCES Exams(Id) ON DELETE CASCADE,
     FOREIGN KEY (StudentId) REFERENCES Users(Id) ON DELETE CASCADE

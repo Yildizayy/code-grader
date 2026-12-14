@@ -13,6 +13,13 @@ public partial class App : Application
         ShowLogin();
     }
 
+    protected override void OnExit(ExitEventArgs e)
+    {
+        try { AppServices.TcpClient.Disconnect(); } catch { }
+        try { AppServices.TcpServer.Stop(); } catch { }
+        base.OnExit(e);
+    }
+
     private void ShowLogin()
     {
         AppServices.CurrentUser = null;

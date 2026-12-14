@@ -11,21 +11,47 @@ using ProgLab.Services;
 namespace ProgLab.ViewModels.Student;
 
 /// <summary>
-/// Kişi 4: Öğrenci Bekleme ve Sınav Seçim Ekranı ViewModel Mantığı.
-/// TCP ağı üzerinden hocanın yayınladığı sınavlar canlı olarak dinlenir.
-/// Hoca "Başlat"a bastığında butonu aktifleşir; sınav öğrenci butona tıkladığında başlar.
+/// Öğrenci ana ekranı ViewModel'i: eğitmen sunucusuna TCP bağlantısını kurar,
+/// yayınlanan sınavları takip eder ve başlatma koşulları sağlandığında sınav ekranına geçer.
 /// </summary>
-public class StudentHomeViewModel : ObservableObject
+public class StudentHomeViewModel : ObservableObject, IDisposable
 {
     private readonly Action<ObservableObject> _navigate;
     private readonly DispatcherTimer _pollTimer;
+    private readonly List<Exam> _allPublishedExams = new();
     private bool _isNavigatingToExam;
+    private bool _disposed;
 
-    // ExamViewModel ile birebir aynı salt okunur get-only yapısı
     public string StudentFullName => AppServices.CurrentUser?.FullName ?? "Öğrenci";
 
     public ObservableCollection<Exam> Exams { get; } = new();
-    public ObservableCollection<Exam> ActiveExams => Exams;
+    public ObservableCollection<Exam> ActiveExams { get; } = new();
+    public ObservableCollection<Exam> ExpiredExams { get; } = new();
+
+    private bool _isExpiredTabSelected;
+    public bool IsExpiredTabSelected
+    {
+        get => _isExpiredTabSelected;
+        set
+        {
+            if (Set(ref _isExpiredTabSelected, value))
+            {
+                OnPropertyChanged(nameof(IsActiveTabSelected));
+                OnPropertyChanged(nameof(DisplayedExams));
+                OnPropertyChanged(nameof(HasNoDisplayedExams));
+                OnPropertyChanged(nameof(EmptyStateMessage));
+            }
+        }
+    }
+
+    public bool IsActiveTabSelected => !IsExpiredTabSelected;
+    public ObservableCollection<Exam> DisplayedExams => IsExpiredTabSelected ? ExpiredExams : ActiveExams;
+    public string ActiveTabText => $"Aktif ve Yayında Olanlar ({ActiveExams.Count})";
+    public string ExpiredTabText => $"Süresi Geçenler ({ExpiredExams.Count})";
+    public bool HasNoDisplayedExams => DisplayedExams.Count == 0;
+    public string EmptyStateMessage => IsExpiredTabSelected
+        ? "Süresi geçen sınav bulunmuyor."
+        : "Aktif ve yayında olan sınav bulunmuyor.";
 
     private Exam? _selectedExam;
     public Exam? SelectedExam
@@ -34,40 +60,79 @@ public class StudentHomeViewModel : ObservableObject
         set => Set(ref _selectedExam, value);
     }
 
-    // Ağ ve Sunucu Bağlantısı (Aynı ağdan hocaya bağlanabilmek için)
-    private string _serverIp = AppServices.ServerIp;
-    public string ServerIp
+    private ClientConnectionState _connectionState = AppServices.TcpClient.ConnectionState;
+    public ClientConnectionState ConnectionState
     {
-        get => _serverIp;
+        get => _connectionState;
         set
         {
-            if (Set(ref _serverIp, value))
+            if (Set(ref _connectionState, value))
             {
-                AppServices.ServerIp = value;
-            }
-        }
-    }
-
-    private bool _isConnected = AppServices.TcpClient.IsConnected;
-    public bool IsConnected
-    {
-        get => _isConnected;
-        set
-        {
-            if (Set(ref _isConnected, value))
-            {
+                OnPropertyChanged(nameof(IsConnected));
                 OnPropertyChanged(nameof(ConnectionStatusText));
                 OnPropertyChanged(nameof(ConnectionStatusColor));
             }
         }
     }
 
-    public string ConnectionStatusText => IsConnected ? "Ağa Bağlandı" : "Bağlantı Yok";
-    public string ConnectionStatusColor => IsConnected ? "#1E8A4F" : "#C73B3B";
+    public bool IsConnected => ConnectionState == ClientConnectionState.Connected;
+
+    public string ConnectionStatusText => ConnectionState switch
+    {
+        ClientConnectionState.Connected => "Eğitmen Sunucusuna Bağlandı",
+        ClientConnectionState.Searching => "Sunucu Aranıyor...",
+        ClientConnectionState.Connecting => "Sunucuya Bağlanıyor...",
+        ClientConnectionState.Reconnecting => "Yeniden Bağlanıyor...",
+        _ => "Bağlantı Yok"
+    };
+
+    public string ConnectionStatusColor => ConnectionState switch
+    {
+        ClientConnectionState.Connected => "#15803D",
+        ClientConnectionState.Searching => "#0284C7",
+        ClientConnectionState.Connecting => "#0284C7",
+        ClientConnectionState.Reconnecting => "#D97706",
+        _ => "#DC2626"
+    };
+
+    private int _pendingCount = AppServices.TcpClient.PendingSubmissionCount;
+    public int PendingCount
+    {
+        get => _pendingCount;
+        set
+        {
+            if (Set(ref _pendingCount, value))
+            {
+                OnPropertyChanged(nameof(HasPendingSubmissions));
+                OnPropertyChanged(nameof(PendingBadgeText));
+            }
+        }
+    }
+
+    public bool HasPendingSubmissions => PendingCount > 0;
+    public string PendingBadgeText => $"Kuyrukta {PendingCount} Gönderim";
+
+    private bool _isRefreshingConnection;
+    public bool IsRefreshingConnection
+    {
+        get => _isRefreshingConnection;
+        set
+        {
+            if (Set(ref _isRefreshingConnection, value))
+            {
+                OnPropertyChanged(nameof(RefreshButtonText));
+            }
+        }
+    }
+
+    public string RefreshButtonText => IsRefreshingConnection ? "Aranıyor..." : "Bağlantıyı Yenile";
 
     public ICommand StartCommand { get; }
     public ICommand StartExamCommand => StartCommand;
-    public ICommand ConnectCommand { get; }
+    public ICommand RefreshConnectionCommand { get; }
+    public ICommand ConnectCommand => RefreshConnectionCommand;
+    public ICommand SelectActiveTabCommand { get; }
+    public ICommand SelectExpiredTabCommand { get; }
 
     public StudentHomeViewModel(Action<ObservableObject> navigate)
     {
@@ -85,72 +150,101 @@ public class StudentHomeViewModel : ObservableObject
                 TryStartExam(exam);
         });
 
-        ConnectCommand = new RelayCommand(async () => await ConnectToServerAsync(isManual: true));
+        RefreshConnectionCommand = new RelayCommand(async () => await RefreshConnectionAsync(isManual: true));
+        SelectActiveTabCommand = new RelayCommand(() => IsExpiredTabSelected = false);
+        SelectExpiredTabCommand = new RelayCommand(() => IsExpiredTabSelected = true);
 
-        // TCP ağı üzerinden sınav dağıtımını dinle
         AppServices.Client.ExamReceived += OnExamReceivedFromNetwork;
-        AppServices.TcpClient.ConnectionStateChanged += OnConnectionStateChanged;
+        AppServices.TcpClient.DetailedStateChanged += OnDetailedStateChanged;
+        AppServices.TcpClient.ExamEnded += OnExamEndedFromNetwork;
+        AppServices.TcpClient.PendingCountChanged += OnPendingCountChanged;
 
         RefreshPublishedExams();
 
-        // Arka planda sunucuya bağlanmayı dene
-        _ = ConnectToServerAsync(isManual: false);
+        // Yerel ağda eğitmen sunucusunu arka planda otomatik keşfet ve bağlan (IP girişi gerekmez)
+        AppServices.TcpClient.StartAutoConnect();
+        ConnectionState = AppServices.TcpClient.ConnectionState;
 
         _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _pollTimer.Tick += (_, _) => PollExams();
         _pollTimer.Start();
     }
 
-    private void OnConnectionStateChanged(bool connected)
+    private void OnDetailedStateChanged(ClientConnectionState state)
     {
-        System.Windows.Application.Current?.Dispatcher?.Invoke(() =>
+        Application.Current?.Dispatcher?.InvokeAsync(() =>
         {
-            IsConnected = connected;
+            ConnectionState = state;
         });
     }
 
-    private async Task ConnectToServerAsync(bool isManual = false)
+    private void OnPendingCountChanged(int count)
+    {
+        Application.Current?.Dispatcher?.InvokeAsync(() =>
+        {
+            PendingCount = count;
+        });
+    }
+
+    private void OnExamEndedFromNetwork(ExamEndDto endDto)
     {
         try
         {
-            var (host, port) = TcpNetworkClient.ParseEndpoint(ServerIp, AppServices.DefaultPort);
-            await AppServices.Client.ConnectAsync(host, port);
-            IsConnected = AppServices.TcpClient.IsConnected;
+            var localExam = AppServices.Exams.GetAll().FirstOrDefault(e => e.Id == endDto.ExamId);
+            if (localExam != null)
+            {
+                localExam.IsStarted = false;
+                localExam.EndTime = DateTime.Now.ToString("HH:mm");
+                AppServices.Exams.Update(localExam);
+            }
+        }
+        catch { }
 
-            if (isManual && IsConnected)
+        Application.Current?.Dispatcher?.InvokeAsync(RefreshPublishedExams);
+    }
+
+    private async Task RefreshConnectionAsync(bool isManual = false)
+    {
+        if (IsRefreshingConnection)
+            return;
+
+        IsRefreshingConnection = true;
+        try
+        {
+            bool connected = await AppServices.TcpClient.ConnectAutomaticallyAsync();
+            ConnectionState = AppServices.TcpClient.ConnectionState;
+            PendingCount = AppServices.TcpClient.PendingSubmissionCount;
+            RefreshPublishedExams();
+
+            if (isManual && !connected)
             {
                 MessageBox.Show(
-                    $"Sunucuya ({host}:{port}) başarıyla bağlandı!\nÖğretmenin sınavı başlatması bekleniyor.",
-                    "Bağlantı Başarılı",
+                    "Aynı yerel ağda aktif bir eğitmen sunucusu henüz bulunamadı.\n\n" +
+                    "Lütfen şunları kontrol edin:\n" +
+                    "1. Eğitmen bilgisayarında uygulamanın açık ve giriş yapılmış olduğundan emin olun.\n" +
+                    "2. İki bilgisayarın aynı Wi-Fi / LAN / Hotspot ağına bağlı olduğunu doğrulayın.\n" +
+                    "3. Sistem arka planda otomatik aramaya devam edecek ve sunucu açıldığında kendiliğinden bağlanacaktır.",
+                    "Sunucu Aranıyor",
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);
             }
         }
         catch (Exception ex)
         {
-            IsConnected = false;
-            AppServices.Logs.Log($"Öğrenci sunucuya bağlanamadı ({ServerIp}): {ex.Message}");
-
-            if (isManual)
-            {
-                MessageBox.Show(
-                    $"Sunucuya ({ServerIp}) bağlanılamadı!\n\nHata: {ex.Message}\n\nLütfen kontrol edin:\n" +
-                    "1. Öğretmenin ekranındaki IP adresini doğru yazdığınızdan emin olun.\n" +
-                    "2. Bilgisayarların aynı Wi-Fi / Mobil Erişim Noktasına (Hotspot) bağlı olduğunu doğrulayın.\n" +
-                    "3. Öğretmenin bilgisayarındaki Windows Güvenlik Duvarı'nın (Firewall) 5000 portuna izin verdiğinden emin olun.",
-                    "Bağlantı Başarısız",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-            }
+            AppServices.Logs.Log($"Otomatik sunucu bağlantısı yenilenirken hata: {ex.Message}");
+        }
+        finally
+        {
+            IsRefreshingConnection = false;
         }
     }
 
     /// <summary>
-    /// TCP ağı üzerinden hocanın yayınladığı veya başlattığı sınav geldiğinde WPF UI listesine dahil edilir.
+    /// Eğitmenden TCP üzerinden gelen sınavı yerel veritabanına işler ve arayüz listesini günceller.
     /// </summary>
     private void OnExamReceivedFromNetwork(Exam exam)
     {
-        // Gelen sınavı ve sorularını orijinal Id'lerini koruyarak yerel veritabanına senkronize et
+        // Orijinal soru ve sınav Id'lerini koruyarak yerel önbelleğe yaz; böylece tekrar açılışta kaybolmaz
         try
         {
             AppServices.Exams.Update(exam);
@@ -160,37 +254,27 @@ public class StudentHomeViewModel : ObservableObject
             AppServices.Logs.Log($"Ağdan gelen sınav yerel önbelleğe kaydedilirken uyarı: {ex.Message}");
         }
 
-        // WPF UI thread güncellemesi
+        // TCP dinleme olayı arka plan thread'inden geldiği için ObservableCollection güncellemesi Dispatcher'a taşınır
         System.Windows.Application.Current?.Dispatcher?.Invoke(() =>
         {
-            var existing = Exams.FirstOrDefault(e => e.Id == exam.Id);
-            if (existing == null)
-            {
-                Exams.Add(exam);
+            UpsertPublishedExam(exam);
+            SyncExamCollections();
+            SelectedExam ??= exam;
+            if (SelectedExam?.Id == exam.Id)
                 SelectedExam = exam;
-            }
-            else
-            {
-                if (exam.Questions != null && exam.Questions.Count > 0)
-                    existing.Questions = exam.Questions;
-
-                int index = Exams.IndexOf(existing);
-                Exams[index] = exam;
-                if (SelectedExam?.Id == exam.Id)
-                    SelectedExam = exam;
-            }
         });
     }
 
     private void PollExams()
     {
-        if (_isNavigatingToExam || AppServices.CurrentUser == null || AppServices.CurrentUser.Role != UserRole.Student)
+        if (_disposed || _isNavigatingToExam || AppServices.CurrentUser == null || AppServices.CurrentUser.Role != UserRole.Student)
         {
             _pollTimer.Stop();
             return;
         }
 
-        IsConnected = AppServices.TcpClient.IsConnected;
+        ConnectionState = AppServices.TcpClient.ConnectionState;
+        PendingCount = AppServices.TcpClient.PendingSubmissionCount;
         RefreshPublishedExams();
     }
 
@@ -198,31 +282,120 @@ public class StudentHomeViewModel : ObservableObject
     {
         var published = AppServices.Exams.GetAll().Where(e => e.IsPublished).DistinctBy(e => e.Id).ToList();
 
-        // Yerel veritabanındaki yayınlanmış sınavları UI listesine ekle veya güncelle (TCP'den gelenleri ezmeden)
+        // Veritabanından silinen veya yayından kaldırılan sınavları listeden düşür
+        var publishedIds = published.Select(e => e.Id).ToHashSet();
+        _allPublishedExams.RemoveAll(e => !publishedIds.Contains(e.Id));
+
         foreach (var localExam in published)
         {
-            var existing = Exams.FirstOrDefault(e => e.Id == localExam.Id);
+            var existing = _allPublishedExams.FirstOrDefault(e => e.Id == localExam.Id);
             if (existing == null)
             {
-                Exams.Add(localExam);
+                _allPublishedExams.Add(localExam);
+            }
+            else if (existing.IsStarted != localExam.IsStarted ||
+                     existing.IsInstructorStarted != localExam.IsInstructorStarted ||
+                     existing.IsPublished != localExam.IsPublished ||
+                     existing.StartTime != localExam.StartTime ||
+                     existing.EndTime != localExam.EndTime ||
+                     existing.Title != localExam.Title ||
+                     existing.DurationMinutes != localExam.DurationMinutes)
+            {
+                if ((localExam.Questions == null || localExam.Questions.Count == 0) && existing.Questions.Count > 0)
+                    localExam.Questions = existing.Questions;
+
+                int idx = _allPublishedExams.IndexOf(existing);
+                _allPublishedExams[idx] = localExam;
+            }
+        }
+
+        SyncExamCollections();
+
+        if (DisplayedExams.Count > 0 && SelectedExam == null)
+            SelectedExam = DisplayedExams[0];
+    }
+
+    private void UpsertPublishedExam(Exam exam)
+    {
+        var existing = _allPublishedExams.FirstOrDefault(e => e.Id == exam.Id);
+        if (existing == null)
+        {
+            _allPublishedExams.Add(exam);
+            return;
+        }
+
+        if ((exam.Questions == null || exam.Questions.Count == 0) && existing.Questions.Count > 0)
+            exam.Questions = existing.Questions;
+
+        int idx = _allPublishedExams.IndexOf(existing);
+        _allPublishedExams[idx] = exam;
+    }
+
+    private void SyncExamCollections()
+    {
+        var active = _allPublishedExams.Where(e => !e.IsExpired).ToList();
+        var expired = _allPublishedExams.Where(e => e.IsExpired).ToList();
+
+        bool changed = SyncCollection(Exams, _allPublishedExams);
+        bool activeChanged = SyncCollection(ActiveExams, active);
+        bool expiredChanged = SyncCollection(ExpiredExams, expired);
+
+        if (changed || activeChanged || expiredChanged)
+        {
+            OnPropertyChanged(nameof(ActiveTabText));
+            OnPropertyChanged(nameof(ExpiredTabText));
+            OnPropertyChanged(nameof(HasNoDisplayedExams));
+        }
+    }
+
+    private static bool SyncCollection(ObservableCollection<Exam> target, List<Exam> source)
+    {
+        bool changed = false;
+
+        for (int i = target.Count - 1; i >= 0; i--)
+        {
+            if (source.All(s => s.Id != target[i].Id))
+            {
+                target.RemoveAt(i);
+                changed = true;
+            }
+        }
+
+        for (int i = 0; i < source.Count; i++)
+        {
+            var src = source[i];
+            int existingIdx = -1;
+            for (int j = 0; j < target.Count; j++)
+            {
+                if (target[j].Id == src.Id)
+                {
+                    existingIdx = j;
+                    break;
+                }
+            }
+
+            if (existingIdx < 0)
+            {
+                target.Insert(Math.Min(i, target.Count), src);
+                changed = true;
             }
             else
             {
-                if (existing.IsStarted != localExam.IsStarted ||
-                    existing.IsInstructorStarted != localExam.IsInstructorStarted ||
-                    existing.IsPublished != localExam.IsPublished ||
-                    existing.StartTime != localExam.StartTime ||
-                    existing.EndTime != localExam.EndTime)
+                if (!ReferenceEquals(target[existingIdx], src))
                 {
-                    localExam.Questions = existing.Questions;
-                    int idx = Exams.IndexOf(existing);
-                    Exams[idx] = localExam;
+                    target[existingIdx] = src;
+                    changed = true;
+                }
+
+                if (existingIdx != i && i < target.Count)
+                {
+                    target.Move(existingIdx, i);
+                    changed = true;
                 }
             }
         }
 
-        if (Exams.Count > 0 && SelectedExam == null)
-            SelectedExam = Exams[0];
+        return changed;
     }
 
     private bool HasStudentSubmitted(int examId)
@@ -295,9 +468,19 @@ public class StudentHomeViewModel : ObservableObject
             return;
 
         _isNavigatingToExam = true;
+        Dispose();
+        _navigate(new ExamViewModel(exam, () => _navigate(new StudentHomeViewModel(_navigate))));
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+
         _pollTimer.Stop();
         AppServices.Client.ExamReceived -= OnExamReceivedFromNetwork;
-        AppServices.TcpClient.ConnectionStateChanged -= OnConnectionStateChanged;
-        _navigate(new ExamViewModel(exam, () => _navigate(new StudentHomeViewModel(_navigate))));
+        AppServices.TcpClient.DetailedStateChanged -= OnDetailedStateChanged;
+        AppServices.TcpClient.ExamEnded -= OnExamEndedFromNetwork;
+        AppServices.TcpClient.PendingCountChanged -= OnPendingCountChanged;
     }
 }

@@ -1014,15 +1014,4 @@
             </Setter.Value>
         </Setter>
     </Style>
-
-    <!-- ============================ PENCERE ============================ -->
-    <Style x:Key="NeuWindow" TargetType="Window">
-        <Setter Property="Background" Value="{StaticResource Neu.BgBrush}"/>
-        <Setter Property="Foreground" Value="{StaticResource Neu.TextBrush}"/>
-        <Setter Property="FontFamily" Value="Segoe UI"/>
-        <Setter Property="FontSize" Value="13"/>
-        <Setter Property="Icon" Value="/Assets/labrat.ico"/>
-        <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
-        <Setter Property="UseLayoutRounding" Value="True"/>
-    </Style>
 </ResourceDictionary>

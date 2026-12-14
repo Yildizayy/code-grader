@@ -5,8 +5,8 @@ using ProgLab.Services;
 
 namespace ProgLab.Data;
 
-// KİŞİ 1: Bu dosyadaki InMemory sınıfları PROTOTİP içindir.
-// TODO(Kişi 1): SQLite/SQL Server tabanlı Repository sınıflarıyla değiştir (arayüzler aynı kalacak).
+// Testler ve veritabanı olmadan hızlı prototipleme için bellek içi sahte servis uygulamaları.
+// Canlı uygulamada AppServices üzerinden SQLite tabanlı sınıflar kullanılır.
 
 public static class Hasher
 {
@@ -18,8 +18,8 @@ public class InMemoryAuthService : IAuthService
 {
     private readonly List<User> _users = new()
     {
-        new User { Id = 1, Username = "hoca",    PasswordHash = Hasher.Sha256("123"), FullName = "Örnek Eğitmen", Role = UserRole.Instructor },
-        new User { Id = 2, Username = "ogrenci", PasswordHash = Hasher.Sha256("123"), FullName = "Örnek Öğrenci", Role = UserRole.Student },
+        new User { Id = 1, Username = "hoca",    PasswordHash = Hasher.Sha256("123"), FullName = "Örnek Eğitmen", Email = "hoca@proglab.local", Role = UserRole.Instructor },
+        new User { Id = 2, Username = "ogrenci", PasswordHash = Hasher.Sha256("123"), FullName = "Örnek Öğrenci", Email = "ogrenci@proglab.local", Role = UserRole.Student },
     };
 
     public User? Login(string username, string password)
@@ -36,11 +36,42 @@ public class InMemoryAuthService : IAuthService
         return (true, "Kayıt başarılı.");
     }
 
-    public (bool Success, string Message) ResetPassword(string username, string newPassword)
+    public (bool Success, string Message) ResetPassword(string username, string verificationValue, string newPassword)
     {
+        if (string.IsNullOrWhiteSpace(username))
+            return (false, "Lütfen kullanıcı adınızı girin.");
+
+        if (string.IsNullOrWhiteSpace(verificationValue))
+            return (false, "Lütfen doğrulama için kayıtlı e-posta adresinizi (eğitmenler için yetki kodunu) girin.");
+
+        if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Length < 3)
+            return (false, "Yeni şifre en az 3 karakter olmalıdır.");
+
         var user = _users.FirstOrDefault(u => u.Username == username.Trim());
         if (user == null)
-            return (false, "Bu kullanıcı adına ait kayıt bulunamadı.");
+            return (false, $"'{username.Trim()}' kullanıcı adına ait bir kayıt bulunamadı.");
+
+        string cleanVerify = verificationValue.Trim();
+        string storedEmail = (user.Email ?? "").Trim();
+
+        if (user.Role == UserRole.Instructor)
+        {
+            bool matchesAccessKey = string.Equals(cleanVerify, AppServices.InstructorAccessKey, StringComparison.Ordinal);
+            bool matchesEmail = !string.IsNullOrEmpty(storedEmail) &&
+                                string.Equals(cleanVerify, storedEmail, StringComparison.OrdinalIgnoreCase);
+
+            if (!matchesAccessKey && !matchesEmail)
+                return (false, "Eğitmen şifresini sıfırlamak için kayıtlı e-posta adresi veya geçerli Eğitmen Yetki Kodu gereklidir.");
+        }
+        else
+        {
+            if (string.IsNullOrEmpty(storedEmail))
+                return (false, "Bu hesapta kayıtlı e-posta adresi bulunmuyor. Şifre sıfırlama için eğitmeninize başvurun.");
+
+            if (!string.Equals(cleanVerify, storedEmail, StringComparison.OrdinalIgnoreCase))
+                return (false, "Girilen e-posta adresi bu hesapla eşleşmiyor.");
+        }
+
         user.PasswordHash = Hasher.Sha256(newPassword);
         return (true, "Yeni şifreniz başarıyla oluşturuldu. Giriş yapabilirsiniz.");
     }
@@ -92,6 +123,7 @@ public class InMemoryExamRepository : IExamRepository
     private int _nextId = 2;
 
     public IReadOnlyList<Exam> GetAll() => _items.ToList();
+    public Exam? GetById(int id) => _items.FirstOrDefault(e => e.Id == id);
     public void Add(Exam e) { e.Id = _nextId++; _items.Add(e); }
     public void Update(Exam e)
     {
@@ -109,6 +141,51 @@ public class InMemorySubmissionRepository : ISubmissionRepository
     public IReadOnlyList<Submission> GetAll() => _items.ToList();
     public IReadOnlyList<Submission> GetByExam(int examId) => _items.Where(s => s.ExamId == examId).ToList();
     public void Add(Submission s) { s.Id = _nextId++; _items.Add(s); }
+    public void SetEvaluated(int submissionId, bool isEvaluated)
+    {
+        var item = _items.FirstOrDefault(s => s.Id == submissionId);
+        if (item != null) item.IsEvaluated = isEvaluated;
+    }
+
+    public void UpdateCodeEvaluation(int submissionId, int questionId, EvaluationResult evaluation, double? updatedTotalScore = null, bool? isEvaluated = null)
+    {
+        ArgumentNullException.ThrowIfNull(evaluation);
+        var item = _items.FirstOrDefault(s => s.Id == submissionId)
+            ?? throw new InvalidOperationException($"Gönderim bulunamadı (Id: {submissionId}).");
+
+        var ans = item.Answers.FirstOrDefault(a => a.QuestionId == questionId);
+        if (ans == null)
+        {
+            ans = new Answer { QuestionId = questionId };
+            item.Answers.Add(ans);
+        }
+        ans.Evaluation = evaluation;
+
+        if (updatedTotalScore.HasValue) item.Score = updatedTotalScore.Value;
+        if (isEvaluated.HasValue) item.IsEvaluated = isEvaluated.Value;
+    }
+
+    public void UpdateSubmissionEvaluation(Submission submission)
+    {
+        ArgumentNullException.ThrowIfNull(submission);
+        var item = _items.FirstOrDefault(s => s.Id == submission.Id)
+            ?? throw new InvalidOperationException($"Gönderim bulunamadı (Id: {submission.Id}).");
+
+        item.Score = submission.Score;
+        item.IsEvaluated = submission.IsEvaluated;
+
+        foreach (var ans in submission.Answers)
+        {
+            if (ans.Evaluation == null) continue;
+            var target = item.Answers.FirstOrDefault(a => a.QuestionId == ans.QuestionId);
+            if (target == null)
+            {
+                target = new Answer { QuestionId = ans.QuestionId, Code = ans.Code ?? "" };
+                item.Answers.Add(target);
+            }
+            target.Evaluation = ans.Evaluation;
+        }
+    }
 }
 
 public class InMemoryLogService : ILogService

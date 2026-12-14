@@ -1,12 +1,12 @@
 {
   "profiles": {
-    "LabRat (Önerilen)": {
+    "ProgLab (Önerilen)": {
       "commandName": "Executable",
       "executablePath": "dotnet",
-      "commandLineArgs": "exec bin/Debug/net8.0-windows/LabRat.dll",
+      "commandLineArgs": "exec bin/Debug/net8.0-windows/ProgLab.dll",
       "workingDirectory": "$(ProjectDir)"
     },
-    "LabRat (Klasik Exe)": {
+    "ProgLab (Klasik Exe)": {
       "commandName": "Project"
     }
   }

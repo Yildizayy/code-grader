@@ -11,16 +11,19 @@ namespace ProgLab.Data;
 public class SqliteQuestionRepository : IQuestionRepository
 {
     private const string SelectQuestions =
-        "SELECT Id, Type, Category, Text, AnswerKey, ExpectedTime, ExpectedSpace FROM Questions";
+        "SELECT Id, Type, Category, Text, AnswerKey, ExpectedTime, ExpectedSpace, ProvideStarterCode FROM Questions";
 
     public SqliteQuestionRepository() => DbConnectionFactory.EnsureInitialized();
 
+    /// <summary>Soruları listeler. Eğitmen oturumunda yalnızca o eğitmenin eklediği sorular döner.</summary>
     public IReadOnlyList<Question> GetAll()
     {
         lock (DbConnectionFactory.SyncRoot)
         {
             using var conn = DbConnectionFactory.Open();
-            return Load(conn, "ORDER BY Id");
+            return OwnerScope.InstructorId is { } me
+                ? Load(conn, "WHERE CreatedBy = $me ORDER BY Id", ("$me", me))
+                : Load(conn, "ORDER BY Id");
         }
     }
 
@@ -42,10 +45,11 @@ public class SqliteQuestionRepository : IQuestionRepository
             using var tx = conn.BeginTransaction();
 
             Sql.Exec(conn, tx,
-                "INSERT INTO Questions (Type, Category, Text, AnswerKey, ExpectedTime, ExpectedSpace, CreatedBy) " +
-                "VALUES ($ty, $ca, $te, $ak, $et, $es, $cb)",
+                "INSERT INTO Questions (Type, Category, Text, AnswerKey, ExpectedTime, ExpectedSpace, ProvideStarterCode, CreatedBy) " +
+                "VALUES ($ty, $ca, $te, $ak, $et, $es, $psc, $cb)",
                 ("$ty", (int)q.Type), ("$ca", q.Category), ("$te", q.Text), ("$ak", q.AnswerKey),
                 ("$et", q.ExpectedTimeComplexity), ("$es", q.ExpectedSpaceComplexity),
+                ("$psc", q.ProvideStarterCode ? 1 : 0),
                 ("$cb", CurrentUserIdOrNull(conn, tx)));
             q.Id = Sql.LastId(conn, tx);
 
@@ -67,9 +71,10 @@ public class SqliteQuestionRepository : IQuestionRepository
             using var tx = conn.BeginTransaction();
 
             Sql.Exec(conn, tx,
-                "UPDATE Questions SET Type=$ty, Category=$ca, Text=$te, AnswerKey=$ak, ExpectedTime=$et, ExpectedSpace=$es WHERE Id=$id",
+                "UPDATE Questions SET Type=$ty, Category=$ca, Text=$te, AnswerKey=$ak, ExpectedTime=$et, ExpectedSpace=$es, ProvideStarterCode=$psc WHERE Id=$id",
                 ("$ty", (int)q.Type), ("$ca", q.Category), ("$te", q.Text), ("$ak", q.AnswerKey),
-                ("$et", q.ExpectedTimeComplexity), ("$es", q.ExpectedSpaceComplexity), ("$id", q.Id));
+                ("$et", q.ExpectedTimeComplexity), ("$es", q.ExpectedSpaceComplexity),
+                ("$psc", q.ProvideStarterCode ? 1 : 0), ("$id", q.Id));
 
             var (oldOptions, oldCorrect) = ReadOptions(conn, tx, q.Id);
             bool sameOptions = oldCorrect == q.CorrectOptionIndex && oldOptions.SequenceEqual(q.Options);
@@ -123,7 +128,8 @@ public class SqliteQuestionRepository : IQuestionRepository
                     Text = r.GetString(3),
                     AnswerKey = r.GetString(4),
                     ExpectedTimeComplexity = r.GetString(5),
-                    ExpectedSpaceComplexity = r.GetString(6)
+                    ExpectedSpaceComplexity = r.GetString(6),
+                    ProvideStarterCode = r.IsDBNull(7) || r.GetInt32(7) != 0
                 });
             }
         }
@@ -168,10 +174,11 @@ public class SqliteQuestionRepository : IQuestionRepository
 
     private static void InsertTestCases(SqliteConnection conn, SqliteTransaction tx, Question q)
     {
+        if (q.TestCases == null) return;
         foreach (var tc in q.TestCases)
             Sql.Exec(conn, tx,
                 "INSERT INTO TestCases (QuestionId, Input, ExpectedOutput) VALUES ($q, $i, $o)",
-                ("$q", q.Id), ("$i", tc.Input), ("$o", tc.ExpectedOutput));
+                ("$q", q.Id), ("$i", tc.Input ?? ""), ("$o", tc.ExpectedOutput ?? ""));
     }
 
     /// <summary>Giriş yapan kullanıcı Users tablosunda varsa Id'sini, yoksa NULL döndürür (FK hatası olmasın).</summary>

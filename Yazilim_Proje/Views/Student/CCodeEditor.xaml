@@ -1,0 +1,106 @@
+<UserControl x:Class="ProgLab.Views.Student.CCodeEditor"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:local="clr-namespace:ProgLab.Views.Student"
+             mc:Ignorable="d"
+             d:DesignHeight="260" d:DesignWidth="680"
+             SnapsToDevicePixels="True">
+    <Border Background="#0F172A"
+            BorderBrush="#1E293B"
+            BorderThickness="1.2"
+            CornerRadius="12"
+            ClipToBounds="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- Editör üst bilgi şeridi -->
+            <Border Grid.Row="0"
+                    Background="#111C33"
+                    BorderBrush="#1E293B"
+                    BorderThickness="0,0,0,1"
+                    Padding="12,6">
+                <Grid>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Background="#134E4A" CornerRadius="5" Padding="7,2" Margin="0,0,8,0">
+                            <TextBlock Text="C11"
+                                       Foreground="#2DD4BF"
+                                       FontFamily="Consolas"
+                                       FontSize="11"
+                                       FontWeight="Bold"/>
+                        </Border>
+                        <TextBlock Text="main.c"
+                                   Foreground="#CBD5E1"
+                                   FontFamily="Consolas"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+
+                    <TextBlock x:Name="CaretStatusText"
+                               Text="Satır 1, Sütun 1"
+                               Foreground="#94A3B8"
+                               FontFamily="Consolas"
+                               FontSize="11.5"
+                               HorizontalAlignment="Right"
+                               VerticalAlignment="Center"/>
+                </Grid>
+            </Border>
+
+            <!-- Satır numaraları şeridi + sözdizimi vurgulu kod alanı -->
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="48"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Sol satır numaraları şeridi -->
+                <Border Grid.Column="0"
+                        Background="#111C33"
+                        BorderBrush="#1E293B"
+                        BorderThickness="0,0,1,0"
+                        ClipToBounds="True">
+                    <local:LineNumberGutter x:Name="GutterControl"
+                                            IsHitTestVisible="False"/>
+                </Border>
+
+                <!-- Katmanlı kod alanı: altta sözdizimi renklendirme, üstte şeffaf metinli gerçek TextBox -->
+                <Grid Grid.Column="1" ClipToBounds="True" Background="#0F172A">
+                    <local:CodeSyntaxOverlay x:Name="SyntaxOverlay"
+                                             IsHitTestVisible="False"/>
+
+                    <TextBox x:Name="EditorTextBox"
+                             Style="{x:Null}"
+                             Background="Transparent"
+                             Foreground="Transparent"
+                             CaretBrush="#2DD4BF"
+                             SelectionBrush="#38BDF8"
+                             SelectionOpacity="0.32"
+                             BorderThickness="0"
+                             Padding="10,8,10,8"
+                             Margin="0"
+                             FontFamily="Consolas"
+                             FontSize="13.5"
+                             TextWrapping="NoWrap"
+                             AcceptsReturn="True"
+                             AcceptsTab="False"
+                             SpellCheck.IsEnabled="False"
+                             TextOptions.TextFormattingMode="Display"
+                             TextOptions.TextRenderingMode="ClearType"
+                             HorizontalScrollBarVisibility="Auto"
+                             VerticalScrollBarVisibility="Auto"
+                             VerticalContentAlignment="Top"
+                             HorizontalContentAlignment="Left"
+                             TextChanged="EditorTextBox_TextChanged"
+                             SelectionChanged="EditorTextBox_SelectionChanged"
+                             PreviewKeyDown="EditorTextBox_PreviewKeyDown"
+                             SizeChanged="EditorTextBox_SizeChanged"/>
+                </Grid>
+            </Grid>
+        </Grid>
+    </Border>
+</UserControl>

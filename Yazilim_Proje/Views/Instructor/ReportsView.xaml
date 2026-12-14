@@ -3,6 +3,10 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:t="clr-namespace:ProgLab.Themes">
     <UserControl.Resources>
+        <ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary Source="/ProgLab;component/Themes/Neumorphism.xaml"/>
+        </ResourceDictionary.MergedDictionaries>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
 
         <!-- Özet kutucuğu başlığı -->
@@ -17,6 +21,7 @@
             <Setter Property="Foreground" Value="{StaticResource Neu.TextBrush}"/>
             <Setter Property="Margin" Value="0,6,0,0"/>
         </Style>
+        </ResourceDictionary>
     </UserControl.Resources>
 
     <DockPanel>
@@ -261,7 +266,8 @@
                                         </DataGridTextColumn>
                                         <DataGridTextColumn Header="Kod Testleri" Binding="{Binding TestsText}" Width="110"/>
                                         <DataGridTextColumn Header="Zaman Karmaşıklığı" Binding="{Binding TimeText}" Width="150"/>
-                                        <DataGridTextColumn Header="Yer Karmaşıklığı" Binding="{Binding SpaceText}" Width="150"/>
+                                        <DataGridTextColumn Header="Yer Karmaşıklığı" Binding="{Binding SpaceText}" Width="140"/>
+                                        <DataGridTextColumn Header="Bellek" Binding="{Binding MemoryText}" Width="90" CanUserSort="False"/>
                                         <DataGridTextColumn Header="Gönderim" Binding="{Binding SubmittedAt, StringFormat=dd.MM.yyyy HH:mm}" Width="140"/>
                                     </DataGrid.Columns>
                                 </DataGrid>

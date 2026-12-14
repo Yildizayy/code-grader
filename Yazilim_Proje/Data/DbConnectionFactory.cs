@@ -6,11 +6,9 @@ using Microsoft.Data.Sqlite;
 namespace ProgLab.Data;
 
 /// <summary>
-/// SQLite bağlantı fabrikası (Kişi 1).
-/// - Her bağlantı açılışında PRAGMA foreign_keys=ON, journal_mode=WAL ve busy_timeout ayarlanır.
-/// - İlk kullanımda veritabanı dosyası, tablolar (Schema.sql) ve örnek veriler otomatik oluşturulur.
-/// - Çoklu yazma güvenliği: tüm repository metotları <see cref="SyncRoot"/> üzerinde lock alır,
-///   yani süreç içinde aynı anda tek veritabanı işlemi yürür (öğrenci gönderimleri sıraya girer).
+/// SQLite bağlantı yönetimi ve ilk kurulum yardımcısı.
+/// Her bağlantıda foreign key kısıtlarını, WAL modunu ve kilit bekleme süresini etkinleştirir;
+/// tüm repository işlemleri <see cref="SyncRoot"/> kilidi altında sırayla çalıştırılır.
 /// </summary>
 public static class DbConnectionFactory
 {
@@ -48,6 +46,7 @@ public static class DbConnectionFactory
             }
             EnsureSchemaColumns(conn);
             SeedData.Run(conn);
+            OwnerScope.AssignOrphans(conn);
             _initialized = true;
         }
     }
@@ -55,10 +54,18 @@ public static class DbConnectionFactory
     private static void EnsureSchemaColumns(SqliteConnection conn)
     {
         EnsureColumnExists(conn, "Users", "Email", "TEXT NULL");
+        EnsureColumnExists(conn, "Questions", "ProvideStarterCode", "INTEGER NOT NULL DEFAULT 1");
         EnsureColumnExists(conn, "Exams", "EndTime", "TEXT NULL");
         EnsureColumnExists(conn, "Exams", "IsPublished", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumnExists(conn, "Exams", "IsStarted", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumnExists(conn, "Exams", "IsInstructorStarted", "INTEGER NOT NULL DEFAULT 0");
+        EnsureColumnExists(conn, "Exams", "AutoSubmitOnTimeout", "INTEGER NOT NULL DEFAULT 1");
+        EnsureColumnExists(conn, "Exams", "WeightTests", "REAL NOT NULL DEFAULT 0.70");
+        EnsureColumnExists(conn, "Exams", "WeightTime", "REAL NOT NULL DEFAULT 0.20");
+        EnsureColumnExists(conn, "Exams", "WeightSpace", "REAL NOT NULL DEFAULT 0.10");
+        EnsureColumnExists(conn, "ExamQuestions", "Points", "REAL NOT NULL DEFAULT 10");
+        EnsureColumnExists(conn, "Submissions", "IsEvaluated", "INTEGER NOT NULL DEFAULT 0");
+        EnsureColumnExists(conn, "CodeResults", "PeakMemory", "INTEGER NULL");
     }
 
     private static void EnsureColumnExists(SqliteConnection conn, string table, string column, string definition)
@@ -107,7 +114,7 @@ public static class DbConnectionFactory
         return reader.ReadToEnd();
     }
 
-    // ---- Tarih yardımcıları: SQLite'ta ISO 8601 metin ("2026-11-10T10:00:00") ----
+    // SQLite tarih alanları ISO 8601 metin biçiminde ("2026-11-10T10:00:00") saklanır
     public static string ToDb(DateTime value) => value.ToString("s", CultureInfo.InvariantCulture);
     public static DateTime FromDb(string value) => DateTime.Parse(value, CultureInfo.InvariantCulture);
 }

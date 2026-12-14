@@ -11,7 +11,14 @@ public class SqliteExamRepository : IExamRepository
 
     public SqliteExamRepository() => DbConnectionFactory.EnsureInitialized();
 
+    /// <summary>Sınavları listeler. Eğitmen oturumunda yalnızca o eğitmenin sınavları döner.</summary>
     public IReadOnlyList<Exam> GetAll()
+        => OwnerScope.InstructorId is { } me ? Load("WHERE CreatedBy = $me", ("$me", me)) : Load("");
+
+    /// <summary>Sınavı sahibinden bağımsız getirir (ağdan gelen gönderimi doğrulamak ve puanlamak için).</summary>
+    public Exam? GetById(int id) => Load("WHERE Id = $id", ("$id", id)).FirstOrDefault();
+
+    private static List<Exam> Load(string where, params (string, object?)[] ps)
     {
         lock (DbConnectionFactory.SyncRoot)
         {
@@ -19,8 +26,7 @@ public class SqliteExamRepository : IExamRepository
             var list = new List<Exam>();
 
             using (var cmd = Sql.Cmd(conn, null,
-                "SELECT Id, Title, DurationMinutes, StartTime, EndTime, IsPublished, IsStarted, IsInstructorStarted, " +
-                "WeightTests, WeightTime, WeightSpace FROM Exams ORDER BY Id"))
+                $"SELECT Id, Title, DurationMinutes, StartTime, EndTime, IsPublished, IsStarted, IsInstructorStarted, WeightTests, WeightTime, WeightSpace, AutoSubmitOnTimeout FROM Exams {where} ORDER BY Id", ps))
             using (var r = cmd.ExecuteReader())
             {
                 while (r.Read())
@@ -35,6 +41,7 @@ public class SqliteExamRepository : IExamRepository
                         IsPublished = !r.IsDBNull(5) && r.GetInt32(5) != 0,
                         IsStarted = !r.IsDBNull(6) && r.GetInt32(6) != 0,
                         IsInstructorStarted = !r.IsDBNull(7) && r.GetInt32(7) != 0,
+                        AutoSubmitOnTimeout = r.IsDBNull(11) || r.GetInt32(11) != 0,
                         Weights = new ScoreWeights
                         {
                             TestCases = r.IsDBNull(8) ? 0.70 : r.GetDouble(8),
@@ -48,9 +55,15 @@ public class SqliteExamRepository : IExamRepository
             foreach (var e in list)
             {
                 using var cmd = Sql.Cmd(conn, null,
-                    "SELECT QuestionId FROM ExamQuestions WHERE ExamId=$id ORDER BY OrderNo", ("$id", e.Id));
+                    "SELECT QuestionId, Points FROM ExamQuestions WHERE ExamId=$id ORDER BY OrderNo", ("$id", e.Id));
                 using var r = cmd.ExecuteReader();
-                while (r.Read()) e.QuestionIds.Add(r.GetInt32(0));
+                while (r.Read())
+                {
+                    int qid = r.GetInt32(0);
+                    double pts = r.IsDBNull(1) ? DefaultPoints : r.GetDouble(1);
+                    e.QuestionIds.Add(qid);
+                    e.QuestionPoints[qid] = pts;
+                }
             }
             return list;
         }
@@ -68,9 +81,11 @@ public class SqliteExamRepository : IExamRepository
             if (AppServices.CurrentUser != null)
                 createdBy = Sql.Scalar(conn, tx, "SELECT Id FROM Users WHERE Id=$id", ("$id", AppServices.CurrentUser.Id));
 
+            var w = e.Weights ?? new ScoreWeights();
+
             Sql.Exec(conn, tx,
-                "INSERT INTO Exams (Title, DurationMinutes, CreatedBy, StartTime, EndTime, IsPublished, IsStarted, IsInstructorStarted, WeightTests, WeightTime, WeightSpace) " +
-                "VALUES ($t, $d, $c, $st, $et, $pub, $strt, $inst, $wt, $wti, $ws)",
+                "INSERT INTO Exams (Title, DurationMinutes, CreatedBy, StartTime, EndTime, IsPublished, IsStarted, IsInstructorStarted, AutoSubmitOnTimeout, WeightTests, WeightTime, WeightSpace) " +
+                "VALUES ($t, $d, $c, $st, $et, $pub, $strt, $inst, $auto, $wt, $wti, $ws)",
                 ("$t", e.Title),
                 ("$d", e.DurationMinutes),
                 ("$c", createdBy),
@@ -79,9 +94,10 @@ public class SqliteExamRepository : IExamRepository
                 ("$pub", e.IsPublished ? 1 : 0),
                 ("$strt", e.IsStarted ? 1 : 0),
                 ("$inst", e.IsInstructorStarted ? 1 : 0),
-                ("$wt", (e.Weights ?? new ScoreWeights()).TestCases),
-                ("$wti", (e.Weights ?? new ScoreWeights()).TimeComplexity),
-                ("$ws", (e.Weights ?? new ScoreWeights()).SpaceComplexity));
+                ("$auto", e.AutoSubmitOnTimeout ? 1 : 0),
+                ("$wt", w.TestCases),
+                ("$wti", w.TimeComplexity),
+                ("$ws", w.SpaceComplexity));
 
             e.Id = Sql.LastId(conn, tx);
 
@@ -92,7 +108,7 @@ public class SqliteExamRepository : IExamRepository
                 {
                     Sql.Exec(conn, tx,
                         "INSERT INTO ExamQuestions (ExamId, QuestionId, OrderNo, Points) VALUES ($e, $q, $o, $p)",
-                        ("$e", e.Id), ("$q", qid), ("$o", order++), ("$p", DefaultPoints));
+                        ("$e", e.Id), ("$q", qid), ("$o", order++), ("$p", ResolveQuestionPoints(e, qid)));
                 }
             }
 
@@ -121,13 +137,13 @@ public class SqliteExamRepository : IExamRepository
                 }
             }
 
+            var w = e.Weights ?? new ScoreWeights();
             var existingExam = Sql.Scalar(conn, tx, "SELECT Id FROM Exams WHERE Id=$id", ("$id", e.Id));
             if (existingExam != null)
             {
                 Sql.Exec(conn, tx,
                     "UPDATE Exams SET Title=$t, DurationMinutes=$d, StartTime=$st, EndTime=$et, " +
-                    "IsPublished=$pub, IsStarted=$strt, IsInstructorStarted=$inst, " +
-                    "WeightTests=$wt, WeightTime=$wti, WeightSpace=$ws WHERE Id=$id",
+                    "IsPublished=$pub, IsStarted=$strt, IsInstructorStarted=$inst, AutoSubmitOnTimeout=$auto, WeightTests=$wt, WeightTime=$wti, WeightSpace=$ws WHERE Id=$id",
                     ("$t", e.Title),
                     ("$d", e.DurationMinutes),
                     ("$st", string.IsNullOrWhiteSpace(e.StartTime) ? null : e.StartTime),
@@ -135,16 +151,17 @@ public class SqliteExamRepository : IExamRepository
                     ("$pub", e.IsPublished ? 1 : 0),
                     ("$strt", e.IsStarted ? 1 : 0),
                     ("$inst", e.IsInstructorStarted ? 1 : 0),
-                    ("$wt", (e.Weights ?? new ScoreWeights()).TestCases),
-                    ("$wti", (e.Weights ?? new ScoreWeights()).TimeComplexity),
-                    ("$ws", (e.Weights ?? new ScoreWeights()).SpaceComplexity),
+                    ("$auto", e.AutoSubmitOnTimeout ? 1 : 0),
+                    ("$wt", w.TestCases),
+                    ("$wti", w.TimeComplexity),
+                    ("$ws", w.SpaceComplexity),
                     ("$id", e.Id));
             }
             else if (e.Id > 0)
             {
                 Sql.Exec(conn, tx,
-                    "INSERT INTO Exams (Id, Title, DurationMinutes, CreatedBy, StartTime, EndTime, IsPublished, IsStarted, IsInstructorStarted, WeightTests, WeightTime, WeightSpace) " +
-                    "VALUES ($id, $t, $d, NULL, $st, $et, $pub, $strt, $inst, $wt, $wti, $ws)",
+                    "INSERT INTO Exams (Id, Title, DurationMinutes, CreatedBy, StartTime, EndTime, IsPublished, IsStarted, IsInstructorStarted, AutoSubmitOnTimeout, WeightTests, WeightTime, WeightSpace) " +
+                    "VALUES ($id, $t, $d, NULL, $st, $et, $pub, $strt, $inst, $auto, $wt, $wti, $ws)",
                     ("$id", e.Id),
                     ("$t", e.Title),
                     ("$d", e.DurationMinutes),
@@ -153,9 +170,10 @@ public class SqliteExamRepository : IExamRepository
                     ("$pub", e.IsPublished ? 1 : 0),
                     ("$strt", e.IsStarted ? 1 : 0),
                     ("$inst", e.IsInstructorStarted ? 1 : 0),
-                    ("$wt", (e.Weights ?? new ScoreWeights()).TestCases),
-                    ("$wti", (e.Weights ?? new ScoreWeights()).TimeComplexity),
-                    ("$ws", (e.Weights ?? new ScoreWeights()).SpaceComplexity));
+                    ("$auto", e.AutoSubmitOnTimeout ? 1 : 0),
+                    ("$wt", w.TestCases),
+                    ("$wti", w.TimeComplexity),
+                    ("$ws", w.SpaceComplexity));
             }
 
             Sql.Exec(conn, tx, "DELETE FROM ExamQuestions WHERE ExamId=$id", ("$id", e.Id));
@@ -167,12 +185,23 @@ public class SqliteExamRepository : IExamRepository
                 {
                     Sql.Exec(conn, tx,
                         "INSERT INTO ExamQuestions (ExamId, QuestionId, OrderNo, Points) VALUES ($e, $q, $o, $p)",
-                        ("$e", e.Id), ("$q", qid), ("$o", order++), ("$p", DefaultPoints));
+                        ("$e", e.Id), ("$q", qid), ("$o", order++), ("$p", ResolveQuestionPoints(e, qid)));
                 }
             }
 
             tx.Commit();
         }
+    }
+
+    private static double ResolveQuestionPoints(Exam e, int questionId)
+    {
+        if (e.QuestionPoints != null &&
+            e.QuestionPoints.TryGetValue(questionId, out var pts) &&
+            pts > 0)
+        {
+            return Math.Round(pts, 2);
+        }
+        return DefaultPoints;
     }
 
     private static void UpsertQuestionWithId(SqliteConnection conn, SqliteTransaction tx, Question q)
@@ -181,17 +210,19 @@ public class SqliteExamRepository : IExamRepository
         if (existingQ != null)
         {
             Sql.Exec(conn, tx,
-                "UPDATE Questions SET Type=$ty, Category=$ca, Text=$te, AnswerKey=$ak, ExpectedTime=$et, ExpectedSpace=$es WHERE Id=$id",
+                "UPDATE Questions SET Type=$ty, Category=$ca, Text=$te, AnswerKey=$ak, ExpectedTime=$et, ExpectedSpace=$es, ProvideStarterCode=$psc WHERE Id=$id",
                 ("$ty", (int)q.Type), ("$ca", q.Category ?? ""), ("$te", q.Text ?? ""), ("$ak", q.AnswerKey ?? ""),
-                ("$et", q.ExpectedTimeComplexity ?? ""), ("$es", q.ExpectedSpaceComplexity ?? ""), ("$id", q.Id));
+                ("$et", q.ExpectedTimeComplexity ?? ""), ("$es", q.ExpectedSpaceComplexity ?? ""),
+                ("$psc", q.ProvideStarterCode ? 1 : 0), ("$id", q.Id));
         }
         else
         {
             Sql.Exec(conn, tx,
-                "INSERT INTO Questions (Id, Type, Category, Text, AnswerKey, ExpectedTime, ExpectedSpace, CreatedBy) " +
-                "VALUES ($id, $ty, $ca, $te, $ak, $et, $es, NULL)",
+                "INSERT INTO Questions (Id, Type, Category, Text, AnswerKey, ExpectedTime, ExpectedSpace, ProvideStarterCode, CreatedBy) " +
+                "VALUES ($id, $ty, $ca, $te, $ak, $et, $es, $psc, NULL)",
                 ("$id", q.Id), ("$ty", (int)q.Type), ("$ca", q.Category ?? ""), ("$te", q.Text ?? ""), ("$ak", q.AnswerKey ?? ""),
-                ("$et", q.ExpectedTimeComplexity ?? ""), ("$es", q.ExpectedSpaceComplexity ?? ""));
+                ("$et", q.ExpectedTimeComplexity ?? ""), ("$es", q.ExpectedSpaceComplexity ?? ""),
+                ("$psc", q.ProvideStarterCode ? 1 : 0));
         }
 
         Sql.Exec(conn, tx, "DELETE FROM QuestionOptions WHERE QuestionId=$id", ("$id", q.Id));
