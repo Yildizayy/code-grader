@@ -15,12 +15,15 @@ public class SqliteQuestionRepository : IQuestionRepository
 
     public SqliteQuestionRepository() => DbConnectionFactory.EnsureInitialized();
 
+    /// <summary>Soruları listeler. Eğitmen oturumunda yalnızca o eğitmenin eklediği sorular döner.</summary>
     public IReadOnlyList<Question> GetAll()
     {
         lock (DbConnectionFactory.SyncRoot)
         {
             using var conn = DbConnectionFactory.Open();
-            return Load(conn, "ORDER BY Id");
+            return OwnerScope.InstructorId is { } me
+                ? Load(conn, "WHERE CreatedBy = $me ORDER BY Id", ("$me", me))
+                : Load(conn, "ORDER BY Id");
         }
     }
 

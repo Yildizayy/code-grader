@@ -474,7 +474,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         // Sunucu tarafındaki soru, cevap anahtarı, test/karmaşıklık ağırlıkları ile puanı doğrula
         try
         {
-            exam = AppServices.Exams.GetAll().FirstOrDefault(e => e.Id == submission.ExamId);
+            exam = AppServices.Exams.GetById(submission.ExamId);
             if (exam != null)
             {
                 submission.ExamTitle = exam.Title;
@@ -568,7 +568,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         // Oturum bellekte yoksa veritabanındaki sınav planlanan bitiş saatine göre doğrula
         try
         {
-            var dbExam = AppServices.Exams.GetAll().FirstOrDefault(e => e.Id == examId);
+            var dbExam = AppServices.Exams.GetById(examId);
             if (dbExam != null &&
                 dbExam.AutoSubmitOnTimeout &&
                 !string.IsNullOrWhiteSpace(dbExam.StartTime) &&

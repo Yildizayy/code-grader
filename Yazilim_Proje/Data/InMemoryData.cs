@@ -123,6 +123,7 @@ public class InMemoryExamRepository : IExamRepository
     private int _nextId = 2;
 
     public IReadOnlyList<Exam> GetAll() => _items.ToList();
+    public Exam? GetById(int id) => _items.FirstOrDefault(e => e.Id == id);
     public void Add(Exam e) { e.Id = _nextId++; _items.Add(e); }
     public void Update(Exam e)
     {

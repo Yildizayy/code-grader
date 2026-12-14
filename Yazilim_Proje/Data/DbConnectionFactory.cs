@@ -46,6 +46,7 @@ public static class DbConnectionFactory
             }
             EnsureSchemaColumns(conn);
             SeedData.Run(conn);
+            OwnerScope.AssignOrphans(conn);
             _initialized = true;
         }
     }

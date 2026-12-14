@@ -11,7 +11,14 @@ public class SqliteExamRepository : IExamRepository
 
     public SqliteExamRepository() => DbConnectionFactory.EnsureInitialized();
 
+    /// <summary>Sınavları listeler. Eğitmen oturumunda yalnızca o eğitmenin sınavları döner.</summary>
     public IReadOnlyList<Exam> GetAll()
+        => OwnerScope.InstructorId is { } me ? Load("WHERE CreatedBy = $me", ("$me", me)) : Load("");
+
+    /// <summary>Sınavı sahibinden bağımsız getirir (ağdan gelen gönderimi doğrulamak ve puanlamak için).</summary>
+    public Exam? GetById(int id) => Load("WHERE Id = $id", ("$id", id)).FirstOrDefault();
+
+    private static List<Exam> Load(string where, params (string, object?)[] ps)
     {
         lock (DbConnectionFactory.SyncRoot)
         {
@@ -19,7 +26,7 @@ public class SqliteExamRepository : IExamRepository
             var list = new List<Exam>();
 
             using (var cmd = Sql.Cmd(conn, null,
-                "SELECT Id, Title, DurationMinutes, StartTime, EndTime, IsPublished, IsStarted, IsInstructorStarted, WeightTests, WeightTime, WeightSpace, AutoSubmitOnTimeout FROM Exams ORDER BY Id"))
+                $"SELECT Id, Title, DurationMinutes, StartTime, EndTime, IsPublished, IsStarted, IsInstructorStarted, WeightTests, WeightTime, WeightSpace, AutoSubmitOnTimeout FROM Exams {where} ORDER BY Id", ps))
             using (var r = cmd.ExecuteReader())
             {
                 while (r.Read())

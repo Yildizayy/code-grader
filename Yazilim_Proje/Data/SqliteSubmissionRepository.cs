@@ -15,7 +15,11 @@ public class SqliteSubmissionRepository : ISubmissionRepository
 {
     public SqliteSubmissionRepository() => DbConnectionFactory.EnsureInitialized();
 
-    public IReadOnlyList<Submission> GetAll() => Load("");
+    /// <summary>Gönderimleri listeler. Eğitmen oturumunda yalnızca o eğitmenin sınavlarına ait olanlar döner.</summary>
+    public IReadOnlyList<Submission> GetAll()
+        => OwnerScope.InstructorId is { } me
+            ? Load("WHERE s.ExamId IN (SELECT Id FROM Exams WHERE CreatedBy = $me)", ("$me", me))
+            : Load("");
 
     public IReadOnlyList<Submission> GetByExam(int examId) => Load("WHERE s.ExamId = $e", ("$e", examId));
 

@@ -55,6 +55,8 @@ public class MainViewModel : ObservableObject
             AddMenu("Soru Bankası", () => new QuestionBankViewModel());
             AddMenu("Sınavlar", () => new ExamManagerViewModel());
             AddMenu("Sonuçlar", () => new ResultsViewModel());
+            AddMenu("Raporlar", () => new ReportsViewModel());
+            AddMenu("Kod Karşılaştırma", () => new CodeComparisonViewModel());
             AddMenu("Sistem Logları", () => new LogsViewModel());
             AddMenu("Veritabanı", () => new DatabaseViewerViewModel());
         }
@@ -91,7 +93,7 @@ public class MainViewModel : ObservableObject
     {
         if (User.Role == UserRole.Student)
         {
-            if (vm is QuestionBankViewModel or ExamManagerViewModel or ResultsViewModel or LogsViewModel or DatabaseViewerViewModel)
+            if (vm is QuestionBankViewModel or ExamManagerViewModel or ResultsViewModel or LogsViewModel or DatabaseViewerViewModel or ReportsViewModel or CodeComparisonViewModel)
                 return false;
         }
         else if (User.Role == UserRole.Instructor)

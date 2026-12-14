@@ -12,6 +12,8 @@
         <DataTemplate DataType="{x:Type vi:ExamManagerViewModel}"><wi:ExamManagerView/></DataTemplate>
         <DataTemplate DataType="{x:Type vi:ResultsViewModel}"><wi:ResultsView/></DataTemplate>
         <DataTemplate DataType="{x:Type vi:LogsViewModel}"><wi:LogsView/></DataTemplate>
+        <DataTemplate DataType="{x:Type vi:ReportsViewModel}"><wi:ReportsView/></DataTemplate>
+        <DataTemplate DataType="{x:Type vi:CodeComparisonViewModel}"><wi:CodeComparisonView/></DataTemplate>
         <DataTemplate DataType="{x:Type vi:DatabaseViewerViewModel}"><wi:DatabaseViewerView/></DataTemplate>
         <DataTemplate DataType="{x:Type vs:StudentHomeViewModel}"><ws:StudentHomeView/></DataTemplate>
         <DataTemplate DataType="{x:Type vs:ExamViewModel}"><ws:ExamView/></DataTemplate>

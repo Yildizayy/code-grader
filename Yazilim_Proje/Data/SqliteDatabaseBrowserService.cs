@@ -30,7 +30,7 @@ public static class SqliteDatabaseBrowserService
             foreach (var name in names)
             {
                 string safeName = name.Replace("\"", "\"\"");
-                var countObj = Sql.Scalar(conn, null, $"SELECT COUNT(*) FROM \"{safeName}\"");
+                var countObj = Sql.Scalar(conn, null, $"SELECT COUNT(*) FROM \"{safeName}\"{OwnerScope.TableFilter(name)}");
                 long rowCount = countObj == null ? 0 : Convert.ToInt64(countObj);
                 result.Add(new DatabaseTableInfo { Name = name, RowCount = rowCount });
             }
@@ -55,7 +55,7 @@ public static class SqliteDatabaseBrowserService
             string safeName = matched.Replace("\"", "\"\"");
             var table = new DataTable(matched);
 
-            using var cmd = Sql.Cmd(conn, null, $"SELECT * FROM \"{safeName}\"");
+            using var cmd = Sql.Cmd(conn, null, $"SELECT * FROM \"{safeName}\"{OwnerScope.TableFilter(matched)}");
             using var reader = cmd.ExecuteReader();
 
             for (int i = 0; i < reader.FieldCount; i++)

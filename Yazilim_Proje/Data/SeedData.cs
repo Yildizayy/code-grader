@@ -20,6 +20,7 @@ internal static class SeedData
         AddUser(conn, tx, "ogrenci",  "123", "Örnek Öğrenci", 1, "1-A", "ogrenci@proglab.local");
         AddUser(conn, tx, "ogrenci2", "123", "Ayşe Yılmaz",   1, "1-A", "ayse.yilmaz@proglab.local");
         AddUser(conn, tx, "ogrenci3", "123", "Mehmet Demir",  1, "1-B", "mehmet.demir@proglab.local");
+        AddUser(conn, tx, "hoca2",    "123", "Örnek Eğitmen 2", 0, null, "hoca2@proglab.local"); // kendi boş soru bankasıyla başlar
 
         long q1 = AddQuestion(conn, tx, 0, "Genel", "C dilinde int türü genellikle kaç bayttır?", "", "", "");
         AddOptions(conn, tx, q1, 2, "1", "2", "4", "16");
