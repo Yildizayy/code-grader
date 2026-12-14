@@ -133,7 +133,10 @@ public class QuestionAnswerViewModel : ObservableObject
             if (IsMultipleChoice) return SelectedOptionIndex >= 0;
             if (IsCoding)
             {
-                return !string.IsNullOrWhiteSpace(Code) &&
+                if (string.IsNullOrWhiteSpace(Code))
+                    return false;
+
+                return !Question.ProvideStarterCode ||
                        NormalizeCode(Code) != NormalizeCode(DefaultStarterCode);
             }
             if (IsClassic) return !string.IsNullOrWhiteSpace(Text);
@@ -222,6 +225,7 @@ public class QuestionAnswerViewModel : ObservableObject
     {
         Question = q;
         QuestionNumber = Math.Max(1, questionNumber);
+        _code = q.ProvideStarterCode ? DefaultStarterCode : string.Empty;
         _onEvaluated = onEvaluated;
         RunCommand = new RelayCommand(async _ => await RunAsync(), _ => !IsRunning);
 

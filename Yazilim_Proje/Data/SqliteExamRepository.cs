@@ -203,17 +203,19 @@ public class SqliteExamRepository : IExamRepository
         if (existingQ != null)
         {
             Sql.Exec(conn, tx,
-                "UPDATE Questions SET Type=$ty, Category=$ca, Text=$te, AnswerKey=$ak, ExpectedTime=$et, ExpectedSpace=$es WHERE Id=$id",
+                "UPDATE Questions SET Type=$ty, Category=$ca, Text=$te, AnswerKey=$ak, ExpectedTime=$et, ExpectedSpace=$es, ProvideStarterCode=$psc WHERE Id=$id",
                 ("$ty", (int)q.Type), ("$ca", q.Category ?? ""), ("$te", q.Text ?? ""), ("$ak", q.AnswerKey ?? ""),
-                ("$et", q.ExpectedTimeComplexity ?? ""), ("$es", q.ExpectedSpaceComplexity ?? ""), ("$id", q.Id));
+                ("$et", q.ExpectedTimeComplexity ?? ""), ("$es", q.ExpectedSpaceComplexity ?? ""),
+                ("$psc", q.ProvideStarterCode ? 1 : 0), ("$id", q.Id));
         }
         else
         {
             Sql.Exec(conn, tx,
-                "INSERT INTO Questions (Id, Type, Category, Text, AnswerKey, ExpectedTime, ExpectedSpace, CreatedBy) " +
-                "VALUES ($id, $ty, $ca, $te, $ak, $et, $es, NULL)",
+                "INSERT INTO Questions (Id, Type, Category, Text, AnswerKey, ExpectedTime, ExpectedSpace, ProvideStarterCode, CreatedBy) " +
+                "VALUES ($id, $ty, $ca, $te, $ak, $et, $es, $psc, NULL)",
                 ("$id", q.Id), ("$ty", (int)q.Type), ("$ca", q.Category ?? ""), ("$te", q.Text ?? ""), ("$ak", q.AnswerKey ?? ""),
-                ("$et", q.ExpectedTimeComplexity ?? ""), ("$es", q.ExpectedSpaceComplexity ?? ""));
+                ("$et", q.ExpectedTimeComplexity ?? ""), ("$es", q.ExpectedSpaceComplexity ?? ""),
+                ("$psc", q.ProvideStarterCode ? 1 : 0));
         }
 
         Sql.Exec(conn, tx, "DELETE FROM QuestionOptions WHERE QuestionId=$id", ("$id", q.Id));

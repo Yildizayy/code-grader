@@ -42,6 +42,7 @@ public class Question
     public List<TestCase> TestCases { get; set; } = new();
     public string ExpectedTimeComplexity { get; set; } = "";   // Örn. "O(n log n)"
     public string ExpectedSpaceComplexity { get; set; } = "";  // Örn. "O(n)"
+    public bool ProvideStarterCode { get; set; } = true;
 
     public string DisplayText
     {

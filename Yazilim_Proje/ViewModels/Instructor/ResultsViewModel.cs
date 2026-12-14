@@ -32,8 +32,8 @@ public class SubmissionQuestionItemViewModel
     public string QuestionText { get; init; } = "";
     public string StudentAnswer { get; init; } = "";
     public string CorrectAnswer { get; init; } = "";
-    public bool HasCorrectAnswer => !string.IsNullOrWhiteSpace(CorrectAnswer);
     public bool IsCoding { get; init; }
+    public bool HasCorrectAnswer => !IsCoding && !string.IsNullOrWhiteSpace(CorrectAnswer);
     public string CompilerOutput { get; init; } = "";
     public bool HasCompilerOutput => !string.IsNullOrWhiteSpace(CompilerOutput);
     public string StatusText { get; init; } = "";
@@ -476,18 +476,51 @@ public class ResultsViewModel : ObservableObject
                         : $"Derleme Hatası: {ev.CompilerOutput}";
                 }
 
+                string statusText;
+                string statusBg;
+                string statusFg;
+                bool hasCompileError = a?.Evaluation is { Compiled: false } ||
+                                       (a?.Evaluation == null &&
+                                        !string.IsNullOrWhiteSpace(evalSummary) &&
+                                        evalSummary.Contains("Derleme Hatası", StringComparison.OrdinalIgnoreCase));
+
+                if (isEmpty)
+                {
+                    statusText = "— Boş";
+                    statusBg = "#FFFEF3C7";
+                    statusFg = "#FFB45309";
+                }
+                else if (a?.Evaluation is { Compiled: true })
+                {
+                    statusText = "✓ Derlendi";
+                    statusBg = "#FFDCFCE7";
+                    statusFg = "#FF15803D";
+                }
+                else if (hasCompileError)
+                {
+                    statusText = "✗ Derleme Hatası";
+                    statusBg = "#FFFEE2E2";
+                    statusFg = "#FFB91C1C";
+                }
+                else
+                {
+                    statusText = "Kod Gönderildi";
+                    statusBg = "#FFE8F4FD";
+                    statusFg = "#FF0066CC";
+                }
+
                 SelectedPaperItems.Add(new SubmissionQuestionItemViewModel
                 {
                     QuestionNumber = number++,
                     QuestionTypeBadge = "Kodlama",
                     QuestionText = q.Text,
                     StudentAnswer = studentCode,
-                    CorrectAnswer = q.AnswerKey,
+                    CorrectAnswer = "",
                     IsCoding = true,
                     CompilerOutput = evalSummary,
-                    StatusText = isEmpty ? "— Boş" : (a?.Evaluation?.Compiled == true ? "✓ Derlendi" : "Kod Gönderildi"),
-                    StatusBackground = isEmpty ? "#FFFEF3C7" : "#FFEAFBF0",
-                    StatusForeground = isEmpty ? "#FFB45309" : "#FF16A34A"
+                    StatusText = statusText,
+                    StatusBackground = statusBg,
+                    StatusForeground = statusFg
                 });
             }
         }

@@ -324,8 +324,17 @@
                                                     <TextBlock Text="{Binding CompilerOutput}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="11.5" Foreground="#334155"/>
                                                 </Border>
 
-                                                <Border Background="#DCFCE7" BorderBrush="#BBF7D0" BorderThickness="1" CornerRadius="10" Padding="12,10"
-                                                        Visibility="{Binding HasCorrectAnswer, Converter={StaticResource BoolToVis}}">
+                                                <Border Background="#DCFCE7" BorderBrush="#BBF7D0" BorderThickness="1" CornerRadius="10" Padding="12,10">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Setter Property="Visibility" Value="{Binding HasCorrectAnswer, Converter={StaticResource BoolToVis}}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsCoding}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
                                                     <StackPanel>
                                                         <TextBlock Text="Cevap Anahtarı (Doğru Cevap)" FontSize="11" FontWeight="Bold" Foreground="#15803D" Margin="0,0,0,4"/>
                                                         <TextBox Text="{Binding CorrectAnswer, Mode=OneWay}"

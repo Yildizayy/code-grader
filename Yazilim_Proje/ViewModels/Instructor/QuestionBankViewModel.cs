@@ -191,6 +191,9 @@ public class QuestionBankViewModel : ObservableObject
     private string _newSpaceComplexity = "";
     public string NewSpaceComplexity { get => _newSpaceComplexity; set => Set(ref _newSpaceComplexity, value); }
 
+    private bool _newProvideStarterCode = true;
+    public bool NewProvideStarterCode { get => _newProvideStarterCode; set => Set(ref _newProvideStarterCode, value); }
+
     private string _status = "";
     public string Status { get => _status; set => Set(ref _status, value); }
 
@@ -445,6 +448,7 @@ public class QuestionBankViewModel : ObservableObject
         NewCategory = Selected.Category;
         NewTimeComplexity = Selected.ExpectedTimeComplexity;
         NewSpaceComplexity = Selected.ExpectedSpaceComplexity;
+        NewProvideStarterCode = Selected.ProvideStarterCode;
 
         if (Selected.Type == QuestionType.MultipleChoice)
         {
@@ -506,6 +510,7 @@ public class QuestionBankViewModel : ObservableObject
             Category = string.IsNullOrWhiteSpace(NewCategory) ? "Genel" : NewCategory.Trim(),
             ExpectedTimeComplexity = NewTimeComplexity.Trim(),
             ExpectedSpaceComplexity = NewSpaceComplexity.Trim(),
+            ProvideStarterCode = NewType != QuestionType.Coding || NewProvideStarterCode,
         };
 
         if (NewType == QuestionType.MultipleChoice)
@@ -645,6 +650,7 @@ public class QuestionBankViewModel : ObservableObject
         SelectedCorrectOptionIndex = 0;
         NewTimeComplexity = "";
         NewSpaceComplexity = "";
+        NewProvideStarterCode = true;
         NewAnswerKey = IsCoding ? DefaultCodingAnswerKey : "";
         _isUpdatingTemplate = false;
 
