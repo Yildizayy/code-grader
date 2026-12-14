@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS Exams (
     IsPublished         INTEGER NOT NULL DEFAULT 0,
     IsStarted           INTEGER NOT NULL DEFAULT 0,
     IsInstructorStarted INTEGER NOT NULL DEFAULT 0,
+    AutoSubmitOnTimeout INTEGER NOT NULL DEFAULT 1,
     WeightTests         REAL    NOT NULL DEFAULT 0.70,
     WeightTime          REAL    NOT NULL DEFAULT 0.20,
     WeightSpace         REAL    NOT NULL DEFAULT 0.10,

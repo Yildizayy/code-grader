@@ -85,6 +85,7 @@ internal sealed class ActiveExamSession
     public DateTime EndUtc { get; set; }
     public bool IsEnded { get; set; }
     public bool EndedByInstructor { get; set; }
+    public bool AutoSubmitOnTimeout { get; set; } = true;
     public DateTime? EndedAtUtc { get; set; }
     public bool ExpirationBroadcasted { get; set; }
 }
@@ -224,6 +225,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
                     EndUtc = expired ? nowUtc : nowUtc.Add(remaining),
                     IsEnded = expired,
                     EndedByInstructor = false,
+                    AutoSubmitOnTimeout = exam.AutoSubmitOnTimeout,
                     EndedAtUtc = expired ? nowUtc : null,
                     ExpirationBroadcasted = expired
                 };
@@ -535,6 +537,9 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         {
             if (session.IsEnded)
             {
+                if (!session.EndedByInstructor && !session.AutoSubmitOnTimeout)
+                    return false;
+
                 DateTime endedReference = session.EndedAtUtc ?? session.EndUtc;
                 if (nowUtc > endedReference.Add(AutoSubmitGracePeriod))
                 {
@@ -550,6 +555,9 @@ public class TcpNetworkServer : INetworkServer, IDisposable
             {
                 session.IsEnded = true;
                 session.EndedAtUtc ??= session.EndUtc;
+                if (!session.AutoSubmitOnTimeout)
+                    return false;
+
                 reason = "Sınav süresi dolduğu için geç gönderiminiz sunucu tarafından reddedildi.";
                 return true;
             }
@@ -562,6 +570,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         {
             var dbExam = AppServices.Exams.GetAll().FirstOrDefault(e => e.Id == examId);
             if (dbExam != null &&
+                dbExam.AutoSubmitOnTimeout &&
                 !string.IsNullOrWhiteSpace(dbExam.StartTime) &&
                 !string.IsNullOrWhiteSpace(dbExam.EndTime))
             {
@@ -606,6 +615,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
             EndUtc = alreadyExpired ? nowUtc : nowUtc.Add(remaining),
             IsEnded = alreadyExpired,
             EndedByInstructor = false,
+            AutoSubmitOnTimeout = exam.AutoSubmitOnTimeout,
             EndedAtUtc = alreadyExpired ? nowUtc : null,
             ExpirationBroadcasted = alreadyExpired
         };

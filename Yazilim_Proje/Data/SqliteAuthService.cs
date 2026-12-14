@@ -108,33 +108,63 @@ public class SqliteAuthService : IAuthService
     }
 
     /// <summary>
-    /// Kullanıcı adına (veya öğrenci numarasına) göre şifreyi sıfırlar / yeni şifre belirler.
+    /// Kullanıcı adına (veya öğrenci numarasına) göre kayıtlı e-posta (veya eğitmen yetki kodu) doğrulamasıyla
+    /// şifreyi sıfırlar / yeni şifre belirler.
     /// </summary>
-    public (bool Success, string Message) ResetPassword(string username, string newPassword)
+    public (bool Success, string Message) ResetPassword(string username, string verificationValue, string newPassword)
     {
         if (string.IsNullOrWhiteSpace(username))
             return (false, "Lütfen kullanıcı adınızı girin.");
+
+        if (string.IsNullOrWhiteSpace(verificationValue))
+            return (false, "Lütfen doğrulama için kayıtlı e-posta adresinizi (eğitmenler için yetki kodunu) girin.");
 
         if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Length < 3)
             return (false, "Yeni şifre en az 3 karakter olmalıdır.");
 
         username = username.Trim();
+        string cleanVerify = verificationValue.Trim();
 
         lock (DbConnectionFactory.SyncRoot)
         {
             using var conn = DbConnectionFactory.Open();
 
-            var existingId = Sql.Scalar(conn, null,
-                "SELECT Id FROM Users WHERE Username = $u OR ClassName = $u LIMIT 1",
+            using var cmd = Sql.Cmd(conn, null,
+                "SELECT Id, Role, COALESCE(Email, '') FROM Users WHERE Username = $u OR ClassName = $u LIMIT 1",
                 ("$u", username));
-            if (existingId == null)
+            using var reader = cmd.ExecuteReader();
+
+            if (!reader.Read())
                 return (false, $"'{username}' kullanıcı adına ait bir kayıt bulunamadı.");
+
+            int userId = reader.GetInt32(0);
+            var role = (UserRole)reader.GetInt32(1);
+            string storedEmail = reader.GetString(2).Trim();
+            reader.Close();
+
+            if (role == UserRole.Instructor)
+            {
+                bool matchesAccessKey = string.Equals(cleanVerify, AppServices.InstructorAccessKey, StringComparison.Ordinal);
+                bool matchesEmail = !string.IsNullOrEmpty(storedEmail) &&
+                                    string.Equals(cleanVerify, storedEmail, StringComparison.OrdinalIgnoreCase);
+
+                if (!matchesAccessKey && !matchesEmail)
+                    return (false, "Eğitmen şifresini sıfırlamak için kayıtlı e-posta adresi veya geçerli Eğitmen Yetki Kodu gereklidir.");
+            }
+            else
+            {
+                if (string.IsNullOrEmpty(storedEmail))
+                    return (false, "Bu hesapta kayıtlı e-posta adresi bulunmuyor. Şifre sıfırlama için eğitmeninize başvurun.");
+
+                if (!string.Equals(cleanVerify, storedEmail, StringComparison.OrdinalIgnoreCase))
+                    return (false, "Girilen e-posta adresi bu hesapla eşleşmiyor.");
+            }
 
             var (hash, salt) = PasswordHasher.Hash(newPassword);
 
             Sql.Exec(conn, null,
                 "UPDATE Users SET PasswordHash = $h, Salt = $s WHERE Id = $id",
-                ("$h", hash), ("$s", salt), ("$id", existingId));
+                ("$h", hash), ("$s", salt), ("$id", userId));
 
             return (true, "Yeni şifreniz başarıyla oluşturuldu. Giriş yapabilirsiniz.");
         }

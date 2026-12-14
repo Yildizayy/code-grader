@@ -12,6 +12,7 @@ public static class AppServices
 {
     public const int DefaultPort = 5000;
     public const int DiscoveryPort = LanServerDiscovery.DefaultDiscoveryPort;
+    public const string InstructorAccessKey = "PROGLAB2026";
 
     public static IAuthService Auth { get; } = new SqliteAuthService();
     public static IQuestionRepository Questions { get; } = new SqliteQuestionRepository();

@@ -85,6 +85,9 @@ public class Exam : INotifyPropertyChanged
     public bool IsPublished { get; set; }
     public bool IsStarted { get; set; }
     public bool IsInstructorStarted { get; set; }
+    public bool AutoSubmitOnTimeout { get; set; } = true;
+
+    public string TimeoutModeText => AutoSubmitOnTimeout ? "Otomatik Gönderim" : "Manuel Gönderim";
 
     public string WeightsSummaryText =>
         $"Ağırlık: Test %{(int)Math.Round((Weights?.TestCases ?? 0.70) * 100)} / Zaman %{(int)Math.Round((Weights?.TimeComplexity ?? 0.20) * 100)} / Bellek %{(int)Math.Round((Weights?.SpaceComplexity ?? 0.10) * 100)}";

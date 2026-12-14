@@ -17,7 +17,7 @@ public class LoginViewModel : ObservableObject
     /// Eğitmen hesabı oluşturabilmek için gereken kurum/bölüm doğrulama anahtarı.
     /// Öğrencilerin yetkisiz şekilde eğitmen hesabı açmasını engeller.
     /// </summary>
-    public const string InstructorAccessKey = "PROGLAB2026";
+    public const string InstructorAccessKey = AppServices.InstructorAccessKey;
 
     private UserRole _selectedRole = UserRole.Student;
     private string _username = "";
@@ -33,6 +33,7 @@ public class LoginViewModel : ObservableObject
     private string _regClassName = "";
 
     private string _resetUsername = "";
+    private string _resetVerification = "";
 
     // Art arda 5 başarısız girişten sonra geçici bekleme süresi uygulamak için kullanılır
     private int _failedAttempts;
@@ -127,6 +128,7 @@ public class LoginViewModel : ObservableObject
     public string RegInstructorCode { get; set; } = "";
 
     public string ResetUsername { get => _resetUsername; set => Set(ref _resetUsername, value); }
+    public string ResetVerification { get => _resetVerification; set => Set(ref _resetVerification, value); }
     public string ResetNewPassword { get; set; } = "";
     public string ResetConfirmPassword { get; set; } = "";
 
@@ -164,6 +166,7 @@ public class LoginViewModel : ObservableObject
         SwitchToResetPasswordCommand = new RelayCommand(() =>
         {
             ResetUsername = Username.Trim();
+            ResetVerification = "";
             IsResetPasswordMode = true;
             ClearPasswordBoxesRequested?.Invoke();
         });
@@ -380,21 +383,34 @@ public class LoginViewModel : ObservableObject
             return;
         }
 
+        if (string.IsNullOrWhiteSpace(ResetVerification))
+        {
+            Error = "Lütfen doğrulama için kayıtlı e-posta adresinizi (eğitmenler için yetki kodunu) girin.";
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(ResetNewPassword) || ResetNewPassword.Length < 3)
         {
             Error = "Yeni şifre en az 3 karakter olmalıdır.";
             return;
         }
 
-        if (!string.IsNullOrEmpty(ResetConfirmPassword) && ResetNewPassword != ResetConfirmPassword)
+        if (string.IsNullOrEmpty(ResetConfirmPassword))
+        {
+            Error = "Lütfen yeni şifrenizi tekrar girin.";
+            return;
+        }
+
+        if (ResetNewPassword != ResetConfirmPassword)
         {
             Error = "Yeni şifre ve şifre tekrarı eşleşmiyor.";
             return;
         }
 
-        var (success, message) = AppServices.Auth.ResetPassword(ResetUsername, ResetNewPassword);
+        var (success, message) = AppServices.Auth.ResetPassword(ResetUsername, ResetVerification, ResetNewPassword);
         if (!success)
         {
+            AppServices.Logs.Log($"Başarısız şifre sıfırlama denemesi: '{ResetUsername.Trim()}' ({message})");
             Error = message;
             return;
         }
@@ -405,6 +421,7 @@ public class LoginViewModel : ObservableObject
         AppServices.Logs.Log($"Şifre yenilendi: '{ResetUsername.Trim()}'");
 
         ResetUsername = "";
+        ResetVerification = "";
         ResetNewPassword = "";
         ResetConfirmPassword = "";
         ClearPasswordBoxesRequested?.Invoke();

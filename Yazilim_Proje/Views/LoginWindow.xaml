@@ -370,13 +370,20 @@
                                    Margin="0,4,0,18"/>
 
                             <TextBlock Text="Yeni Şifre Oluştur" FontSize="20" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,3"/>
-                            <TextBlock Text="Kullanıcı adınızı girerek yeni şifrenizi belirleyin" FontSize="12" Foreground="#64748B" Margin="0,0,0,18"/>
+                            <TextBlock Text="Kullanıcı adınız ve kayıtlı e-posta adresinizle yeni şifrenizi belirleyin" FontSize="12" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,16"/>
 
                             <TextBlock Text="Kullanıcı Adı" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,5"/>
                             <TextBox Text="{Binding ResetUsername, UpdateSourceTrigger=PropertyChanged}"
                                      Style="{StaticResource NeuTextBoxStyle}"
                                      Height="40"
                                      Margin="0,0,0,12"/>
+
+                            <TextBlock Text="Kayıtlı E-posta (Eğitmen: E-posta veya Yetki Kodu)" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,5"/>
+                            <TextBox Text="{Binding ResetVerification, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource NeuTextBoxStyle}"
+                                     Height="40"
+                                     Margin="0,0,0,12"
+                                     ToolTip="Öğrenciler kayıtlı e-posta adresini, eğitmenler kayıtlı e-postasını veya yetki kodunu girmelidir"/>
 
                             <TextBlock Text="Yeni Şifre" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,5"/>
                             <PasswordBox x:Name="ResetPwdBox"
