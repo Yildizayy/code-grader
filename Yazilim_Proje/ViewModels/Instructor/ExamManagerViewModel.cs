@@ -38,15 +38,15 @@ public class SelectableQuestion : ObservableObject
 /// Eğitmenin sınav oluşturma, düzenleme, ağ üzerinden yayınlama/başlatma
 /// ve bağlı öğrencileri anlık izleme işlemlerini yöneten ViewModel.
 /// </summary>
-public class ExamManagerViewModel : ObservableObject
+public class ExamManagerViewModel : ObservableObject, IDisposable
 {
     public ObservableCollection<Exam> Exams { get; } = new();
     public ObservableCollection<SelectableQuestion> Choices { get; } = new();
     public ObservableCollection<ConnectedStudentInfo> ConnectedStudents { get; } = new();
 
-    public string ServerIpOnly => AppServices.GetLocalIpAddress();
-    public int ServerPort => AppServices.DefaultPort;
-    public string ServerIpInfo => $"{ServerIpOnly}:{ServerPort}";
+    public bool IsServerRunning => AppServices.TcpServer.IsRunning;
+    public string NetworkStatusText => IsServerRunning ? "Yerel Ağ Yayını Aktif" : "Ağ Yayını Kapalı";
+    public string NetworkStatusColor => IsServerRunning ? "#15803D" : "#DC2626";
     public string ConnectedClientsText => $"{AppServices.TcpServer.ClientCount} Öğrenci Bağlı";
 
     public int ConnectedStudentCount => ConnectedStudents.Count;
@@ -219,10 +219,13 @@ public class ExamManagerViewModel : ObservableObject
     public ICommand DeleteCommand { get; }
     public ICommand BroadcastCommand { get; }
     public ICommand StartExamCommand { get; }
+    public ICommand EndExamCommand { get; }
     public ICommand SelectAllQuestionsCommand { get; }
     public ICommand DeselectAllQuestionsCommand { get; }
     public ICommand DistributeEqualPointsCommand { get; }
     public ICommand ToggleStudentsPanelCommand { get; }
+
+    private bool _disposed;
 
     public ExamManagerViewModel()
     {
@@ -238,6 +241,7 @@ public class ExamManagerViewModel : ObservableObject
         DeleteCommand = new RelayCommand(Delete);
         BroadcastCommand = new RelayCommand(async () => await PublishExamAsync());
         StartExamCommand = new RelayCommand(async () => await StartExamAsync());
+        EndExamCommand = new RelayCommand(async () => await EndExamAsync());
         SelectAllQuestionsCommand = new RelayCommand(() => ToggleAllQuestions(true));
         DeselectAllQuestionsCommand = new RelayCommand(() => ToggleAllQuestions(false));
         DistributeEqualPointsCommand = new RelayCommand(DistributeEqualPoints);
@@ -247,20 +251,77 @@ public class ExamManagerViewModel : ObservableObject
         Reload();
         RefreshConnectedStudents();
 
-        // TCP dinleyiciyi başlat ve bağlı öğrencileri canlı takip et
-        AppServices.TcpServer.ClientCountChanged += _ =>
+        // TCP dinleyiciyi ve UDP otomatik keşfi başlat; bağlı öğrencileri canlı takip et
+        AppServices.TcpServer.ClientCountChanged += OnClientCountChanged;
+        AppServices.TcpServer.ConnectedStudentsChanged += OnConnectedStudentsChanged;
+        AppServices.TcpServer.SubmissionReceived += OnSubmissionReceived;
+        AppServices.TcpServer.ServerStateChanged += OnServerStateChanged;
+        AppServices.TcpServer.ExamAutoEnded += OnExamAutoEnded;
+
+        _ = EnsureServerStartedAsync();
+    }
+
+    private async Task EnsureServerStartedAsync()
+    {
+        try
         {
-            Application.Current?.Dispatcher?.InvokeAsync(RefreshConnectedStudents);
-        };
-        AppServices.TcpServer.ConnectedStudentsChanged += () =>
+            await AppServices.Server.StartAsync(AppServices.DefaultPort);
+            Application.Current?.Dispatcher?.InvokeAsync(NotifyNetworkStatusChanged);
+        }
+        catch (Exception ex)
         {
-            Application.Current?.Dispatcher?.InvokeAsync(RefreshConnectedStudents);
-        };
-        AppServices.TcpServer.SubmissionReceived += _ =>
+            Application.Current?.Dispatcher?.InvokeAsync(() =>
+            {
+                NotifyNetworkStatusChanged();
+                SetStatus($"Ağ sunucusu başlatılamadı: {ex.Message}", true);
+            });
+        }
+    }
+
+    private void OnClientCountChanged(int _) =>
+        Application.Current?.Dispatcher?.InvokeAsync(RefreshConnectedStudents);
+
+    private void OnConnectedStudentsChanged() =>
+        Application.Current?.Dispatcher?.InvokeAsync(RefreshConnectedStudents);
+
+    private void OnSubmissionReceived(Submission _) =>
+        Application.Current?.Dispatcher?.InvokeAsync(() => Reload());
+
+    private void OnServerStateChanged(bool _) =>
+        Application.Current?.Dispatcher?.InvokeAsync(NotifyNetworkStatusChanged);
+
+    private void OnExamAutoEnded(int examId, string reason)
+    {
+        Application.Current?.Dispatcher?.InvokeAsync(() =>
         {
-            Application.Current?.Dispatcher?.InvokeAsync(() => Reload());
-        };
-        _ = AppServices.Server.StartAsync(AppServices.DefaultPort);
+            var exam = Exams.FirstOrDefault(e => e.Id == examId);
+            if (exam != null)
+            {
+                exam.IsStarted = false;
+                try { AppServices.Exams.Update(exam); } catch { }
+            }
+            Reload();
+            SetStatus($"Sınav #{examId} süresi dolduğu için sunucu tarafından otomatik sonlandırıldı.", false);
+        });
+    }
+
+    private void NotifyNetworkStatusChanged()
+    {
+        OnPropertyChanged(nameof(IsServerRunning));
+        OnPropertyChanged(nameof(NetworkStatusText));
+        OnPropertyChanged(nameof(NetworkStatusColor));
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+
+        AppServices.TcpServer.ClientCountChanged -= OnClientCountChanged;
+        AppServices.TcpServer.ConnectedStudentsChanged -= OnConnectedStudentsChanged;
+        AppServices.TcpServer.SubmissionReceived -= OnSubmissionReceived;
+        AppServices.TcpServer.ServerStateChanged -= OnServerStateChanged;
+        AppServices.TcpServer.ExamAutoEnded -= OnExamAutoEnded;
     }
 
     private void RefreshConnectedStudents()
@@ -602,11 +663,11 @@ public class ExamManagerViewModel : ObservableObject
         try
         {
             var exam = Selected;
-            if (string.IsNullOrWhiteSpace(exam.StartTime) || string.IsNullOrWhiteSpace(exam.EndTime))
+            if (string.IsNullOrWhiteSpace(exam.StartTime) || string.IsNullOrWhiteSpace(exam.EndTime) || exam.IsExpired)
             {
                 var now = DateTime.Now;
                 exam.StartTime = now.ToString("HH:mm");
-                exam.EndTime = now.AddMinutes(exam.DurationMinutes).ToString("HH:mm");
+                exam.EndTime = now.AddMinutes(Math.Max(1, exam.DurationMinutes)).ToString("HH:mm");
             }
 
             exam.IsPublished = true;
@@ -614,15 +675,15 @@ public class ExamManagerViewModel : ObservableObject
             exam.Questions = exam.QuestionIds.Select(id => AppServices.Questions.GetById(id)).Where(q => q != null).ToList()!;
             AppServices.Exams.Update(exam);
 
-            // TCP sunucuyu garantiye alıp tüm öğrencilere başlatma bilgisini yayınla
+            // TCP sunucuyu garantiye alıp tüm öğrencilere başlatma bilgisini ve sunucu süresini eş zamanlı yayınla
             await AppServices.Server.StartAsync(AppServices.DefaultPort);
             await AppServices.Server.BroadcastExamAsync(exam);
 
             AppServices.Logs.Log($"Sınav eğitmen tarafından başlatıldı: [ID: {exam.Id}] '{exam.Title}'");
             Reload(exam.Id);
-            SetStatus($"'{exam.Title}' sınavı başlatıldı!", false);
+            SetStatus($"'{exam.Title}' sınavı başlatıldı ve tüm öğrencilere eş zamanlı dağıtıldı!", false);
             MessageBox.Show(
-                $"'{exam.Title}' sınavı başlatıldı. Öğrencilerin ekranında sınav butonu aktifleşti.",
+                $"'{exam.Title}' sınavı başlatıldı. Öğrencilerin ekranında sınav aktifleşti ve sayaçlar sunucuyla senkronize edildi.",
                 "Sınav Başlatıldı",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
@@ -630,6 +691,44 @@ public class ExamManagerViewModel : ObservableObject
         catch (Exception ex)
         {
             SetStatus($"Sınav başlatılırken hata: {ex.Message}", true);
+        }
+    }
+
+    private async Task EndExamAsync()
+    {
+        if (Selected == null)
+        {
+            SetStatus("Önce sonlandırmak istediğiniz sınavı seçin.", true);
+            return;
+        }
+
+        var exam = Selected;
+        var confirm = MessageBox.Show(
+            $"'{exam.Title}' sınavı şimdi sonlandırılacaktır.\n\n" +
+            "Bağlı tüm öğrencilerin ekranlarında sınav otomatik teslim edilecek ve sonrasında geç gönderimler sunucu tarafından reddedilecektir.\n" +
+            "Devam etmek istiyor musunuz?",
+            "Sınavı Bitir",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+
+        if (confirm != MessageBoxResult.Yes)
+            return;
+
+        try
+        {
+            exam.IsStarted = false;
+            exam.EndTime = DateTime.Now.ToString("HH:mm");
+            AppServices.Exams.Update(exam);
+
+            await AppServices.Server.EndExamAsync(exam.Id, "Sınav eğitmen tarafından sonlandırıldı.");
+
+            AppServices.Logs.Log($"Sınav eğitmen tarafından sonlandırıldı: [ID: {exam.Id}] '{exam.Title}'");
+            Reload(exam.Id);
+            SetStatus($"'{exam.Title}' sınavı sonlandırıldı; öğrencilere otomatik teslim komutu gönderildi.", false);
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Sınav sonlandırılırken hata: {ex.Message}", true);
         }
     }
 

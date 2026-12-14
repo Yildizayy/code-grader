@@ -92,22 +92,44 @@
                         </Border>
                     </StackPanel>
 
-                    <Border HorizontalAlignment="Right"
-                            VerticalAlignment="Center"
-                            Background="#FEE2E2"
-                            BorderBrush="#FCA5A5"
-                            BorderThickness="1"
-                            CornerRadius="12"
-                            Padding="16,8">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="⏳ " Foreground="#DC2626" FontSize="14" VerticalAlignment="Center"/>
-                            <TextBlock Text="{Binding RemainingText, Mode=OneWay, FallbackValue='Kalan süre: 45:00'}"
-                                       Foreground="#DC2626"
-                                       FontSize="15"
-                                       FontWeight="Bold"
-                                       VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Border>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Border Background="#F4F7FA"
+                                BorderBrush="#CBD5E1"
+                                BorderThickness="1"
+                                CornerRadius="12"
+                                Padding="12,7"
+                                Margin="0,0,10,0"
+                                VerticalAlignment="Center"
+                                ToolTip="Eğitmen sunucusu ile anlık ağ bağlantısı ve süre senkronizasyonu durumu">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Ellipse Width="8" Height="8"
+                                         Fill="{Binding ConnectionBadgeColor}"
+                                         VerticalAlignment="Center"
+                                         Margin="0,0,7,0"/>
+                                <TextBlock Text="{Binding ConnectionBadgeText, Mode=OneWay, FallbackValue='Sunucu Bağlı'}"
+                                           Foreground="{Binding ConnectionBadgeColor}"
+                                           FontSize="12"
+                                           FontWeight="Bold"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border VerticalAlignment="Center"
+                                Background="#FEE2E2"
+                                BorderBrush="#FCA5A5"
+                                BorderThickness="1"
+                                CornerRadius="12"
+                                Padding="16,8">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="⏳ " Foreground="#DC2626" FontSize="14" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding RemainingText, Mode=OneWay, FallbackValue='Kalan süre: 45:00'}"
+                                           Foreground="#DC2626"
+                                           FontSize="15"
+                                           FontWeight="Bold"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
                 </Grid>
             </Border>
         </Grid>

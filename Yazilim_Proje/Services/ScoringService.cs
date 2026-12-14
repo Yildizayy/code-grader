@@ -66,8 +66,8 @@ public class ScoringService : IScoringService
 
                 case QuestionType.Coding when a.Evaluation is { Compiled: true } ev:
                     double tests = ev.TotalTests == 0 ? 0 : (double)ev.PassedTests / ev.TotalTests;
-                    double time = ev.Complexity.Time == q.ExpectedTimeComplexity ? 1 : 0;
-                    double space = ev.Complexity.Space == q.ExpectedSpaceComplexity ? 1 : 0;
+                    double time = AreComplexitiesEqual(ev.Complexity?.Time, q.ExpectedTimeComplexity) ? 1 : 0;
+                    double space = AreComplexitiesEqual(ev.Complexity?.Space, q.ExpectedSpaceComplexity) ? 1 : 0;
                     ratio = Math.Clamp((weights.TestCases * tests + weights.TimeComplexity * time + weights.SpaceComplexity * space) / wSum, 0.0, 1.0);
                     break;
             }
@@ -178,6 +178,56 @@ public class ScoringService : IScoringService
         double finalScore = (0.75 * coverage) + (0.25 * jaccard);
 
         return Math.Round(Math.Clamp(finalScore, 0.0, 1.0), 2);
+    }
+
+    /// <summary>
+    /// İki Big-O karmaşıklık ifadesini büyük/küçük harf, boşluk, üst simge (<c>²</c>/<c>³</c>) ve
+    /// yazım varyasyonlarından bağımsız olarak karşılaştırır.
+    /// </summary>
+    public static bool AreComplexitiesEqual(string? actual, string? expected)
+    {
+        string normExpected = NormalizeComplexity(expected);
+        string normActual = NormalizeComplexity(actual);
+
+        if (string.IsNullOrEmpty(normExpected) || normExpected == "?")
+            return false;
+
+        if (string.IsNullOrEmpty(normActual) || normActual == "?")
+            return false;
+
+        return string.Equals(normActual, normExpected, StringComparison.Ordinal);
+    }
+
+    public static string NormalizeComplexity(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return string.Empty;
+
+        string s = raw.Trim()
+            .Replace("²", "^2", StringComparison.Ordinal)
+            .Replace("³", "^3", StringComparison.Ordinal)
+            .Replace("ⁿ", "^n", StringComparison.Ordinal)
+            .Replace("·", " ", StringComparison.Ordinal)
+            .Replace("*", " ", StringComparison.Ordinal);
+
+        string compact = Regex.Replace(s.ToLowerInvariant(), @"\s+", "");
+        if (compact is "?" or "unknown" or "belirsiz")
+            return "?";
+
+        if (compact.StartsWith("o(", StringComparison.Ordinal) && compact.EndsWith(")", StringComparison.Ordinal))
+            compact = compact[2..^1];
+
+        return compact switch
+        {
+            "1" => "O(1)",
+            "logn" or "log(n)" or "log2n" or "log2(n)" or "lgn" or "lg(n)" => "O(log n)",
+            "n" => "O(n)",
+            "nlogn" or "nlog(n)" or "nlog2n" or "nlog2(n)" or "nlgn" or "nlg(n)" => "O(n log n)",
+            "n^2" or "nn" => "O(n^2)",
+            "n^3" or "nnn" => "O(n^3)",
+            "2^n" => "O(2^n)",
+            _ => compact
+        };
     }
 
     private static string NormalizeForComparison(string input)

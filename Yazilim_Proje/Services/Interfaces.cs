@@ -52,13 +52,15 @@ public interface INetworkServer
 {
     Task StartAsync(int port);
     Task BroadcastExamAsync(Exam exam);
+    Task EndExamAsync(int examId, string? reason = null);
     event Action<Submission>? SubmissionReceived;
 }
 
-/// <summary>Öğrenci tarafında sunucuya bağlanıp sınav alıp gönderen istemci arayüzü.</summary>
+/// <summary>Öğrenci tarafında sunucuyu otomatik bulup sınav alıp gönderen istemci arayüzü.</summary>
 public interface INetworkClient
 {
     Task ConnectAsync(string ip, int port);
+    Task<bool> ConnectAutomaticallyAsync(CancellationToken cancellationToken = default);
     Task SubmitAsync(Submission submission);
     event Action<Exam>? ExamReceived;
 }
