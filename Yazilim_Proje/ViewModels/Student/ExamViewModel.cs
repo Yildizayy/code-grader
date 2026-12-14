@@ -39,6 +39,9 @@ public class QuestionAnswerViewModel : ObservableObject
 
     public Question Question { get; }
 
+    /// <summary>Sınav içi 1-tabanlı sıralı soru numarası (1, 2, 3...).</summary>
+    public int QuestionNumber { get; }
+
     public bool IsMultipleChoice => Question.Type == QuestionType.MultipleChoice;
     public bool IsClassic => Question.Type == QuestionType.Classic;
     public bool IsCoding => Question.Type == QuestionType.Coding;
@@ -88,6 +91,7 @@ public class QuestionAnswerViewModel : ObservableObject
     }
 
     private string _code = DefaultStarterCode;
+    private bool _isEvaluationDirty;
     public string Code
     {
         get => _code;
@@ -95,14 +99,32 @@ public class QuestionAnswerViewModel : ObservableObject
         {
             if (Set(ref _code, value))
             {
+                _isEvaluationDirty = true;
                 OnPropertyChanged(nameof(IsAnswered));
                 OnPropertyChanged(nameof(IsSkippedEmpty));
             }
         }
     }
 
-    private string _output = "";
+    private string _output = "Kodunuzu yazıp 'Kodu Çalıştır' butonuna bastığınızda derleme, test ve karmaşıklık raporu burada görünecektir.";
     public string Output { get => _output; set => Set(ref _output, value); }
+
+    private bool _isRunning;
+    public bool IsRunning
+    {
+        get => _isRunning;
+        private set
+        {
+            if (Set(ref _isRunning, value))
+            {
+                OnPropertyChanged(nameof(RunButtonText));
+                NotifyEvaluationPropertiesChanged();
+                CommandManager.InvalidateRequerySuggested();
+            }
+        }
+    }
+
+    public string RunButtonText => IsRunning ? "Derleniyor..." : "Kodu Çalıştır ⚡";
 
     public bool IsAnswered
     {
@@ -124,15 +146,84 @@ public class QuestionAnswerViewModel : ObservableObject
     public bool IsSkippedEmpty => IsVisited && !IsAnswered;
 
     private readonly Func<QuestionAnswerViewModel, Task>? _onEvaluated;
+    private Task? _activeEvaluationTask;
 
     public EvaluationResult? Evaluation { get; private set; }
     public ICommand RunCommand { get; }
 
-    public QuestionAnswerViewModel(Question q, Func<QuestionAnswerViewModel, Task>? onEvaluated = null)
+    // Kapsamlı değerlendirme raporu özet özellikleri
+    public string CompileStatusText => IsRunning
+        ? "⏳ Derleniyor..."
+        : Evaluation == null
+            ? "Henüz Çalıştırılmadı"
+            : Evaluation.Compiled
+                ? "✓ Derleme Başarılı"
+                : "✗ Derleme Hatası";
+
+    public string CompileStatusBackground => IsRunning
+        ? "#1E3A5F"
+        : Evaluation == null
+            ? "#1E293B"
+            : Evaluation.Compiled
+                ? "#14532D"
+                : "#7F1D1D";
+
+    public string CompileStatusForeground => IsRunning
+        ? "#38BDF8"
+        : Evaluation == null
+            ? "#94A3B8"
+            : Evaluation.Compiled
+                ? "#4ADE80"
+                : "#FCA5A5";
+
+    public string TestScoreText
+    {
+        get
+        {
+            if (IsRunning) return "...";
+            if (Evaluation == null) return "-";
+            if (!Evaluation.Compiled) return $"0 / {Question.TestCases.Count}";
+            if (Evaluation.TotalTests == 0) return "Test Yok";
+            return $"{Evaluation.PassedTests} / {Evaluation.TotalTests}";
+        }
+    }
+
+    public string TestScoreColor
+    {
+        get
+        {
+            if (IsRunning || Evaluation == null) return "#94A3B8";
+            if (!Evaluation.Compiled) return "#F87171";
+            if (Evaluation.TotalTests == 0) return "#94A3B8";
+            if (Evaluation.PassedTests == Evaluation.TotalTests) return "#4ADE80";
+            return Evaluation.PassedTests > 0 ? "#FBBF24" : "#F87171";
+        }
+    }
+
+    public string TimeComplexityText => IsRunning
+        ? "..."
+        : (!string.IsNullOrWhiteSpace(Evaluation?.Complexity?.Time) ? Evaluation!.Complexity.Time : "-");
+
+    public string SpaceComplexityText => IsRunning
+        ? "..."
+        : (!string.IsNullOrWhiteSpace(Evaluation?.Complexity?.Space) ? Evaluation!.Complexity.Space : "-");
+
+    public string PeakMemoryText => IsRunning
+        ? "..."
+        : (Evaluation?.PeakMemory is { } bytes and > 0 ? FormatMemory(bytes) : "-");
+
+    public string ConsoleForeground => IsRunning
+        ? "#38BDF8"
+        : Evaluation is { Compiled: false }
+            ? "#FCA5A5"
+            : "#4ADE80";
+
+    public QuestionAnswerViewModel(Question q, int questionNumber = 1, Func<QuestionAnswerViewModel, Task>? onEvaluated = null)
     {
         Question = q;
+        QuestionNumber = Math.Max(1, questionNumber);
         _onEvaluated = onEvaluated;
-        RunCommand = new RelayCommand(async () => await RunAsync());
+        RunCommand = new RelayCommand(async _ => await RunAsync(), _ => !IsRunning);
 
         if (q.Options != null)
         {
@@ -167,33 +258,101 @@ public class QuestionAnswerViewModel : ObservableObject
         }
     }
 
-    private async Task RunAsync()
+    private Task RunAsync()
+    {
+        if (IsRunning)
+            return _activeEvaluationTask ?? Task.CompletedTask;
+
+        _activeEvaluationTask = EvaluateCoreAsync(notifyServer: true);
+        return _activeEvaluationTask;
+    }
+
+    /// <summary>
+    /// Sınav teslim edilmeden önce çağrılır: öğrenci varsayılan şablon dışında kod yazdıysa
+    /// ve henüz değerlendirilmediyse (veya son çalıştırmadan sonra değiştirildiyse) otomatik değerlendirir.
+    /// </summary>
+    public async Task EnsureEvaluatedBeforeSubmitAsync()
+    {
+        if (!IsCoding)
+            return;
+
+        if (_activeEvaluationTask != null && !_activeEvaluationTask.IsCompleted)
+        {
+            try { await _activeEvaluationTask; } catch { }
+        }
+
+        if (IsAnswered && (Evaluation == null || _isEvaluationDirty))
+        {
+            _activeEvaluationTask = EvaluateCoreAsync(notifyServer: false);
+            await _activeEvaluationTask;
+        }
+    }
+
+    private async Task EvaluateCoreAsync(bool notifyServer)
     {
         if (string.IsNullOrWhiteSpace(Code))
         {
+            Evaluation = null;
+            _isEvaluationDirty = false;
             Output = "Lütfen önce çalıştırılacak C kodunu giriniz.";
+            NotifyEvaluationPropertiesChanged();
             return;
         }
 
+        IsRunning = true;
         Output = "Derleniyor ve testler çalıştırılıyor...";
-        await Task.Delay(300);
-        Evaluation = new EvaluationResult
-        {
-            Compiled = true,
-            CompilerOutput = "Derleme tamamlandı.",
-            PassedTests = 0,
-            TotalTests = Question.TestCases.Count,
-            Complexity = new ComplexityResult { Time = "?", Space = "?" }
-        };
-        var e = Evaluation;
-        Output = e.Compiled
-            ? $"{e.CompilerOutput}\nTest: {e.PassedTests}/{e.TotalTests} geçti\nZaman: {e.Complexity.Time}   Bellek: {e.Complexity.Space}"
-            : $"DERLEME HATASI:\n{e.CompilerOutput}";
+        string codeSnapshot = Code;
 
-        if (_onEvaluated != null)
+        try
         {
-            _ = _onEvaluated(this);
+            EvaluationResult result = await AppServices.Evaluator.EvaluateAsync(codeSnapshot, Question);
+            Evaluation = result;
+            _isEvaluationDirty = !string.Equals(Code, codeSnapshot, StringComparison.Ordinal);
+
+            Output = result.Compiled
+                ? (string.IsNullOrWhiteSpace(result.CompilerOutput)
+                    ? "Derleme ve test çalıştırması tamamlandı."
+                    : result.CompilerOutput)
+                : $"DERLEME HATASI:\n{result.CompilerOutput}";
+
+            NotifyEvaluationPropertiesChanged();
+
+            if (notifyServer && _onEvaluated != null)
+            {
+                _ = _onEvaluated(this);
+            }
         }
+        catch (Exception ex)
+        {
+            Output = $"Değerlendirme sırasında beklenmeyen hata oluştu:\n{ex.Message}";
+            NotifyEvaluationPropertiesChanged();
+        }
+        finally
+        {
+            IsRunning = false;
+        }
+    }
+
+    private void NotifyEvaluationPropertiesChanged()
+    {
+        OnPropertyChanged(nameof(CompileStatusText));
+        OnPropertyChanged(nameof(CompileStatusBackground));
+        OnPropertyChanged(nameof(CompileStatusForeground));
+        OnPropertyChanged(nameof(TestScoreText));
+        OnPropertyChanged(nameof(TestScoreColor));
+        OnPropertyChanged(nameof(TimeComplexityText));
+        OnPropertyChanged(nameof(SpaceComplexityText));
+        OnPropertyChanged(nameof(PeakMemoryText));
+        OnPropertyChanged(nameof(ConsoleForeground));
+    }
+
+    private static string FormatMemory(long bytes)
+    {
+        if (bytes < 1024)
+            return $"{bytes} B";
+        if (bytes < 1024 * 1024)
+            return $"{bytes / 1024.0:F1} KB";
+        return $"{bytes / (1024.0 * 1024.0):F2} MB";
     }
 
     public Answer ToAnswer() => new()
@@ -277,6 +436,29 @@ public class ExamViewModel : ObservableObject, IDisposable
         _ => "#DC2626"
     };
 
+    private bool _isSubmitting;
+    public bool IsSubmitting
+    {
+        get => _isSubmitting;
+        private set
+        {
+            if (Set(ref _isSubmitting, value))
+            {
+                OnPropertyChanged(nameof(SubmitButtonText));
+                OnPropertyChanged(nameof(SubmitStatusText));
+                CommandManager.InvalidateRequerySuggested();
+            }
+        }
+    }
+
+    public string SubmitButtonText => IsSubmitting
+        ? "Değerlendiriliyor ve Gönderiliyor..."
+        : "Sınavı Bitir ve Gönder";
+
+    public string SubmitStatusText => IsSubmitting
+        ? "Kodlama cevaplarınız otomatik derlenip değerlendiriliyor, lütfen bekleyin..."
+        : "Sınavı tamamladığınızda tüm yanıtlarınız sunucuya iletilir.";
+
     public ICommand SubmitCommand { get; }
     public ICommand NextCommand { get; }
     public ICommand PreviousCommand { get; }
@@ -292,7 +474,7 @@ public class ExamViewModel : ObservableObject, IDisposable
         _exam = exam;
         _onFinished = onFinished;
 
-        SubmitCommand = new RelayCommand(async () => await SubmitAsync(auto: false));
+        SubmitCommand = new RelayCommand(async _ => await SubmitAsync(auto: false), _ => !IsSubmitting);
         NextCommand = new RelayCommand(() =>
         {
             if (SelectedIndex < Items.Count - 1) SelectedIndex++;
@@ -302,11 +484,12 @@ public class ExamViewModel : ObservableObject, IDisposable
             if (SelectedIndex > 0) SelectedIndex--;
         });
 
+        int questionNo = 1;
         foreach (var id in exam.QuestionIds)
         {
             var q = exam.Questions?.FirstOrDefault(x => x.Id == id)
                     ?? AppServices.Questions.GetById(id);
-            if (q != null) Items.Add(new QuestionAnswerViewModel(q, OnQuestionCodeEvaluatedAsync));
+            if (q != null) Items.Add(new QuestionAnswerViewModel(q, questionNo++, OnQuestionCodeEvaluatedAsync));
         }
 
         if (Items.Count > 0) Items[0].IsVisited = true;
@@ -482,16 +665,25 @@ public class ExamViewModel : ObservableObject, IDisposable
     {
         if (_submitted) return;
         _submitted = true;
+        IsSubmitting = true;
         Dispose();
 
-        var user = AppServices.CurrentUser;
-        if (user == null)
+        try
         {
-            _onFinished();
-            return;
-        }
+            var user = AppServices.CurrentUser;
+            if (user == null)
+            {
+                _onFinished();
+                return;
+            }
 
-        var answers = Items.Select(i => i.ToAnswer()).ToList();
+            // Teslim öncesi değerlendirilmemiş veya son çalıştırmadan sonra değiştirilmiş kodlama sorularını otomatik değerlendir
+            foreach (var codingItem in Items.Where(i => i.IsCoding))
+            {
+                await codingItem.EnsureEvaluatedBeforeSubmitAsync();
+            }
+
+            var answers = Items.Select(i => i.ToAnswer()).ToList();
         var questions = Items.Select(i => i.Question).ToList();
         var score = AppServices.Scoring.Score(_exam, questions, answers, _exam.Weights ?? AppServices.Weights);
         var now = DateTime.Now;
@@ -619,5 +811,10 @@ public class ExamViewModel : ObservableObject, IDisposable
             deliveryStatus == SubmissionDeliveryStatus.Rejected ? MessageBoxImage.Warning : MessageBoxImage.Information);
 
         _onFinished();
+        }
+        finally
+        {
+            IsSubmitting = false;
+        }
     }
 }
