@@ -10,7 +10,7 @@ public interface IAuthService
 {
     User? Login(string username, string password);
     (bool Success, string Message) Register(string username, string password, string fullName, UserRole role = UserRole.Student, string? className = null, string? email = null);
-    (bool Success, string Message) ResetPassword(string username, string newPassword);
+    (bool Success, string Message) ResetPassword(string username, string verificationValue, string newPassword);
 }
 
 /// <summary>Soru bankası veritabanı erişim arayüzü.</summary>

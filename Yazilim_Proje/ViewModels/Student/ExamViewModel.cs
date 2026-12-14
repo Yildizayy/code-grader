@@ -247,6 +247,25 @@ public class ExamViewModel : ObservableObject, IDisposable
     private string _remainingText = "";
     public string RemainingText { get => _remainingText; set => Set(ref _remainingText, value); }
 
+    private bool _isTimeExpiredLocked;
+    public bool IsTimeExpiredLocked
+    {
+        get => _isTimeExpiredLocked;
+        private set
+        {
+            if (Set(ref _isTimeExpiredLocked, value))
+            {
+                OnPropertyChanged(nameof(CanEditAnswers));
+                OnPropertyChanged(nameof(BottomStatusText));
+            }
+        }
+    }
+
+    public bool CanEditAnswers => !IsTimeExpiredLocked;
+    public string BottomStatusText => IsTimeExpiredLocked
+        ? "⏰ Süreniz doldu! Cevap alanları kilitlendi. Teslim etmek için 'Sınavı Bitir ve Gönder' butonuna basın."
+        : "Sınavı tamamladığınızda tüm yanıtlarınız sunucuya iletilir.";
+
     private ClientConnectionState _connectionState = AppServices.TcpClient.ConnectionState;
     public ClientConnectionState ConnectionState
     {
@@ -365,7 +384,7 @@ public class ExamViewModel : ObservableObject, IDisposable
 
             UpdateRemainingText();
             if (_remaining <= TimeSpan.Zero)
-                await SubmitAsync(auto: true, endReason: "Sınav süreniz doldu!");
+                await HandleTimeoutOrEndAsync("Sınav süreniz doldu!", forceAutoSubmit: false);
         };
         _timer.Start();
     }
@@ -426,7 +445,7 @@ public class ExamViewModel : ObservableObject, IDisposable
 
             if (sync.IsEnded || sync.RemainingSeconds <= 0)
             {
-                await SubmitAsync(auto: true, endReason: sync.Reason ?? "Sınav süresi sunucu saatine göre sona erdi.");
+                await HandleTimeoutOrEndAsync(sync.Reason ?? "Sınav süresi sunucu saatine göre sona erdi.", forceAutoSubmit: false);
             }
         });
     }
@@ -449,8 +468,25 @@ public class ExamViewModel : ObservableObject, IDisposable
                     : "Sınav süresi sunucu saatine göre sona erdi.")
                 : endDto.Reason;
 
-            await SubmitAsync(auto: true, endReason: reason);
+            await HandleTimeoutOrEndAsync(reason, forceAutoSubmit: endDto.EndedByInstructor);
         });
+    }
+
+    private async Task HandleTimeoutOrEndAsync(string reason, bool forceAutoSubmit)
+    {
+        if (_submitted || _disposed) return;
+
+        _timer.Stop();
+        if (forceAutoSubmit || _exam.AutoSubmitOnTimeout)
+        {
+            await SubmitAsync(auto: true, endReason: reason);
+        }
+        else if (!IsTimeExpiredLocked)
+        {
+            IsTimeExpiredLocked = true;
+            RemainingText = "Süre doldu (00:00)";
+            AppServices.Logs.Log($"Sınav süresi doldu (cevaplar kilitlendi, manuel gönderim bekleniyor): [Öğrenci: {AppServices.CurrentUser?.Username}] [Sınav: {_exam.Title}]");
+        }
     }
 
     private void UpdateRemainingText()

@@ -18,8 +18,8 @@ public class InMemoryAuthService : IAuthService
 {
     private readonly List<User> _users = new()
     {
-        new User { Id = 1, Username = "hoca",    PasswordHash = Hasher.Sha256("123"), FullName = "Örnek Eğitmen", Role = UserRole.Instructor },
-        new User { Id = 2, Username = "ogrenci", PasswordHash = Hasher.Sha256("123"), FullName = "Örnek Öğrenci", Role = UserRole.Student },
+        new User { Id = 1, Username = "hoca",    PasswordHash = Hasher.Sha256("123"), FullName = "Örnek Eğitmen", Email = "hoca@proglab.local", Role = UserRole.Instructor },
+        new User { Id = 2, Username = "ogrenci", PasswordHash = Hasher.Sha256("123"), FullName = "Örnek Öğrenci", Email = "ogrenci@proglab.local", Role = UserRole.Student },
     };
 
     public User? Login(string username, string password)
@@ -36,11 +36,42 @@ public class InMemoryAuthService : IAuthService
         return (true, "Kayıt başarılı.");
     }
 
-    public (bool Success, string Message) ResetPassword(string username, string newPassword)
+    public (bool Success, string Message) ResetPassword(string username, string verificationValue, string newPassword)
     {
+        if (string.IsNullOrWhiteSpace(username))
+            return (false, "Lütfen kullanıcı adınızı girin.");
+
+        if (string.IsNullOrWhiteSpace(verificationValue))
+            return (false, "Lütfen doğrulama için kayıtlı e-posta adresinizi (eğitmenler için yetki kodunu) girin.");
+
+        if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Length < 3)
+            return (false, "Yeni şifre en az 3 karakter olmalıdır.");
+
         var user = _users.FirstOrDefault(u => u.Username == username.Trim());
         if (user == null)
-            return (false, "Bu kullanıcı adına ait kayıt bulunamadı.");
+            return (false, $"'{username.Trim()}' kullanıcı adına ait bir kayıt bulunamadı.");
+
+        string cleanVerify = verificationValue.Trim();
+        string storedEmail = (user.Email ?? "").Trim();
+
+        if (user.Role == UserRole.Instructor)
+        {
+            bool matchesAccessKey = string.Equals(cleanVerify, AppServices.InstructorAccessKey, StringComparison.Ordinal);
+            bool matchesEmail = !string.IsNullOrEmpty(storedEmail) &&
+                                string.Equals(cleanVerify, storedEmail, StringComparison.OrdinalIgnoreCase);
+
+            if (!matchesAccessKey && !matchesEmail)
+                return (false, "Eğitmen şifresini sıfırlamak için kayıtlı e-posta adresi veya geçerli Eğitmen Yetki Kodu gereklidir.");
+        }
+        else
+        {
+            if (string.IsNullOrEmpty(storedEmail))
+                return (false, "Bu hesapta kayıtlı e-posta adresi bulunmuyor. Şifre sıfırlama için eğitmeninize başvurun.");
+
+            if (!string.Equals(cleanVerify, storedEmail, StringComparison.OrdinalIgnoreCase))
+                return (false, "Girilen e-posta adresi bu hesapla eşleşmiyor.");
+        }
+
         user.PasswordHash = Hasher.Sha256(newPassword);
         return (true, "Yeni şifreniz başarıyla oluşturuldu. Giriş yapabilirsiniz.");
     }
