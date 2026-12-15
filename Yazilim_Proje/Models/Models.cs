@@ -126,35 +126,66 @@ public class Exam : INotifyPropertyChanged
 
     public string StartModeText => IsInstructorStarted ? "Hoca Başlatır" : "Öğrenciler Başlatır";
     public string PublishStatusText => !IsPublished ? "Yayınlanmadı" : (IsStarted ? "Yayında (Başlatıldı)" : "Yayında");
+    public string ExamDateDisplayText => TryParseExamDate(ExamDate, out var d)
+        ? d.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)
+        : DateTime.Today.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
     public string TimeRangeText => (!string.IsNullOrWhiteSpace(StartTime) && !string.IsNullOrWhiteSpace(EndTime))
         ? $"{StartTime} - {EndTime}"
         : $"{DurationMinutes} dk";
 
-    public bool IsExpired => CalculateRemainingTime(DateTime.Now) <= TimeSpan.Zero;
+    public bool IsExpired => IsExpiredAt(DateTime.Now);
     public bool CanStudentClickStart => !IsExpired && (!IsInstructorStarted || IsStarted);
     public string StudentActionText => IsExpired
         ? "Süresi Doldu ⏳"
         : (IsInstructorStarted && !IsStarted ? "Hoca Başlatacak (Bekleniyor)" : "Sınava Başla 🚀");
 
     /// <summary>
+    /// Sınavın <see cref="ExamDate"/> + <see cref="EndTime"/> birleşimine göre verilen anda süresinin dolup dolmadığını kesin olarak kontrol eder.
+    /// Tarih bugünden küçükse (<c>examDate.Date &lt; now.Date</c>) veya aynı gün içinde <c>now.TimeOfDay &gt;= endTs</c> ise <c>true</c> döner.
+    /// </summary>
+    public bool IsExpiredAt(DateTime now)
+    {
+        bool hasExamDate = TryParseExamDate(ExamDate, out var examDate);
+        DateTime baseDate = hasExamDate ? examDate.Date : now.Date;
+
+        if (hasExamDate && examDate.Date < now.Date)
+            return true;
+
+        if (TimeSpan.TryParse(EndTime, out var endTs))
+        {
+            if (TimeSpan.TryParse(StartTime, out var startTs) && endTs <= startTs)
+                return true;
+
+            if (baseDate == now.Date && now.TimeOfDay >= endTs)
+                return true;
+        }
+
+        return CalculateRemainingTime(now) <= TimeSpan.Zero;
+    }
+
+    /// <summary>
     /// Sınavın planlanan tarih (<see cref="ExamDate"/>) ve bitiş saatine göre öğrencinin kalan süresini hesaplar.
-    /// Geçmiş tarihli sınavlar ertesi gün tekrar aktif görünmez; bitiş saati başlangıçtan küçük/eşitse
-    /// (ör. eğitmen erken sonlandırdıysa) sınav bitmiş kabul edilip <see cref="TimeSpan.Zero"/> döner.
+    /// Geçmiş tarihli sınavlar veya aynı gün bitiş saati geçmiş sınavlar kesin olarak <see cref="TimeSpan.Zero"/> döner.
     /// </summary>
     public TimeSpan CalculateRemainingTime(DateTime now)
     {
         bool hasExamDate = TryParseExamDate(ExamDate, out var examDate);
         DateTime baseDate = hasExamDate ? examDate.Date : now.Date;
 
+        if (hasExamDate && examDate.Date < now.Date)
+            return TimeSpan.Zero;
+
         if (TimeSpan.TryParse(StartTime, out var startTs) && TimeSpan.TryParse(EndTime, out var endTs))
         {
-            var startDt = baseDate.Add(startTs);
-            var endDt = baseDate.Add(endTs);
-
             // Bitiş saati başlangıçtan küçük veya eşitse (ör. erken sonlandırma) sınav sona ermiştir
-            if (endDt <= startDt)
+            if (endTs <= startTs)
                 return TimeSpan.Zero;
 
+            if (baseDate == now.Date && now.TimeOfDay >= endTs)
+                return TimeSpan.Zero;
+
+            var startDt = baseDate.Add(startTs);
+            var endDt = baseDate.Add(endTs);
             var totalDuration = endDt - startDt;
             var remaining = endDt - now;
 
@@ -167,8 +198,15 @@ public class Exam : INotifyPropertyChanged
             return remaining;
         }
 
-        if (hasExamDate && examDate.Date < now.Date)
-            return TimeSpan.Zero;
+        if (TimeSpan.TryParse(EndTime, out var onlyEndTs))
+        {
+            if (baseDate == now.Date && now.TimeOfDay >= onlyEndTs)
+                return TimeSpan.Zero;
+
+            var endDt = baseDate.Add(onlyEndTs);
+            var remaining = endDt - now;
+            return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
+        }
 
         return TimeSpan.FromMinutes(DurationMinutes);
     }
@@ -194,6 +232,10 @@ public class Exam : INotifyPropertyChanged
 public class Answer
 {
     public int QuestionId { get; set; }
+    public QuestionType? QuestionType { get; set; }
+    public string Category { get; set; } = "";
+    public string QuestionText { get; set; } = "";
+    public string AnswerKey { get; set; } = "";
     public int SelectedOptionIndex { get; set; } = -1;
     public string Text { get; set; } = "";
     public string Code { get; set; } = "";

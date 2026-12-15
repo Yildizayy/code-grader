@@ -435,8 +435,11 @@ public class ResultsViewModel : ObservableObject
                     ? a.Text.Trim()
                     : "Boş Bırakıldı";
                 bool isEmpty = a == null || string.IsNullOrWhiteSpace(a.Text);
+                string effectiveAnswerKey = !string.IsNullOrWhiteSpace(q.AnswerKey)
+                    ? q.AnswerKey
+                    : (a?.AnswerKey ?? "");
 
-                double similarity = isEmpty ? 0.0 : ScoringService.CalculateClassicScoreStatic(studentText, q.AnswerKey);
+                double similarity = isEmpty ? 0.0 : ScoringService.CalculateClassicScoreStatic(studentText, effectiveAnswerKey);
                 int percent = (int)Math.Round(similarity * 100);
 
                 string statusText;
@@ -474,7 +477,7 @@ public class ResultsViewModel : ObservableObject
                     QuestionTypeBadge = "Klasik",
                     QuestionText = q.Text,
                     StudentAnswer = studentText,
-                    CorrectAnswer = q.AnswerKey,
+                    CorrectAnswer = effectiveAnswerKey,
                     StatusText = statusText,
                     StatusBackground = bg,
                     StatusForeground = fg,

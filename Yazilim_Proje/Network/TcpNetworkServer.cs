@@ -489,6 +489,9 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         {
             ans.Text ??= "";
             ans.Code ??= "";
+            ans.Category ??= "";
+            ans.QuestionText ??= "";
+            ans.AnswerKey ??= "";
             if (ans.Evaluation != null)
             {
                 ans.Evaluation.CompilerOutput ??= "";
@@ -511,11 +514,31 @@ public class TcpNetworkServer : INetworkServer, IDisposable
             if (exam != null)
             {
                 submission.ExamTitle = exam.Title;
-                questions = exam.QuestionIds
-                    .Select(id => AppServices.Questions.GetById(id))
-                    .Where(q => q != null)
-                    .Cast<Question>()
-                    .ToList();
+                foreach (var qId in exam.QuestionIds)
+                {
+                    var dbQ = AppServices.Questions.GetById(qId);
+                    var matchingAns = submission.Answers.FirstOrDefault(a => a.QuestionId == qId);
+                    if (dbQ != null)
+                    {
+                        // Sunucuda cevap anahtarı boş kalmışsa gönderimle gelen yedek cevap anahtarını kullan
+                        if (string.IsNullOrWhiteSpace(dbQ.AnswerKey) && !string.IsNullOrWhiteSpace(matchingAns?.AnswerKey))
+                        {
+                            dbQ.AnswerKey = matchingAns.AnswerKey.Trim();
+                        }
+                        questions.Add(dbQ);
+                    }
+                    else if (matchingAns != null)
+                    {
+                        questions.Add(new Question
+                        {
+                            Id = qId,
+                            Type = matchingAns.QuestionType ?? QuestionType.Classic,
+                            Category = matchingAns.Category ?? "Genel",
+                            Text = string.IsNullOrWhiteSpace(matchingAns.QuestionText) ? $"Soru #{qId}" : matchingAns.QuestionText,
+                            AnswerKey = matchingAns.AnswerKey ?? ""
+                        });
+                    }
+                }
 
                 if (questions.Count > 0)
                 {

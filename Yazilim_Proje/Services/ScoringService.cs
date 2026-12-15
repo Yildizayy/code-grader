@@ -112,7 +112,9 @@ public class ScoringService : IScoringService
         return question.Type switch
         {
             QuestionType.MultipleChoice => answer.SelectedOptionIndex == question.CorrectOptionIndex ? 1.0 : 0.0,
-            QuestionType.Classic => CalculateClassicScoreStatic(answer.Text, question.AnswerKey),
+            QuestionType.Classic => CalculateClassicScoreStatic(
+                answer.Text,
+                !string.IsNullOrWhiteSpace(question.AnswerKey) ? question.AnswerKey : (answer.AnswerKey ?? "")),
             QuestionType.Coding => CalculateCodingScore(question, answer.Evaluation, ResolveWeights(weights)),
             _ => 0.0
         };

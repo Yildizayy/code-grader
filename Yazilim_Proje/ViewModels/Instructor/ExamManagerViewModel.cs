@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 using ProgLab.Core;
@@ -96,6 +97,13 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
 
     private string _newTitle = "";
     public string NewTitle { get => _newTitle; set => Set(ref _newTitle, value); }
+
+    private DateTime? _newExamDate = DateTime.Today;
+    public DateTime? NewExamDate
+    {
+        get => _newExamDate;
+        set => Set(ref _newExamDate, value);
+    }
 
     private string _newStartTime = DateTime.Now.ToString("HH:mm");
     public string NewStartTime
@@ -483,6 +491,11 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
         _editingExamId = Selected.Id;
 
         NewTitle = Selected.Title;
+        NewExamDate = (!string.IsNullOrWhiteSpace(Selected.ExamDate) &&
+                       (DateTime.TryParseExact(Selected.ExamDate.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate) ||
+                        DateTime.TryParse(Selected.ExamDate.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.None, out parsedDate)))
+            ? parsedDate.Date
+            : DateTime.Today;
         NewStartTime = string.IsNullOrWhiteSpace(Selected.StartTime)
             ? DateTime.Now.ToString("HH:mm")
             : Selected.StartTime;
@@ -522,6 +535,7 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
         IsEditMode = false;
         _editingExamId = 0;
         NewTitle = "";
+        NewExamDate = DateTime.Today;
         NewStartTime = DateTime.Now.ToString("HH:mm");
         NewEndTime = DateTime.Now.AddMinutes(30).ToString("HH:mm");
         NewDuration = 30;
@@ -547,6 +561,12 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
         if (string.IsNullOrWhiteSpace(NewTitle))
         {
             SetStatus("Lütfen sınav başlığını girin.", true);
+            return;
+        }
+
+        if (!NewExamDate.HasValue)
+        {
+            SetStatus("Lütfen sınav tarihini seçin.", true);
             return;
         }
 
@@ -593,14 +613,7 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
         try
         {
             var existingExam = IsEditMode ? Exams.FirstOrDefault(x => x.Id == _editingExamId) : null;
-            string examDate = DateTime.Today.ToString("yyyy-MM-dd");
-            if (existingExam != null &&
-                !string.IsNullOrWhiteSpace(existingExam.ExamDate) &&
-                DateTime.TryParse(existingExam.ExamDate, out var existingDate) &&
-                existingDate.Date >= DateTime.Today)
-            {
-                examDate = existingDate.ToString("yyyy-MM-dd");
-            }
+            string examDate = NewExamDate.Value.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
             var exam = new Exam
             {
@@ -694,16 +707,15 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
         try
         {
             var exam = Selected;
-            if (string.IsNullOrWhiteSpace(exam.StartTime) || string.IsNullOrWhiteSpace(exam.EndTime) || exam.IsExpired)
+            if (string.IsNullOrWhiteSpace(exam.ExamDate))
+            {
+                exam.ExamDate = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            }
+            if (string.IsNullOrWhiteSpace(exam.StartTime) || string.IsNullOrWhiteSpace(exam.EndTime))
             {
                 var now = DateTime.Now;
-                exam.ExamDate = now.Date.ToString("yyyy-MM-dd");
                 exam.StartTime = now.ToString("HH:mm");
                 exam.EndTime = now.AddMinutes(Math.Max(1, exam.DurationMinutes)).ToString("HH:mm");
-            }
-            else if (string.IsNullOrWhiteSpace(exam.ExamDate))
-            {
-                exam.ExamDate = DateTime.Today.ToString("yyyy-MM-dd");
             }
 
             exam.IsPublished = true;
@@ -740,16 +752,15 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
         try
         {
             var exam = Selected;
-            if (string.IsNullOrWhiteSpace(exam.StartTime) || string.IsNullOrWhiteSpace(exam.EndTime) || exam.IsExpired)
+            if (string.IsNullOrWhiteSpace(exam.ExamDate))
+            {
+                exam.ExamDate = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            }
+            if (string.IsNullOrWhiteSpace(exam.StartTime) || string.IsNullOrWhiteSpace(exam.EndTime))
             {
                 var now = DateTime.Now;
-                exam.ExamDate = now.Date.ToString("yyyy-MM-dd");
                 exam.StartTime = now.ToString("HH:mm");
                 exam.EndTime = now.AddMinutes(Math.Max(1, exam.DurationMinutes)).ToString("HH:mm");
-            }
-            else if (string.IsNullOrWhiteSpace(exam.ExamDate))
-            {
-                exam.ExamDate = DateTime.Today.ToString("yyyy-MM-dd");
             }
 
             exam.IsPublished = true;

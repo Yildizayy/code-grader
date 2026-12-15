@@ -236,6 +236,9 @@
                                                 <TextBlock Text="{Binding DurationMinutes, StringFormat='⏳ Süre: {0} dk'}" FontSize="11" FontWeight="Bold" Foreground="#1D4ED8"/>
                                             </Border>
                                             <Border Background="#E2E8F0" CornerRadius="6" Padding="8,3" Margin="0,0,6,2" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding ExamDateDisplayText, StringFormat='📅 {0}'}" FontSize="11" FontWeight="SemiBold" Foreground="#334155"/>
+                                            </Border>
+                                            <Border Background="#E2E8F0" CornerRadius="6" Padding="8,3" Margin="0,0,6,2" VerticalAlignment="Center">
                                                 <TextBlock Text="{Binding TimeRangeText, StringFormat='🕒 Saat: {0}'}" FontSize="11" FontWeight="SemiBold" Foreground="#334155"/>
                                             </Border>
                                             <Border Background="#FEF3C7" CornerRadius="6" Padding="8,3" Margin="0,0,6,2" VerticalAlignment="Center">
@@ -304,14 +307,22 @@
                     </DockPanel>
 
                     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-                        <TextBlock Text="Sınav Başlığı" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,5"/>
+                        <TextBlock Text="Sınav Başlığı" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,4"/>
                         <TextBox Text="{Binding NewTitle, UpdateSourceTrigger=PropertyChanged}"
                                  Style="{StaticResource NeuTextBoxStyle}"
-                                 Height="38"
-                                 Margin="0,0,0,10"
+                                 Height="36"
+                                 Margin="0,0,0,8"
                                  ToolTip="Örn: 2026 Güz Dönemi Vize Sınavı"/>
 
-                        <Grid Margin="0,0,0,10">
+                        <TextBlock Text="Sınav Tarihi" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,4"/>
+                        <DatePicker SelectedDate="{Binding NewExamDate, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                    Height="34"
+                                    Margin="0,0,0,8"
+                                    FontSize="12.5"
+                                    VerticalContentAlignment="Center"
+                                    ToolTip="Sınavın uygulanacağı tarih (Zorunlu)"/>
+
+                        <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="8"/>

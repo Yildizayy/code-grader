@@ -67,6 +67,7 @@ public static class DbConnectionFactory
         EnsureColumnExists(conn, "Exams", "WeightSpace", "REAL NOT NULL DEFAULT 0.10");
         EnsureColumnExists(conn, "ExamQuestions", "Points", "REAL NOT NULL DEFAULT 10");
         EnsureColumnExists(conn, "Submissions", "IsEvaluated", "INTEGER NOT NULL DEFAULT 0");
+        EnsureColumnExists(conn, "Answers", "FallbackAnswerKey", "TEXT NOT NULL DEFAULT ''");
         EnsureColumnExists(conn, "CodeResults", "PeakMemory", "INTEGER NULL");
     }
 

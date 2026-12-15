@@ -385,6 +385,10 @@ public class QuestionAnswerViewModel : ObservableObject
     public Answer ToAnswer() => new()
     {
         QuestionId = Question.Id,
+        QuestionType = Question.Type,
+        Category = Question.Category ?? "",
+        QuestionText = Question.Text ?? "",
+        AnswerKey = Question.AnswerKey ?? "",
         SelectedOptionIndex = SelectedOptionIndex,
         Text = Text,
         Code = Code,

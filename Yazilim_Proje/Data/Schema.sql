@@ -120,12 +120,13 @@ CREATE TABLE IF NOT EXISTS Submissions (
 -- Soru tipine göre: SelectedOptionId (çoktan seçmeli), TextAnswer (klasik), Code (kodlama)
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS Answers (
-    Id               INTEGER PRIMARY KEY AUTOINCREMENT,
-    SubmissionId     INTEGER NOT NULL,
-    QuestionId       INTEGER NOT NULL,
-    SelectedOptionId INTEGER NULL,
-    TextAnswer       TEXT    NOT NULL DEFAULT '',
-    Code             TEXT    NOT NULL DEFAULT '',
+    Id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    SubmissionId      INTEGER NOT NULL,
+    QuestionId        INTEGER NOT NULL,
+    SelectedOptionId  INTEGER NULL,
+    TextAnswer        TEXT    NOT NULL DEFAULT '',
+    Code              TEXT    NOT NULL DEFAULT '',
+    FallbackAnswerKey TEXT    NOT NULL DEFAULT '',
     UNIQUE (SubmissionId, QuestionId),
     FOREIGN KEY (SubmissionId)     REFERENCES Submissions(Id)     ON DELETE CASCADE,
     FOREIGN KEY (QuestionId)       REFERENCES Questions(Id)       ON DELETE RESTRICT,

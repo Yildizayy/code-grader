@@ -48,15 +48,15 @@ public class SqliteSubmissionRepository : ISubmissionRepository
 
             foreach (var a in s.Answers)
             {
-                EnsureQuestionExists(conn, tx, a.QuestionId);
+                EnsureQuestionExists(conn, tx, a);
 
                 object? optionId = a.SelectedOptionIndex < 0 ? null : Sql.Scalar(conn, tx,
                     "SELECT Id FROM QuestionOptions WHERE QuestionId=$q ORDER BY Id LIMIT 1 OFFSET $i",
                     ("$q", a.QuestionId), ("$i", a.SelectedOptionIndex));
 
                 Sql.Exec(conn, tx,
-                    "INSERT INTO Answers (SubmissionId, QuestionId, SelectedOptionId, TextAnswer, Code) VALUES ($s, $q, $o, $t, $c)",
-                    ("$s", s.Id), ("$q", a.QuestionId), ("$o", optionId), ("$t", a.Text ?? ""), ("$c", a.Code ?? ""));
+                    "INSERT INTO Answers (SubmissionId, QuestionId, SelectedOptionId, TextAnswer, Code, FallbackAnswerKey) VALUES ($s, $q, $o, $t, $c, $ak)",
+                    ("$s", s.Id), ("$q", a.QuestionId), ("$o", optionId), ("$t", a.Text ?? ""), ("$c", a.Code ?? ""), ("$ak", a.AnswerKey ?? ""));
                 int answerId = Sql.LastId(conn, tx);
 
                 if (a.Evaluation is { } ev)
@@ -281,14 +281,37 @@ public class SqliteSubmissionRepository : ISubmissionRepository
     }
 
     private static void EnsureQuestionExists(SqliteConnection conn, SqliteTransaction tx, int questionId)
+        => EnsureQuestionExists(conn, tx, new Answer { QuestionId = questionId });
+
+    private static void EnsureQuestionExists(SqliteConnection conn, SqliteTransaction tx, Answer answer)
     {
-        // Sunucu veritabanında soru zaten varsa mevcut AnswerKey, seçenekler ve TestCases kayıtlarına kesinlikle dokunulmaz
-        var exists = Sql.Scalar(conn, tx, "SELECT Id FROM Questions WHERE Id=$id", ("$id", questionId));
-        if (exists != null) return;
+        int questionId = answer.QuestionId;
+        string incomingAnswerKey = (answer.AnswerKey ?? "").Trim();
+
+        // Sunucu veritabanında soru zaten varsa mevcut dolu AnswerKey, seçenekler ve TestCases kayıtları korunur;
+        // ancak mevcut AnswerKey boşsa gönderimle gelen dolu AnswerKey ile tamamlanır.
+        var existingAnswerKeyObj = Sql.Scalar(conn, tx, "SELECT COALESCE(AnswerKey, '') FROM Questions WHERE Id=$id", ("$id", questionId));
+        if (existingAnswerKeyObj != null && existingAnswerKeyObj != DBNull.Value)
+        {
+            string existingAnswerKey = existingAnswerKeyObj.ToString() ?? "";
+            if (string.IsNullOrWhiteSpace(existingAnswerKey) && !string.IsNullOrWhiteSpace(incomingAnswerKey))
+            {
+                Sql.Exec(conn, tx,
+                    "UPDATE Questions SET AnswerKey = $ak WHERE Id = $id AND (AnswerKey IS NULL OR trim(AnswerKey) = '')",
+                    ("$ak", incomingAnswerKey), ("$id", questionId));
+            }
+            return;
+        }
+
+        var qType = answer.QuestionType ?? ((!string.IsNullOrWhiteSpace(answer.Code) || answer.Evaluation != null)
+            ? QuestionType.Coding
+            : (answer.SelectedOptionIndex >= 0 ? QuestionType.MultipleChoice : QuestionType.Classic));
+        string category = string.IsNullOrWhiteSpace(answer.Category) ? "Genel" : answer.Category.Trim();
+        string text = string.IsNullOrWhiteSpace(answer.QuestionText) ? $"Soru #{questionId}" : answer.QuestionText.Trim();
 
         Sql.Exec(conn, tx,
-            "INSERT OR IGNORE INTO Questions (Id, Type, Category, Text, AnswerKey) VALUES ($id, $t, 'Genel', 'Soru #' || $id, '')",
-            ("$id", questionId), ("$t", (int)QuestionType.Classic));
+            "INSERT OR IGNORE INTO Questions (Id, Type, Category, Text, AnswerKey) VALUES ($id, $t, $ca, $te, $ak)",
+            ("$id", questionId), ("$t", (int)qType), ("$ca", category), ("$te", text), ("$ak", incomingAnswerKey));
     }
 
     // ---------------- yardımcılar ----------------
@@ -327,7 +350,8 @@ public class SqliteSubmissionRepository : ISubmissionRepository
                 "SELECT a.SubmissionId, a.QuestionId, a.TextAnswer, a.Code, " +
                 "  CASE WHEN a.SelectedOptionId IS NULL THEN -1 ELSE " +
                 "    (SELECT COUNT(*) FROM QuestionOptions o WHERE o.QuestionId = a.QuestionId AND o.Id < a.SelectedOptionId) END, " +
-                "  cr.AnswerId, cr.Compiled, cr.PassedTests, cr.TotalTests, cr.TimeComplexity, cr.SpaceComplexity, cr.PeakMemory, cr.CompilerOutput " +
+                "  cr.AnswerId, cr.Compiled, cr.PassedTests, cr.TotalTests, cr.TimeComplexity, cr.SpaceComplexity, cr.PeakMemory, cr.CompilerOutput, " +
+                "  COALESCE(a.FallbackAnswerKey, '') " +
                 "FROM Answers a LEFT JOIN CodeResults cr ON cr.AnswerId = a.Id " +
                 $"WHERE a.SubmissionId IN (SELECT s.Id FROM Submissions s {where}) ORDER BY a.Id", ps))
             using (var r = cmd.ExecuteReader())
@@ -337,7 +361,8 @@ public class SqliteSubmissionRepository : ISubmissionRepository
                     var answer = new Answer
                     {
                         QuestionId = r.GetInt32(1), Text = r.GetString(2), Code = r.GetString(3),
-                        SelectedOptionIndex = r.GetInt32(4)
+                        SelectedOptionIndex = r.GetInt32(4),
+                        AnswerKey = r.GetString(13)
                     };
                     if (!r.IsDBNull(5))
                     {

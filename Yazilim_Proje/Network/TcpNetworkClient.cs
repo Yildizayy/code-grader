@@ -3,6 +3,7 @@ using System.IO;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using ProgLab.Data;
 using ProgLab.Models;
 using ProgLab.Services;
 
@@ -91,13 +92,23 @@ public class TcpNetworkClient : INetworkClient, IDisposable
         if (_autoLoopStarted && _cts != null && !_cts.IsCancellationRequested)
         {
             if (_isConnected)
-                _ = SendStudentIdentityAsync();
+                _ = ResyncCurrentAndLocalStudentsAsync();
             return;
         }
 
         _cts = new CancellationTokenSource();
         _autoLoopStarted = true;
         _ = AutoConnectLoopAsync(_cts.Token);
+    }
+
+    /// <summary>
+    /// Aktif bağlantıda mevcut öğrencinin kimliğini ve yerel veritabanındaki tüm öğrenci hesaplarını
+    /// sunucuya yeniden senkronize eder.
+    /// </summary>
+    public async Task ResyncCurrentAndLocalStudentsAsync()
+    {
+        await SendStudentIdentityAsync().ConfigureAwait(false);
+        await SyncAllLocalStudentsAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -276,8 +287,10 @@ public class TcpNetworkClient : INetworkClient, IDisposable
         Volatile.Write(ref _lastReceivedTick, Environment.TickCount64);
         SetConnectionState(ClientConnectionState.Connected, connected: true);
 
-        // Bağlantı kurulur kurulmaz (veya yeniden bağlanınca) öğrenci kimliğini sunucuya tanıt
+        // Bağlantı kurulur kurulmaz (veya yeniden bağlanınca) aktif öğrenci kimliğini ve
+        // sunucu kapalıyken açılmış olabilecek tüm yerel öğrenci hesaplarını sunucuya senkronize et
         await SendStudentIdentityAsync().ConfigureAwait(false);
+        await SyncAllLocalStudentsAsync().ConfigureAwait(false);
 
         // Arka plan dinleme döngüsü beklemedeyse hemen uyandır ki ListenServerAsync gecikmeden başlasın
         SignalAutoLoopWake();
@@ -314,7 +327,7 @@ public class TcpNetworkClient : INetworkClient, IDisposable
 
             await SendAsync(NetworkProtocol.CreateMessage(NetworkMessageType.OgrenciTanit, identity)).ConfigureAwait(false);
 
-            var userSync = new UserSyncDto
+            var userSync = SqliteAuthService.GetUserSyncDtoByUsername(u.Username) ?? new UserSyncDto
             {
                 Id = u.Id,
                 FullName = u.FullName,
@@ -330,6 +343,32 @@ public class TcpNetworkClient : INetworkClient, IDisposable
         catch
         {
             // Anlık ağ hatasında ana döngü yeniden bağlandığında kimliği tekrar gönderecektir
+        }
+    }
+
+    /// <summary>
+    /// Sunucu kapalıyken yerel veritabanında oluşturulmuş tüm öğrenci hesaplarını (<see cref="UserRole.Student"/>)
+    /// bağlantı kurulduğunda toplu olarak sunucuya <see cref="NetworkMessageType.KullaniciSenkronize"/> ile iletir.
+    /// </summary>
+    public async Task SyncAllLocalStudentsAsync()
+    {
+        if (!_isConnected)
+            return;
+
+        try
+        {
+            var localStudents = SqliteAuthService.GetAllStudentSyncDtos();
+            foreach (var student in localStudents)
+            {
+                if (!_isConnected)
+                    break;
+
+                await SendAsync(NetworkProtocol.CreateMessage(NetworkMessageType.KullaniciSenkronize, student)).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            // Anlık ağ hatasında sonraki yeniden bağlantıda tekrar denenecektir
         }
     }
 

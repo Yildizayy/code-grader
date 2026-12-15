@@ -51,7 +51,8 @@ public static class ExamAnalysis
             case QuestionType.Classic:
             {
                 bool empty = a == null || string.IsNullOrWhiteSpace(a.Text);
-                double sim = empty ? 0 : ScoringService.CalculateClassicScoreStatic(a!.Text, q.AnswerKey);
+                string effectiveKey = !string.IsNullOrWhiteSpace(q.AnswerKey) ? q.AnswerKey : (a?.AnswerKey ?? "");
+                double sim = empty ? 0 : ScoringService.CalculateClassicScoreStatic(a!.Text, effectiveKey);
                 return new QuestionOutcome { Question = q, Answer = a, IsEmpty = empty, Fraction = sim, IsCorrect = sim >= ClassicCorrectThreshold };
             }
 

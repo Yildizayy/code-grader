@@ -416,13 +416,27 @@ public class StudentHomeViewModel : ObservableObject, IDisposable
         }
 
         var now = DateTime.Now;
+        if (exam.IsExpiredAt(now))
+        {
+            MessageBox.Show(
+                $"Bu sınavın süresi ({exam.ExamDateDisplayText} {exam.StartTime} - {exam.EndTime}) sona ermiştir.",
+                "Sınav Süresi Doldu",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            RefreshPublishedExams();
+            return;
+        }
+
         if (!exam.IsStarted && TimeSpan.TryParse(exam.StartTime, out var startTs))
         {
-            var startDt = now.Date.Add(startTs);
+            DateTime baseDate = (!string.IsNullOrWhiteSpace(exam.ExamDate) && DateTime.TryParse(exam.ExamDate, out var parsedExamDate))
+                ? parsedExamDate.Date
+                : now.Date;
+            var startDt = baseDate.Add(startTs);
             if (now < startDt)
             {
                 MessageBox.Show(
-                    $"Sınav henüz başlamadı.\nBaşlangıç Saati: {exam.StartTime}",
+                    $"Sınav henüz başlamadı.\nSınav Tarihi: {exam.ExamDateDisplayText}\nBaşlangıç Saati: {exam.StartTime}",
                     "Sınav Zamanı",
                     MessageBoxButton.OK,
                     MessageBoxImage.Warning);
@@ -434,10 +448,11 @@ public class StudentHomeViewModel : ObservableObject, IDisposable
         if (remaining <= TimeSpan.Zero)
         {
             MessageBox.Show(
-                $"Bu sınavın süresi ({exam.StartTime} - {exam.EndTime}) sona ermiştir.",
+                $"Bu sınavın süresi ({exam.ExamDateDisplayText} {exam.StartTime} - {exam.EndTime}) sona ermiştir.",
                 "Sınav Süresi Doldu",
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
+            RefreshPublishedExams();
             return;
         }
 

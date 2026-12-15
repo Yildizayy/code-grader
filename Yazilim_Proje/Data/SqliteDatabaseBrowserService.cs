@@ -81,6 +81,7 @@ public static class SqliteDatabaseBrowserService
         ["SelectedOptionId"] = "Seçilen Şık ID",
         ["TextAnswer"] = "Metin Cevap",
         ["Code"] = "Kod",
+        ["FallbackAnswerKey"] = "Yedek Cevap Anahtarı",
         ["AnswerId"] = "Cevap ID",
         ["Compiled"] = "Derlendi",
         ["PassedTests"] = "Geçen Test",

@@ -63,7 +63,12 @@ public class MainViewModel : ObservableObject
         else
         {
             // Öğrenci oturum açtığında yerel ağdaki eğitmen sunucusunu arka planda otomatik aramaya başla
+            // ve önceki oturumdan bağlantı açıksa yeni kullanıcının kimlik + tüm yerel öğrenci kayıtlarını hemen ilet
             AppServices.TcpClient.StartAutoConnect();
+            if (AppServices.TcpClient.IsConnected)
+            {
+                _ = AppServices.TcpClient.ResyncCurrentAndLocalStudentsAsync();
+            }
             AddMenu("Sınavlarım", () => new StudentHomeViewModel(Navigate));
         }
 
