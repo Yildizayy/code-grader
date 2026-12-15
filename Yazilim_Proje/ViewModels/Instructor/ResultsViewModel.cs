@@ -27,6 +27,8 @@ public class ExamFilterOption
 /// </summary>
 public class SubmissionQuestionItemViewModel
 {
+    private static readonly CultureInfo TurkishCulture = new("tr-TR");
+
     public int QuestionNumber { get; init; }
     public string QuestionTypeBadge { get; init; } = "";
     public string QuestionText { get; init; } = "";
@@ -39,6 +41,17 @@ public class SubmissionQuestionItemViewModel
     public string StatusText { get; init; } = "";
     public string StatusBackground { get; init; } = "#FFE8F4FD";
     public string StatusForeground { get; init; } = "#FF0066CC";
+    public double EarnedPoints { get; init; }
+    public double MaxPoints { get; init; }
+    public string ScoreBadgeText => FormatScoreBadge(EarnedPoints, MaxPoints);
+
+    private static string FormatScoreBadge(double earned, double max)
+    {
+        bool bothWhole = Math.Abs(earned - Math.Round(earned)) < 0.001 &&
+                         Math.Abs(max - Math.Round(max)) < 0.001;
+        string format = bothWhole ? "0" : "0.0";
+        return $"{earned.ToString(format, TurkishCulture)} / {max.ToString(format, TurkishCulture)} Puan";
+    }
 }
 
 /// <summary>
@@ -357,6 +370,9 @@ public class ResultsViewModel : ObservableObject
                 questionIds.Add(ans.QuestionId);
         }
 
+        int totalQuestionCount = questionIds.Count;
+        var weights = exam?.Weights ?? AppServices.Weights;
+
         int number = 1;
         foreach (var qId in questionIds)
         {
@@ -365,6 +381,7 @@ public class ResultsViewModel : ObservableObject
 
             if (q == null)
             {
+                double fallbackMax = Math.Round(ScoringService.ResolveQuestionMaxPoints(exam, qId, totalQuestionCount), 1);
                 SelectedPaperItems.Add(new SubmissionQuestionItemViewModel
                 {
                     QuestionNumber = number++,
@@ -373,10 +390,15 @@ public class ResultsViewModel : ObservableObject
                     StudentAnswer = a != null ? (!string.IsNullOrWhiteSpace(a.Text) ? a.Text : a.Code) : "(Cevap yok)",
                     StatusText = "Cevaplandı",
                     StatusBackground = "#FFF1F5F9",
-                    StatusForeground = "#FF475569"
+                    StatusForeground = "#FF475569",
+                    EarnedPoints = 0,
+                    MaxPoints = fallbackMax
                 });
                 continue;
             }
+
+            var (earnedPoints, maxPoints) = AppServices.Scoring.CalculateQuestionScore(
+                exam, q, a, totalQuestionCount, weights);
 
             if (q.Type == QuestionType.MultipleChoice)
             {
@@ -402,7 +424,9 @@ public class ResultsViewModel : ObservableObject
                     CorrectAnswer = correctChoice,
                     StatusText = isEmpty ? "— Boş" : (isCorrect ? "✓ Doğru" : "✗ Yanlış"),
                     StatusBackground = isEmpty ? "#FFFEF3C7" : (isCorrect ? "#FFDCFCE7" : "#FFFEE2E2"),
-                    StatusForeground = isEmpty ? "#FFB45309" : (isCorrect ? "#FF15803D" : "#FFB91C1C")
+                    StatusForeground = isEmpty ? "#FFB45309" : (isCorrect ? "#FF15803D" : "#FFB91C1C"),
+                    EarnedPoints = earnedPoints,
+                    MaxPoints = maxPoints
                 });
             }
             else if (q.Type == QuestionType.Classic)
@@ -453,7 +477,9 @@ public class ResultsViewModel : ObservableObject
                     CorrectAnswer = q.AnswerKey,
                     StatusText = statusText,
                     StatusBackground = bg,
-                    StatusForeground = fg
+                    StatusForeground = fg,
+                    EarnedPoints = earnedPoints,
+                    MaxPoints = maxPoints
                 });
             }
             else if (q.Type == QuestionType.Coding)
@@ -520,7 +546,9 @@ public class ResultsViewModel : ObservableObject
                     CompilerOutput = evalSummary,
                     StatusText = statusText,
                     StatusBackground = statusBg,
-                    StatusForeground = statusFg
+                    StatusForeground = statusFg,
+                    EarnedPoints = earnedPoints,
+                    MaxPoints = maxPoints
                 });
             }
         }

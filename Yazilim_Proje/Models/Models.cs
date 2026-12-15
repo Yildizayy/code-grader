@@ -87,6 +87,7 @@ public class Exam : INotifyPropertyChanged
     public bool IsStarted { get; set; }
     public bool IsInstructorStarted { get; set; }
     public bool AutoSubmitOnTimeout { get; set; } = true;
+    public bool AutoEvaluateOnSubmit { get; set; } = true;
 
     public string TimeoutModeText => AutoSubmitOnTimeout ? "Otomatik Gönderim" : "Manuel Gönderim";
 

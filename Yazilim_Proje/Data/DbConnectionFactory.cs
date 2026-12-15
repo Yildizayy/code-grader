@@ -60,6 +60,7 @@ public static class DbConnectionFactory
         EnsureColumnExists(conn, "Exams", "IsStarted", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumnExists(conn, "Exams", "IsInstructorStarted", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumnExists(conn, "Exams", "AutoSubmitOnTimeout", "INTEGER NOT NULL DEFAULT 1");
+        EnsureColumnExists(conn, "Exams", "AutoEvaluateOnSubmit", "INTEGER NOT NULL DEFAULT 1");
         EnsureColumnExists(conn, "Exams", "WeightTests", "REAL NOT NULL DEFAULT 0.70");
         EnsureColumnExists(conn, "Exams", "WeightTime", "REAL NOT NULL DEFAULT 0.20");
         EnsureColumnExists(conn, "Exams", "WeightSpace", "REAL NOT NULL DEFAULT 0.10");

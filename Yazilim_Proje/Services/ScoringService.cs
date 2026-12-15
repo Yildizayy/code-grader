@@ -31,48 +31,72 @@ public class ScoringService : IScoringService
         var qs = questions.ToList();
         if (qs.Count == 0) return 0;
 
-        var weights = w ?? exam?.Weights ?? new ScoreWeights();
-        double wSum = weights.TestCases + weights.TimeComplexity + weights.SpaceComplexity;
-        if (wSum <= 0)
-        {
-            weights = new ScoreWeights();
-            wSum = 1.0;
-        }
+        var weights = ResolveWeights(w ?? exam?.Weights);
 
         double totalWeight = 0;
         double earned = 0;
         foreach (var q in qs)
         {
-            double qPoints = (exam?.QuestionPoints != null &&
-                              exam.QuestionPoints.TryGetValue(q.Id, out var customPts) &&
-                              customPts > 0)
-                ? customPts
-                : (100.0 / qs.Count);
+            double qPoints = ResolveQuestionMaxPoints(exam, q.Id, qs.Count);
             totalWeight += qPoints;
 
             var a = answers.FirstOrDefault(x => x.QuestionId == q.Id);
             if (a == null) continue;
 
-            double ratio = 0;
-            switch (q.Type)
-            {
-                case QuestionType.MultipleChoice:
-                    if (a.SelectedOptionIndex == q.CorrectOptionIndex) ratio = 1.0;
-                    break;
-
-                case QuestionType.Classic:
-                    ratio = CalculateClassicScore(a.Text, q.AnswerKey);
-                    break;
-
-                case QuestionType.Coding:
-                    ratio = CalculateCodingScore(q, a.Evaluation, weights);
-                    break;
-            }
-
+            double ratio = CalculateQuestionRatio(q, a, weights);
             earned += ratio * qPoints;
         }
 
         return totalWeight <= 0 ? 0 : Math.Round(earned / totalWeight * 100, 1);
+    }
+
+    /// <summary>
+    /// Tek bir soru için kazanılan ve maksimum ağırlıklı puanı (EarnedPoints, MaxPoints) hesaplar.
+    /// </summary>
+    public (double EarnedPoints, double MaxPoints) CalculateQuestionScore(
+        Exam? exam,
+        Question question,
+        Answer? answer,
+        int totalQuestionCount,
+        ScoreWeights? weights = null)
+    {
+        var resolvedWeights = ResolveWeights(weights ?? exam?.Weights);
+        double rawMax = ResolveQuestionMaxPoints(exam, question.Id, totalQuestionCount);
+        double ratio = CalculateQuestionRatio(question, answer, resolvedWeights);
+        return (Math.Round(ratio * rawMax, 1), Math.Round(rawMax, 1));
+    }
+
+    public static double ResolveQuestionMaxPoints(Exam? exam, int questionId, int totalQuestionCount)
+    {
+        if (exam?.QuestionPoints != null &&
+            exam.QuestionPoints.TryGetValue(questionId, out var customPts) &&
+            customPts > 0)
+        {
+            return customPts;
+        }
+
+        return totalQuestionCount > 0 ? 100.0 / totalQuestionCount : 0.0;
+    }
+
+    public static double CalculateQuestionRatio(Question question, Answer? answer, ScoreWeights? weights = null)
+    {
+        if (answer == null)
+            return 0.0;
+
+        return question.Type switch
+        {
+            QuestionType.MultipleChoice => answer.SelectedOptionIndex == question.CorrectOptionIndex ? 1.0 : 0.0,
+            QuestionType.Classic => CalculateClassicScoreStatic(answer.Text, question.AnswerKey),
+            QuestionType.Coding => CalculateCodingScore(question, answer.Evaluation, ResolveWeights(weights)),
+            _ => 0.0
+        };
+    }
+
+    private static ScoreWeights ResolveWeights(ScoreWeights? weights)
+    {
+        var w = weights ?? new ScoreWeights();
+        double wSum = w.TestCases + w.TimeComplexity + w.SpaceComplexity;
+        return wSum > 0 ? w : new ScoreWeights();
     }
 
     /// <summary>

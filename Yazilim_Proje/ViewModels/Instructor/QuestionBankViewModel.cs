@@ -274,10 +274,6 @@ public class QuestionBankViewModel : ObservableObject
         }
         else if (newType == QuestionType.Coding)
         {
-            if (string.IsNullOrWhiteSpace(NewAnswerKey))
-            {
-                NewAnswerKey = DefaultCodingAnswerKey;
-            }
             if (TestCases.Count == 0) AddTestCase();
         }
         else if (newType == QuestionType.Classic)
@@ -298,7 +294,6 @@ public class QuestionBankViewModel : ObservableObject
         }
         else if (IsCoding)
         {
-            NewAnswerKey = DefaultCodingAnswerKey;
             if (TestCases.Count == 0) AddTestCase();
         }
     }
@@ -523,9 +518,7 @@ public class QuestionBankViewModel : ObservableObject
         else if (Selected.Type == QuestionType.Coding)
         {
             NewText = Selected.Text;
-            NewAnswerKey = string.IsNullOrWhiteSpace(Selected.AnswerKey)
-                ? DefaultCodingAnswerKey
-                : Selected.AnswerKey;
+            NewAnswerKey = Selected.AnswerKey ?? "";
             if (TestCases.Count == 0) AddTestCase();
             _isUpdatingTemplate = false;
         }
@@ -613,12 +606,6 @@ public class QuestionBankViewModel : ObservableObject
                 return;
             }
 
-            if (string.IsNullOrWhiteSpace(NewAnswerKey))
-            {
-                SetStatus("Kodlama sorusu için cevap anahtarı kodunu girmelisiniz.", true);
-                return;
-            }
-
             if (TestCases.Count == 0)
             {
                 SetStatus("Kodlama sorusu için en az bir test senaryosu ekleyin.", true);
@@ -639,7 +626,7 @@ public class QuestionBankViewModel : ObservableObject
             }
 
             q.Text = NewText.Trim();
-            q.AnswerKey = NewAnswerKey.Trim();
+            q.AnswerKey = string.IsNullOrWhiteSpace(NewAnswerKey) ? "" : NewAnswerKey.Trim();
             q.TestCases = TestCases
                 .Select(t => new TestCase { Input = t.Input ?? "", ExpectedOutput = t.ExpectedOutput.TrimEnd() })
                 .ToList();
@@ -727,7 +714,7 @@ public class QuestionBankViewModel : ObservableObject
         NewTimeComplexity = "";
         NewSpaceComplexity = "";
         NewProvideStarterCode = true;
-        NewAnswerKey = IsCoding ? DefaultCodingAnswerKey : "";
+        NewAnswerKey = "";
         TestCases.Clear();
         if (IsCoding) AddTestCase();
         _isUpdatingTemplate = false;

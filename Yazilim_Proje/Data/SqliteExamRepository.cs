@@ -26,7 +26,7 @@ public class SqliteExamRepository : IExamRepository
             var list = new List<Exam>();
 
             using (var cmd = Sql.Cmd(conn, null,
-                $"SELECT Id, Title, DurationMinutes, StartTime, EndTime, IsPublished, IsStarted, IsInstructorStarted, WeightTests, WeightTime, WeightSpace, AutoSubmitOnTimeout FROM Exams {where} ORDER BY Id", ps))
+                $"SELECT Id, Title, DurationMinutes, StartTime, EndTime, IsPublished, IsStarted, IsInstructorStarted, WeightTests, WeightTime, WeightSpace, AutoSubmitOnTimeout, AutoEvaluateOnSubmit FROM Exams {where} ORDER BY Id", ps))
             using (var r = cmd.ExecuteReader())
             {
                 while (r.Read())
@@ -42,6 +42,7 @@ public class SqliteExamRepository : IExamRepository
                         IsStarted = !r.IsDBNull(6) && r.GetInt32(6) != 0,
                         IsInstructorStarted = !r.IsDBNull(7) && r.GetInt32(7) != 0,
                         AutoSubmitOnTimeout = r.IsDBNull(11) || r.GetInt32(11) != 0,
+                        AutoEvaluateOnSubmit = r.IsDBNull(12) || r.GetInt32(12) != 0,
                         Weights = new ScoreWeights
                         {
                             TestCases = r.IsDBNull(8) ? 0.70 : r.GetDouble(8),
@@ -84,8 +85,8 @@ public class SqliteExamRepository : IExamRepository
             var w = e.Weights ?? new ScoreWeights();
 
             Sql.Exec(conn, tx,
-                "INSERT INTO Exams (Title, DurationMinutes, CreatedBy, StartTime, EndTime, IsPublished, IsStarted, IsInstructorStarted, AutoSubmitOnTimeout, WeightTests, WeightTime, WeightSpace) " +
-                "VALUES ($t, $d, $c, $st, $et, $pub, $strt, $inst, $auto, $wt, $wti, $ws)",
+                "INSERT INTO Exams (Title, DurationMinutes, CreatedBy, StartTime, EndTime, IsPublished, IsStarted, IsInstructorStarted, AutoSubmitOnTimeout, AutoEvaluateOnSubmit, WeightTests, WeightTime, WeightSpace) " +
+                "VALUES ($t, $d, $c, $st, $et, $pub, $strt, $inst, $auto, $autoEval, $wt, $wti, $ws)",
                 ("$t", e.Title),
                 ("$d", e.DurationMinutes),
                 ("$c", createdBy),
@@ -95,6 +96,7 @@ public class SqliteExamRepository : IExamRepository
                 ("$strt", e.IsStarted ? 1 : 0),
                 ("$inst", e.IsInstructorStarted ? 1 : 0),
                 ("$auto", e.AutoSubmitOnTimeout ? 1 : 0),
+                ("$autoEval", e.AutoEvaluateOnSubmit ? 1 : 0),
                 ("$wt", w.TestCases),
                 ("$wti", w.TimeComplexity),
                 ("$ws", w.SpaceComplexity));
@@ -143,7 +145,7 @@ public class SqliteExamRepository : IExamRepository
             {
                 Sql.Exec(conn, tx,
                     "UPDATE Exams SET Title=$t, DurationMinutes=$d, StartTime=$st, EndTime=$et, " +
-                    "IsPublished=$pub, IsStarted=$strt, IsInstructorStarted=$inst, AutoSubmitOnTimeout=$auto, WeightTests=$wt, WeightTime=$wti, WeightSpace=$ws WHERE Id=$id",
+                    "IsPublished=$pub, IsStarted=$strt, IsInstructorStarted=$inst, AutoSubmitOnTimeout=$auto, AutoEvaluateOnSubmit=$autoEval, WeightTests=$wt, WeightTime=$wti, WeightSpace=$ws WHERE Id=$id",
                     ("$t", e.Title),
                     ("$d", e.DurationMinutes),
                     ("$st", string.IsNullOrWhiteSpace(e.StartTime) ? null : e.StartTime),
@@ -152,6 +154,7 @@ public class SqliteExamRepository : IExamRepository
                     ("$strt", e.IsStarted ? 1 : 0),
                     ("$inst", e.IsInstructorStarted ? 1 : 0),
                     ("$auto", e.AutoSubmitOnTimeout ? 1 : 0),
+                    ("$autoEval", e.AutoEvaluateOnSubmit ? 1 : 0),
                     ("$wt", w.TestCases),
                     ("$wti", w.TimeComplexity),
                     ("$ws", w.SpaceComplexity),
@@ -160,8 +163,8 @@ public class SqliteExamRepository : IExamRepository
             else if (e.Id > 0)
             {
                 Sql.Exec(conn, tx,
-                    "INSERT INTO Exams (Id, Title, DurationMinutes, CreatedBy, StartTime, EndTime, IsPublished, IsStarted, IsInstructorStarted, AutoSubmitOnTimeout, WeightTests, WeightTime, WeightSpace) " +
-                    "VALUES ($id, $t, $d, NULL, $st, $et, $pub, $strt, $inst, $auto, $wt, $wti, $ws)",
+                    "INSERT INTO Exams (Id, Title, DurationMinutes, CreatedBy, StartTime, EndTime, IsPublished, IsStarted, IsInstructorStarted, AutoSubmitOnTimeout, AutoEvaluateOnSubmit, WeightTests, WeightTime, WeightSpace) " +
+                    "VALUES ($id, $t, $d, NULL, $st, $et, $pub, $strt, $inst, $auto, $autoEval, $wt, $wti, $ws)",
                     ("$id", e.Id),
                     ("$t", e.Title),
                     ("$d", e.DurationMinutes),
@@ -171,6 +174,7 @@ public class SqliteExamRepository : IExamRepository
                     ("$strt", e.IsStarted ? 1 : 0),
                     ("$inst", e.IsInstructorStarted ? 1 : 0),
                     ("$auto", e.AutoSubmitOnTimeout ? 1 : 0),
+                    ("$autoEval", e.AutoEvaluateOnSubmit ? 1 : 0),
                     ("$wt", w.TestCases),
                     ("$wti", w.TimeComplexity),
                     ("$ws", w.SpaceComplexity));

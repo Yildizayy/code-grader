@@ -271,6 +271,22 @@ public class QuestionAnswerViewModel : ObservableObject
         return _activeEvaluationTask;
     }
 
+    public bool NeedsAutoEvaluation => IsCoding && IsAnswered && (Evaluation == null || _isEvaluationDirty);
+    public bool HasInProgressEvaluation => _activeEvaluationTask != null && !_activeEvaluationTask.IsCompleted;
+
+    /// <summary>
+    /// Boş bırakılan veya dokunulmamış şablon içeren kodlama sorusunda önceden kalmış değerlendirmeyi temizler.
+    /// </summary>
+    public void ClearStaleEvaluationIfUnanswered()
+    {
+        if (IsCoding && !IsAnswered && _isEvaluationDirty)
+        {
+            Evaluation = null;
+            _isEvaluationDirty = false;
+            NotifyEvaluationPropertiesChanged();
+        }
+    }
+
     /// <summary>
     /// Sınav teslim edilmeden önce çağrılır: öğrenci varsayılan şablon dışında kod yazdıysa
     /// ve henüz değerlendirilmediyse (veya son çalıştırmadan sonra değiştirildiyse) otomatik değerlendirir.
@@ -285,7 +301,13 @@ public class QuestionAnswerViewModel : ObservableObject
             try { await _activeEvaluationTask; } catch { }
         }
 
-        if (IsAnswered && (Evaluation == null || _isEvaluationDirty))
+        if (!IsAnswered)
+        {
+            ClearStaleEvaluationIfUnanswered();
+            return;
+        }
+
+        if (Evaluation == null || _isEvaluationDirty)
         {
             _activeEvaluationTask = EvaluateCoreAsync(notifyServer: false);
             await _activeEvaluationTask;
@@ -309,7 +331,8 @@ public class QuestionAnswerViewModel : ObservableObject
 
         try
         {
-            EvaluationResult result = await AppServices.Evaluator.EvaluateAsync(codeSnapshot, Question);
+            EvaluationResult result = await Task.Run(
+                () => AppServices.Evaluator.EvaluateAsync(codeSnapshot, Question));
             Evaluation = result;
             _isEvaluationDirty = !string.Equals(Code, codeSnapshot, StringComparison.Ordinal);
 
@@ -424,9 +447,40 @@ public class ExamViewModel : ObservableObject, IDisposable
         }
     }
 
+    private bool _isAutoEvaluating;
+    public bool IsAutoEvaluating
+    {
+        get => _isAutoEvaluating;
+        private set
+        {
+            if (Set(ref _isAutoEvaluating, value))
+            {
+                OnPropertyChanged(nameof(SubmitButtonText));
+                OnPropertyChanged(nameof(BottomStatusText));
+                OnPropertyChanged(nameof(SubmitStatusText));
+            }
+        }
+    }
+
+    private string _submittingStatusMessage = "";
+    private string SubmittingStatusMessage
+    {
+        get => _submittingStatusMessage;
+        set
+        {
+            if (Set(ref _submittingStatusMessage, value))
+            {
+                OnPropertyChanged(nameof(BottomStatusText));
+                OnPropertyChanged(nameof(SubmitStatusText));
+            }
+        }
+    }
+
     public bool CanEditAnswers => !IsTimeExpiredLocked && !IsSubmitting;
     public string BottomStatusText => IsSubmitting
-        ? "Kodlama cevaplarınız otomatik derlenip değerlendiriliyor, lütfen bekleyin..."
+        ? (!string.IsNullOrWhiteSpace(SubmittingStatusMessage)
+            ? SubmittingStatusMessage
+            : "Sınavınız gönderiliyor, lütfen bekleyin...")
         : IsTimeExpiredLocked
             ? "⏰ Süreniz doldu! Cevap alanları kilitlendi. Teslim etmek için 'Sınavı Bitir ve Gönder' butonuna basın."
             : "Sınavı tamamladığınızda tüm yanıtlarınız sunucuya iletilir.";
@@ -479,7 +533,7 @@ public class ExamViewModel : ObservableObject, IDisposable
     }
 
     public string SubmitButtonText => IsSubmitting
-        ? "Değerlendiriliyor ve Gönderiliyor..."
+        ? (IsAutoEvaluating ? "Kodlar Değerlendiriliyor..." : "Gönderiliyor...")
         : "Sınavı Bitir ve Gönder";
 
     public string SubmitStatusText => BottomStatusText;
@@ -719,11 +773,32 @@ public class ExamViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            // Teslim öncesi değerlendirilmemiş veya son çalıştırmadan sonra değiştirilmiş kodlama sorularını otomatik değerlendir
-            foreach (var codingItem in Items.Where(i => i.IsCoding))
+            // Sınav ayarında açıksa teslim öncesi çalıştırılmamış veya son düzenlemeden sonra tekrar
+            // çalıştırılmamış, boş/dokunulmamış şablon dışındaki tüm kodlama sorularını sırayla değerlendir
+            if (_exam.AutoEvaluateOnSubmit)
             {
-                await codingItem.EnsureEvaluatedBeforeSubmitAsync();
+                var pendingCodingItems = Items
+                    .Where(i => i.IsCoding && (i.NeedsAutoEvaluation || i.HasInProgressEvaluation))
+                    .ToList();
+
+                if (pendingCodingItems.Count > 0)
+                {
+                    IsAutoEvaluating = true;
+                    SubmittingStatusMessage = "Kod soruları otomatik değerlendiriliyor...";
+                    foreach (var codingItem in pendingCodingItems)
+                    {
+                        await codingItem.EnsureEvaluatedBeforeSubmitAsync();
+                    }
+                    IsAutoEvaluating = false;
+                }
+
+                foreach (var unansweredCoding in Items.Where(i => i.IsCoding && !i.IsAnswered))
+                {
+                    unansweredCoding.ClearStaleEvaluationIfUnanswered();
+                }
             }
+
+            SubmittingStatusMessage = "Sınavınız sunucuya gönderiliyor...";
 
             var answers = Items.Select(i => i.ToAnswer()).ToList();
         var questions = Items.Select(i => i.Question).ToList();
@@ -856,6 +931,8 @@ public class ExamViewModel : ObservableObject, IDisposable
         }
         finally
         {
+            IsAutoEvaluating = false;
+            SubmittingStatusMessage = "";
             IsSubmitting = false;
         }
     }
