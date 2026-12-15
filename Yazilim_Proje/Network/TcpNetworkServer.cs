@@ -116,6 +116,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
 
     public event Action<Submission>? SubmissionReceived;
     public event Action<CodeEvaluationTransferDto>? CodeEvaluationReceived;
+    public event Action<UserSyncDto>? UserSynced;
     public event Action<int>? ClientCountChanged;
     public event Action? ConnectedStudentsChanged;
     public event Action<bool>? ServerStateChanged;
@@ -347,6 +348,38 @@ public class TcpNetworkServer : INetworkServer, IDisposable
             case NetworkMessageType.KodSonucuGonder:
                 HandleCodeEvaluationTransfer(conn, message.Payload);
                 break;
+
+            case NetworkMessageType.KullaniciSenkronize:
+                HandleUserSync(conn, message.Payload);
+                break;
+        }
+    }
+
+    private void HandleUserSync(ClientConnection conn, string payload)
+    {
+        var dto = NetworkProtocol.DeserializePayload<UserSyncDto>(payload);
+        if (dto == null) return;
+
+        try
+        {
+            if (SqliteAuthService.UpsertSyncedUser(dto))
+            {
+                if (string.IsNullOrWhiteSpace(conn.FullName) && !string.IsNullOrWhiteSpace(dto.FullName))
+                    conn.FullName = dto.FullName.Trim();
+                if (string.IsNullOrWhiteSpace(conn.StudentNumber) && !string.IsNullOrWhiteSpace(dto.StudentNumber))
+                    conn.StudentNumber = dto.StudentNumber.Trim();
+                if (string.IsNullOrWhiteSpace(conn.Username) && !string.IsNullOrWhiteSpace(dto.Username))
+                    conn.Username = dto.Username.Trim();
+
+                string roleText = dto.Role == UserRole.Instructor ? "Eğitmen" : "Öğrenci";
+                AppServices.Logs.Log($"Kullanıcı ağ üzerinden senkronize edildi ({roleText}): {dto.Username} - {dto.FullName}");
+                UserSynced?.Invoke(dto);
+                ConnectedStudentsChanged?.Invoke();
+            }
+        }
+        catch (Exception ex)
+        {
+            AppServices.Logs.Log($"Kullanıcı senkronizasyon uyarısı: {ex.Message}");
         }
     }
 
@@ -419,7 +452,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         var ev = dto.Evaluation;
         string evalInfo = ev == null
             ? "Değerlendirme yok"
-            : $"Derlendi={ev.Compiled}, Test={ev.PassedTests}/{ev.TotalTests}, Zaman={ev.Complexity?.Time ?? "?"}, Bellek={ev.Complexity?.Space ?? "?"}" +
+            : $"Derlendi={(ev.Compiled ? "Evet" : "Hayır")}, Test={ev.PassedTests}/{ev.TotalTests}, Zaman={ev.Complexity?.Time ?? "?"}, Bellek={ev.Complexity?.Space ?? "?"}" +
               (ev.PeakMemory.HasValue ? $", TepeBellek={ev.PeakMemory.Value}B" : "");
 
         AppServices.Logs.Log($"Kod değerlendirme verisi alındı: [Öğrenci: {studentLabel}] [Sınav #{dto.ExamId}] [Soru #{dto.QuestionId}] [Kod: {dto.Code?.Length ?? 0} karakter] [{evalInfo}]");
@@ -702,7 +735,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
     {
         try
         {
-            var publishedExams = AppServices.Exams.GetAll().Where(e => e.IsPublished).ToList();
+            var publishedExams = AppServices.Exams.GetAll().Where(e => e.IsPublished && !e.IsExpired).ToList();
             var nowUtc = DateTime.UtcNow;
 
             foreach (var exam in publishedExams)

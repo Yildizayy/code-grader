@@ -121,7 +121,14 @@ public class SqliteLogService : ILogService
                 : QuestionType.Classic);
             string qTitle = q != null ? FirstLine(q.Text, 80) : $"Soru ID #{ans.QuestionId}";
 
-            sb.AppendLine($"  Soru {i + 1} [{qType}] (ID: {ans.QuestionId}): {qTitle}");
+            string qTypeLabel = qType switch
+            {
+                QuestionType.MultipleChoice => "Çoktan Seçmeli",
+                QuestionType.Classic => "Klasik",
+                QuestionType.Coding => "Kodlama",
+                _ => qType.ToString()
+            };
+            sb.AppendLine($"  Soru {i + 1} [{qTypeLabel}] (ID: {ans.QuestionId}): {qTitle}");
 
             if (qType == QuestionType.MultipleChoice)
             {
@@ -165,7 +172,7 @@ public class SqliteLogService : ILogService
                     string peakMem = ans.Evaluation.PeakMemory.HasValue
                         ? $", Tepe Bellek={ans.Evaluation.PeakMemory.Value} bayt"
                         : "";
-                    sb.AppendLine($"    -> Kod Analizi    : Derlendi={ans.Evaluation.Compiled}, Test={ans.Evaluation.PassedTests}/{ans.Evaluation.TotalTests}, Zaman={measuredTime}, Bellek={measuredSpace}{peakMem}");
+                    sb.AppendLine($"    -> Kod Analizi    : Derlendi={(ans.Evaluation.Compiled ? "Evet" : "Hayır")}, Test={ans.Evaluation.PassedTests}/{ans.Evaluation.TotalTests}, Zaman={measuredTime}, Bellek={measuredSpace}{peakMem}");
                     if (!string.IsNullOrWhiteSpace(ans.Evaluation.CompilerOutput))
                     {
                         sb.AppendLine($"    -> Derleyici Çıktısı: {FirstLine(ans.Evaluation.CompilerOutput, 240)}");
@@ -258,7 +265,8 @@ public class SqliteLogService : ILogService
     }
 
     /// <summary>
-    /// Veritabanındaki tüm logları yeniden eskiye (en son olaylar üstte) getirir.
+    /// Veritabanındaki logları yeniden eskiye (en son olaylar üstte) getirir.
+    /// Eğitmen oturumundayken yalnızca ilgili eğitmenin oturumuna ait ve genel sistem (UserId IS NULL) loglarını döndürür.
     /// </summary>
     public IReadOnlyList<LogEntry> GetAll()
     {
@@ -267,8 +275,12 @@ public class SqliteLogService : ILogService
             using var conn = DbConnectionFactory.Open();
             var list = new List<LogEntry>();
 
-            using var cmd = Sql.Cmd(conn, null,
-                "SELECT Id, Time, Action, Detail FROM Logs ORDER BY Time DESC, Id DESC");
+            using var cmd = OwnerScope.InstructorId is { } me
+                ? Sql.Cmd(conn, null,
+                    "SELECT Id, Time, Action, Detail FROM Logs WHERE (UserId = $me OR UserId IS NULL) ORDER BY Time DESC, Id DESC",
+                    ("$me", me))
+                : Sql.Cmd(conn, null,
+                    "SELECT Id, Time, Action, Detail FROM Logs ORDER BY Time DESC, Id DESC");
             using var r = cmd.ExecuteReader();
             while (r.Read())
             {
@@ -304,9 +316,13 @@ public class SqliteLogService : ILogService
             using var conn = DbConnectionFactory.Open();
             var list = new List<LogEntry>();
 
-            using var cmd = Sql.Cmd(conn, null,
-                "SELECT Id, Time, Action, Detail FROM Logs ORDER BY Time DESC, Id DESC LIMIT $l",
-                ("$l", limit));
+            using var cmd = OwnerScope.InstructorId is { } me
+                ? Sql.Cmd(conn, null,
+                    "SELECT Id, Time, Action, Detail FROM Logs WHERE (UserId = $me OR UserId IS NULL) ORDER BY Time DESC, Id DESC LIMIT $l",
+                    ("$me", me), ("$l", limit))
+                : Sql.Cmd(conn, null,
+                    "SELECT Id, Time, Action, Detail FROM Logs ORDER BY Time DESC, Id DESC LIMIT $l",
+                    ("$l", limit));
             using var r = cmd.ExecuteReader();
             while (r.Read())
             {

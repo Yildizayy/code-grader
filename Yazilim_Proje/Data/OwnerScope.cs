@@ -33,20 +33,29 @@ internal static class OwnerScope
             "ExamQuestions" or "Submissions" => $" WHERE ExamId IN ({exams})",
             "Answers" => $" WHERE SubmissionId IN ({submissions})",
             "CodeResults" => $" WHERE AnswerId IN (SELECT Id FROM Answers WHERE SubmissionId IN ({submissions}))",
+            "Logs" => $" WHERE (UserId = {me} OR UserId IS NULL)",
             _ => ""
         };
     }
 
     /// <summary>
-    /// Sahibi kayıtlı olmayan eski soru ve sınavları ilk eğitmene bağlar.
-    /// Yapılmazsa bu kayıtlar hiçbir eğitmenin listesinde görünmezdi.
+    /// Yalnızca sahipsiz kalmış (CreatedBy IS NULL) yerel başlangıç/taslak soru ve sınavlarını ilk eğitmene bağlar.
+    /// Ağ üzerinden öğrenci makinesine önbelleklenen yayınlanmış sınavlar (IsPublished = 1) ve yalnızca onlara bağlı
+    /// sorular yanlışlıkla başka bir eğitmene atanmaz.
     /// </summary>
     public static void AssignOrphans(SqliteConnection conn)
     {
-        foreach (var table in new[] { "Questions", "Exams" })
-        {
-            Sql.Exec(conn, null,
-                $"UPDATE {table} SET CreatedBy = (SELECT MIN(Id) FROM Users WHERE Role = 0) WHERE CreatedBy IS NULL");
-        }
+        var firstInstructor = Sql.Scalar(conn, null, "SELECT MIN(Id) FROM Users WHERE Role = 0");
+        if (firstInstructor == null || firstInstructor == DBNull.Value)
+            return;
+
+        Sql.Exec(conn, null,
+            "UPDATE Exams SET CreatedBy = $inst WHERE CreatedBy IS NULL AND IsPublished = 0",
+            ("$inst", firstInstructor));
+
+        Sql.Exec(conn, null,
+            "UPDATE Questions SET CreatedBy = $inst WHERE CreatedBy IS NULL AND Id NOT IN " +
+            "(SELECT DISTINCT eq.QuestionId FROM ExamQuestions eq JOIN Exams e ON e.Id = eq.ExamId WHERE e.CreatedBy IS NULL AND e.IsPublished = 1)",
+            ("$inst", firstInstructor));
     }
 }

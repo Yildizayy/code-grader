@@ -893,7 +893,7 @@ public class ExamViewModel : ObservableObject, IDisposable
         }
         else
         {
-            AppServices.Logs.Log($"Sınav gönderimi: [Öğrenci: {user.Username} - {user.FullName}] [Sınav: {_exam.Title}] [Tarih-Saat: {now:yyyy-MM-dd HH:mm:ss}] [Puan: {score:F1}] (Otomatik: {auto}, Sunucu: Onaylandı)");
+            AppServices.Logs.Log($"Sınav gönderimi: [Öğrenci: {user.Username} - {user.FullName}] [Sınav: {_exam.Title}] [Tarih-Saat: {now:yyyy-MM-dd HH:mm:ss}] [Puan: {score:F1}] (Otomatik: {(auto ? "Evet" : "Hayır")}, Sunucu: Onaylandı)");
         }
 
         int totalQuestions = Items.Count;

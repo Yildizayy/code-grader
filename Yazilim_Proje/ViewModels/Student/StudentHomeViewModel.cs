@@ -26,32 +26,11 @@ public class StudentHomeViewModel : ObservableObject, IDisposable
 
     public ObservableCollection<Exam> Exams { get; } = new();
     public ObservableCollection<Exam> ActiveExams { get; } = new();
-    public ObservableCollection<Exam> ExpiredExams { get; } = new();
 
-    private bool _isExpiredTabSelected;
-    public bool IsExpiredTabSelected
-    {
-        get => _isExpiredTabSelected;
-        set
-        {
-            if (Set(ref _isExpiredTabSelected, value))
-            {
-                OnPropertyChanged(nameof(IsActiveTabSelected));
-                OnPropertyChanged(nameof(DisplayedExams));
-                OnPropertyChanged(nameof(HasNoDisplayedExams));
-                OnPropertyChanged(nameof(EmptyStateMessage));
-            }
-        }
-    }
-
-    public bool IsActiveTabSelected => !IsExpiredTabSelected;
-    public ObservableCollection<Exam> DisplayedExams => IsExpiredTabSelected ? ExpiredExams : ActiveExams;
-    public string ActiveTabText => $"Aktif ve Yayında Olanlar ({ActiveExams.Count})";
-    public string ExpiredTabText => $"Süresi Geçenler ({ExpiredExams.Count})";
-    public bool HasNoDisplayedExams => DisplayedExams.Count == 0;
-    public string EmptyStateMessage => IsExpiredTabSelected
-        ? "Süresi geçen sınav bulunmuyor."
-        : "Aktif ve yayında olan sınav bulunmuyor.";
+    public ObservableCollection<Exam> DisplayedExams => ActiveExams;
+    public string ActiveHeaderText => $"Aktif ve Yayında Olan Sınavlar ({ActiveExams.Count})";
+    public bool HasNoDisplayedExams => ActiveExams.Count == 0;
+    public string EmptyStateMessage => "Aktif ve yayında olan sınav bulunmuyor.";
 
     private Exam? _selectedExam;
     public Exam? SelectedExam
@@ -131,8 +110,6 @@ public class StudentHomeViewModel : ObservableObject, IDisposable
     public ICommand StartExamCommand => StartCommand;
     public ICommand RefreshConnectionCommand { get; }
     public ICommand ConnectCommand => RefreshConnectionCommand;
-    public ICommand SelectActiveTabCommand { get; }
-    public ICommand SelectExpiredTabCommand { get; }
 
     public StudentHomeViewModel(Action<ObservableObject> navigate)
     {
@@ -151,8 +128,6 @@ public class StudentHomeViewModel : ObservableObject, IDisposable
         });
 
         RefreshConnectionCommand = new RelayCommand(async () => await RefreshConnectionAsync(isManual: true));
-        SelectActiveTabCommand = new RelayCommand(() => IsExpiredTabSelected = false);
-        SelectExpiredTabCommand = new RelayCommand(() => IsExpiredTabSelected = true);
 
         AppServices.Client.ExamReceived += OnExamReceivedFromNetwork;
         AppServices.TcpClient.DetailedStateChanged += OnDetailedStateChanged;
@@ -194,6 +169,7 @@ public class StudentHomeViewModel : ObservableObject, IDisposable
             if (localExam != null)
             {
                 localExam.IsStarted = false;
+                localExam.ExamDate = DateTime.Today.ToString("yyyy-MM-dd");
                 localExam.EndTime = DateTime.Now.ToString("HH:mm");
                 AppServices.Exams.Update(localExam);
             }
@@ -280,9 +256,13 @@ public class StudentHomeViewModel : ObservableObject, IDisposable
 
     private void RefreshPublishedExams()
     {
-        var published = AppServices.Exams.GetAll().Where(e => e.IsPublished).DistinctBy(e => e.Id).ToList();
+        // Öğrenci ana panelinde yalnızca yayında olan ve süresi henüz dolmamış aktif sınavlar listelenir
+        var published = AppServices.Exams.GetAll()
+            .Where(e => e.IsPublished && !e.IsExpired)
+            .DistinctBy(e => e.Id)
+            .ToList();
 
-        // Veritabanından silinen veya yayından kaldırılan sınavları listeden düşür
+        // Veritabanından silinen, yayından kaldırılan veya süresi dolan sınavları listeden düşür
         var publishedIds = published.Select(e => e.Id).ToHashSet();
         _allPublishedExams.RemoveAll(e => !publishedIds.Contains(e.Id));
 
@@ -296,6 +276,7 @@ public class StudentHomeViewModel : ObservableObject, IDisposable
             else if (existing.IsStarted != localExam.IsStarted ||
                      existing.IsInstructorStarted != localExam.IsInstructorStarted ||
                      existing.IsPublished != localExam.IsPublished ||
+                     existing.ExamDate != localExam.ExamDate ||
                      existing.StartTime != localExam.StartTime ||
                      existing.EndTime != localExam.EndTime ||
                      existing.Title != localExam.Title ||
@@ -317,6 +298,12 @@ public class StudentHomeViewModel : ObservableObject, IDisposable
 
     private void UpsertPublishedExam(Exam exam)
     {
+        if (!exam.IsPublished || exam.IsExpired)
+        {
+            _allPublishedExams.RemoveAll(e => e.Id == exam.Id);
+            return;
+        }
+
         var existing = _allPublishedExams.FirstOrDefault(e => e.Id == exam.Id);
         if (existing == null)
         {
@@ -333,17 +320,14 @@ public class StudentHomeViewModel : ObservableObject, IDisposable
 
     private void SyncExamCollections()
     {
-        var active = _allPublishedExams.Where(e => !e.IsExpired).ToList();
-        var expired = _allPublishedExams.Where(e => e.IsExpired).ToList();
+        var active = _allPublishedExams.Where(e => e.IsPublished && !e.IsExpired).ToList();
 
-        bool changed = SyncCollection(Exams, _allPublishedExams);
+        bool changed = SyncCollection(Exams, active);
         bool activeChanged = SyncCollection(ActiveExams, active);
-        bool expiredChanged = SyncCollection(ExpiredExams, expired);
 
-        if (changed || activeChanged || expiredChanged)
+        if (changed || activeChanged)
         {
-            OnPropertyChanged(nameof(ActiveTabText));
-            OnPropertyChanged(nameof(ExpiredTabText));
+            OnPropertyChanged(nameof(ActiveHeaderText));
             OnPropertyChanged(nameof(HasNoDisplayedExams));
         }
     }

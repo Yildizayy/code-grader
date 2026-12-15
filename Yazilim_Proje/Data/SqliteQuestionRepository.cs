@@ -11,7 +11,7 @@ namespace ProgLab.Data;
 public class SqliteQuestionRepository : IQuestionRepository
 {
     private const string SelectQuestions =
-        "SELECT Id, Type, Category, Text, AnswerKey, ExpectedTime, ExpectedSpace, ProvideStarterCode FROM Questions";
+        "SELECT Id, Type, Category, Text, AnswerKey, ExpectedTime, ExpectedSpace, ProvideStarterCode, CreatedBy FROM Questions";
 
     public SqliteQuestionRepository() => DbConnectionFactory.EnsureInitialized();
 
@@ -32,7 +32,9 @@ public class SqliteQuestionRepository : IQuestionRepository
         lock (DbConnectionFactory.SyncRoot)
         {
             using var conn = DbConnectionFactory.Open();
-            return Load(conn, "WHERE Id = $id", ("$id", id)).FirstOrDefault();
+            return OwnerScope.InstructorId is { } me
+                ? Load(conn, "WHERE Id = $id AND CreatedBy = $me", ("$id", id), ("$me", me)).FirstOrDefault()
+                : Load(conn, "WHERE Id = $id", ("$id", id)).FirstOrDefault();
         }
     }
 
@@ -44,13 +46,16 @@ public class SqliteQuestionRepository : IQuestionRepository
             using var conn = DbConnectionFactory.Open();
             using var tx = conn.BeginTransaction();
 
+            object? ownerId = ResolveOwnerId(conn, tx, q.CreatedBy);
+            q.CreatedBy = ownerId == null ? null : Convert.ToInt32(ownerId);
+
             Sql.Exec(conn, tx,
                 "INSERT INTO Questions (Type, Category, Text, AnswerKey, ExpectedTime, ExpectedSpace, ProvideStarterCode, CreatedBy) " +
                 "VALUES ($ty, $ca, $te, $ak, $et, $es, $psc, $cb)",
                 ("$ty", (int)q.Type), ("$ca", q.Category), ("$te", q.Text), ("$ak", q.AnswerKey),
                 ("$et", q.ExpectedTimeComplexity), ("$es", q.ExpectedSpaceComplexity),
                 ("$psc", q.ProvideStarterCode ? 1 : 0),
-                ("$cb", CurrentUserIdOrNull(conn, tx)));
+                ("$cb", ownerId));
             q.Id = Sql.LastId(conn, tx);
 
             InsertOptions(conn, tx, q);
@@ -70,11 +75,22 @@ public class SqliteQuestionRepository : IQuestionRepository
             using var conn = DbConnectionFactory.Open();
             using var tx = conn.BeginTransaction();
 
+            if (OwnerScope.InstructorId is { } me)
+            {
+                var ownerObj = Sql.Scalar(conn, tx, "SELECT CreatedBy FROM Questions WHERE Id=$id", ("$id", q.Id));
+                if (ownerObj != null && ownerObj != DBNull.Value && Convert.ToInt32(ownerObj) != me)
+                    throw new UnauthorizedAccessException("Başka bir eğitmene ait soruyu güncelleme yetkiniz yok.");
+            }
+
+            object? ownerId = ResolveOwnerId(conn, tx, q.CreatedBy);
+            if (ownerId != null)
+                q.CreatedBy = Convert.ToInt32(ownerId);
+
             Sql.Exec(conn, tx,
-                "UPDATE Questions SET Type=$ty, Category=$ca, Text=$te, AnswerKey=$ak, ExpectedTime=$et, ExpectedSpace=$es, ProvideStarterCode=$psc WHERE Id=$id",
+                "UPDATE Questions SET Type=$ty, Category=$ca, Text=$te, AnswerKey=$ak, ExpectedTime=$et, ExpectedSpace=$es, ProvideStarterCode=$psc, CreatedBy=COALESCE($cb, CreatedBy) WHERE Id=$id",
                 ("$ty", (int)q.Type), ("$ca", q.Category), ("$te", q.Text), ("$ak", q.AnswerKey),
                 ("$et", q.ExpectedTimeComplexity), ("$es", q.ExpectedSpaceComplexity),
-                ("$psc", q.ProvideStarterCode ? 1 : 0), ("$id", q.Id));
+                ("$psc", q.ProvideStarterCode ? 1 : 0), ("$cb", ownerId), ("$id", q.Id));
 
             var (oldOptions, oldCorrect) = ReadOptions(conn, tx, q.Id);
             bool sameOptions = oldCorrect == q.CorrectOptionIndex && oldOptions.SequenceEqual(q.Options);
@@ -101,7 +117,19 @@ public class SqliteQuestionRepository : IQuestionRepository
             using var conn = DbConnectionFactory.Open();
             try
             {
-                Sql.Exec(conn, null, "DELETE FROM Questions WHERE Id=$id", ("$id", id));
+                if (OwnerScope.InstructorId is { } me)
+                {
+                    var ownerObj = Sql.Scalar(conn, null, "SELECT CreatedBy FROM Questions WHERE Id=$id", ("$id", id));
+                    if (ownerObj != null && ownerObj != DBNull.Value && Convert.ToInt32(ownerObj) != me)
+                        throw new UnauthorizedAccessException("Başka bir eğitmene ait soruyu silme yetkiniz yok.");
+
+                    Sql.Exec(conn, null, "DELETE FROM Questions WHERE Id=$id AND (CreatedBy=$me OR CreatedBy IS NULL)",
+                        ("$id", id), ("$me", me));
+                }
+                else
+                {
+                    Sql.Exec(conn, null, "DELETE FROM Questions WHERE Id=$id", ("$id", id));
+                }
             }
             catch (SqliteException ex) when (Sql.IsConstraintViolation(ex))
             {
@@ -111,6 +139,13 @@ public class SqliteQuestionRepository : IQuestionRepository
     }
 
     // ---------------- yardımcılar ----------------
+
+    private static object? ResolveOwnerId(SqliteConnection conn, SqliteTransaction tx, int? preferredOwnerId)
+    {
+        int? candidate = preferredOwnerId ?? OwnerScope.InstructorId ?? AppServices.CurrentUser?.Id;
+        if (!candidate.HasValue) return null;
+        return Sql.Scalar(conn, tx, "SELECT Id FROM Users WHERE Id=$id", ("$id", candidate.Value));
+    }
 
     private static List<Question> Load(SqliteConnection conn, string tail, params (string, object?)[] ps)
     {
@@ -129,7 +164,8 @@ public class SqliteQuestionRepository : IQuestionRepository
                     AnswerKey = r.GetString(4),
                     ExpectedTimeComplexity = r.GetString(5),
                     ExpectedSpaceComplexity = r.GetString(6),
-                    ProvideStarterCode = r.IsDBNull(7) || r.GetInt32(7) != 0
+                    ProvideStarterCode = r.IsDBNull(7) || r.GetInt32(7) != 0,
+                    CreatedBy = r.IsDBNull(8) ? null : r.GetInt32(8)
                 });
             }
         }
@@ -179,13 +215,5 @@ public class SqliteQuestionRepository : IQuestionRepository
             Sql.Exec(conn, tx,
                 "INSERT INTO TestCases (QuestionId, Input, ExpectedOutput) VALUES ($q, $i, $o)",
                 ("$q", q.Id), ("$i", tc.Input ?? ""), ("$o", tc.ExpectedOutput ?? ""));
-    }
-
-    /// <summary>Giriş yapan kullanıcı Users tablosunda varsa Id'sini, yoksa NULL döndürür (FK hatası olmasın).</summary>
-    private static object? CurrentUserIdOrNull(SqliteConnection conn, SqliteTransaction tx)
-    {
-        var id = AppServices.CurrentUser?.Id;
-        if (id == null) return null;
-        return Sql.Scalar(conn, tx, "SELECT Id FROM Users WHERE Id=$id", ("$id", id.Value));
     }
 }

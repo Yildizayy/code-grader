@@ -282,11 +282,12 @@ public class SqliteSubmissionRepository : ISubmissionRepository
 
     private static void EnsureQuestionExists(SqliteConnection conn, SqliteTransaction tx, int questionId)
     {
+        // Sunucu veritabanında soru zaten varsa mevcut AnswerKey, seçenekler ve TestCases kayıtlarına kesinlikle dokunulmaz
         var exists = Sql.Scalar(conn, tx, "SELECT Id FROM Questions WHERE Id=$id", ("$id", questionId));
         if (exists != null) return;
 
         Sql.Exec(conn, tx,
-            "INSERT INTO Questions (Id, Type, Category, Text, AnswerKey) VALUES ($id, $t, 'Genel', 'Soru #' || $id, '')",
+            "INSERT OR IGNORE INTO Questions (Id, Type, Category, Text, AnswerKey) VALUES ($id, $t, 'Genel', 'Soru #' || $id, '')",
             ("$id", questionId), ("$t", (int)QuestionType.Classic));
     }
 

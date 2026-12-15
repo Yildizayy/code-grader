@@ -18,8 +18,9 @@ public enum NetworkMessageType
     CevapReddedildi,  // 4: Sunucu -> İstemci (Cevap reddedildi, Payload = sebep)
     OgrenciTanit,     // 5: İstemci -> Sunucu (Bağlanan öğrencinin Ad Soyad ve Öğrenci No bilgisi)
     SureSenkronize,   // 6: Sunucu -> İstemci (Sunucu tarafı kesin kalan süre senkronizasyonu)
-    SinavBitir,       // 7: Sunucu -> İstemci (Süre doldu veya eğitmen sınavı sonlandırdı -> otomatik teslim)
-    KodSonucuGonder   // 8: İstemci -> Sunucu (C kodu derleme/test ve karmaşıklık ara/sonuç bildirimi)
+    SinavBitir,          // 7: Sunucu -> İstemci (Süre doldu veya eğitmen sınavı sonlandırdı -> otomatik teslim)
+    KodSonucuGonder,     // 8: İstemci -> Sunucu (C kodu derleme/test ve karmaşıklık ara/sonuç bildirimi)
+    KullaniciSenkronize  // 9: İstemci -> Sunucu (Yeni kayıt olan / giriş yapan kullanıcı profilini sunucu Users tablosuna aktarır)
 }
 
 public enum ClientConnectionState
@@ -163,6 +164,17 @@ public class StudentIdentityDto
     public string FullName { get; set; } = "";
     public string StudentNumber { get; set; } = "";
     public string Username { get; set; } = "";
+}
+
+public class UserSyncDto
+{
+    public int Id { get; set; }
+    public string FullName { get; set; } = "";
+    public string Username { get; set; } = "";
+    public string Email { get; set; } = "";
+    public string StudentNumber { get; set; } = "";
+    public UserRole Role { get; set; } = UserRole.Student;
+    public string PasswordHash { get; set; } = "";
 }
 
 public class TimeSyncDto

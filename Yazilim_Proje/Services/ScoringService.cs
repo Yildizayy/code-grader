@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 using ProgLab.Models;
 
@@ -6,18 +7,43 @@ namespace ProgLab.Services;
 
 /// <summary>
 /// Çoktan seçmeli, klasik ve kodlama sorularını türüne göre değerlendirip 100 üzerinden toplam sınav puanını hesaplar.
-/// Klasik sorularda Türkçe stop-word temizliği, alt dize/kök uyumu, Levenshtein yazım mesafesi ve Jaccard benzerliği birlikte kullanılır.
+/// Klasik sorularda Türkçe aksan/karakter katlama, stop-word temizliği, teknik eş anlamlılar, kök/alt dize uyumu,
+/// Levenshtein yazım mesafesi ve Jaccard benzerliği birlikte kullanılır.
 /// </summary>
 public class ScoringService : IScoringService
 {
-    private static readonly CultureInfo TurkishCulture = new("tr-TR");
-
-    private static readonly HashSet<string> StopWords = new(StringComparer.Create(TurkishCulture, true))
+    private static readonly HashSet<string> StopWords = new(StringComparer.Ordinal)
     {
-        "ve", "veya", "ile", "için", "bir", "bu", "şu", "o", "da", "de", "ta", "te",
-        "ise", "gibi", "en", "daha", "kadar", "olan", "olarak", "ise", "mi", "mı",
-        "mu", "mü", "nedir", "nelerdir", "hangisi", "hangileri", "nasıl", "neden"
+        "ve", "veya", "ile", "icin", "bir", "bu", "su", "o", "da", "de", "ta", "te",
+        "ise", "gibi", "en", "daha", "kadar", "olan", "olarak", "mi", "mu",
+        "nedir", "nelerdir", "hangisi", "hangileri", "nasil", "neden"
     };
+
+    // Temel bilgisayar mühendisliği terimleri için çift yönlü eş anlamlı grupları (katlanmış biçimde)
+    private static readonly string[][] SynonymGroups =
+    {
+        new[] { "yigin", "stack" },
+        new[] { "kuyruk", "queue" },
+        new[] { "dizi", "array" },
+        new[] { "isaretci", "pointer" },
+        new[] { "dongu", "loop" },
+        new[] { "fonksiyon", "metot", "method", "function" },
+        new[] { "bellek", "ram", "memory" },
+        new[] { "karmasiklik", "complexity" }
+    };
+
+    private static readonly Dictionary<string, int> SynonymGroupMap = BuildSynonymGroupMap();
+
+    private static Dictionary<string, int> BuildSynonymGroupMap()
+    {
+        var map = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int i = 0; i < SynonymGroups.Length; i++)
+        {
+            foreach (var term in SynonymGroups[i])
+                map[term] = i;
+        }
+        return map;
+    }
 
     private static readonly char[] Delimiters = new[]
     {
@@ -164,21 +190,31 @@ public class ScoringService : IScoringService
         if (meaningfulStudentTokens.Count == 0)
             meaningfulStudentTokens = studentTokens;
 
-        var studentTokenSet = new HashSet<string>(meaningfulStudentTokens, StringComparer.Create(TurkishCulture, true));
+        var studentTokenSet = new HashSet<string>(meaningfulStudentTokens, StringComparer.Ordinal);
 
         double matchedScore = 0.0;
+        int matchedForJaccard = 0;
         foreach (var keyToken in meaningfulKeyTokens)
         {
             if (studentTokenSet.Contains(keyToken))
             {
                 matchedScore += 1.0;
+                matchedForJaccard++;
                 continue;
             }
 
-            // Birebir geçmeyen terimler için ek/kök uyumu ve küçük yazım hatalarını tolere et
+            // Birebir geçmeyen terimler için eş anlamlılar, ortak kök/ek uyumu ve yazım hatalarını tolere et
             double bestTokenMatch = 0.0;
+            bool isSynonymHit = false;
             foreach (var stToken in studentTokenSet)
             {
+                if (AreSynonyms(keyToken, stToken))
+                {
+                    bestTokenMatch = 1.0;
+                    isSynonymHit = true;
+                    break;
+                }
+
                 // Sayısal ifadelerde kısmi benzerlik yanlış puan vereceği için sadece birebir eşleşme kabul edilir
                 if (char.IsDigit(keyToken[0]) || char.IsDigit(stToken[0]))
                 {
@@ -186,11 +222,15 @@ public class ScoringService : IScoringService
                     continue;
                 }
 
-                // Türkçe sondan eklemeli kelimelerde gövde/ek farkını yakalamak için alt dize kontrolü (örn. dizi / dizisi)
+                // Türkçe sondan eklemeli kelimelerde gövde/ek farkını (ağaç/ağaca, kitap/kitabı, dizi/dizisi) yakala
                 if (keyToken.Length >= 4 && stToken.Length >= 4)
                 {
-                    if (keyToken.StartsWith(stToken) || stToken.StartsWith(keyToken) ||
-                        keyToken.Contains(stToken) || stToken.Contains(keyToken))
+                    int prefixLen = CommonPrefixLength(keyToken, stToken);
+                    if (prefixLen >= 4 ||
+                        keyToken.StartsWith(stToken, StringComparison.Ordinal) ||
+                        stToken.StartsWith(keyToken, StringComparison.Ordinal) ||
+                        keyToken.Contains(stToken, StringComparison.Ordinal) ||
+                        stToken.Contains(keyToken, StringComparison.Ordinal))
                     {
                         double ratio = (double)Math.Min(keyToken.Length, stToken.Length) / Math.Max(keyToken.Length, stToken.Length);
                         bestTokenMatch = Math.Max(bestTokenMatch, Math.Max(0.75, ratio));
@@ -198,30 +238,29 @@ public class ScoringService : IScoringService
                     }
                 }
 
-                // Ufak harf hataları için en fazla 2 düzenleme mesafesine izin ver
+                // Kısa teknik kelimeler (en az 3 harf) ve küçük yazım hataları için Levenshtein toleransı
                 int dist = ComputeLevenshteinDistance(keyToken, stToken);
                 int maxLen = Math.Max(keyToken.Length, stToken.Length);
-                if (maxLen > 3 && dist <= 2)
+                if (maxLen >= 3 && dist <= 2)
                 {
                     double sim = 1.0 - ((double)dist / maxLen);
-                    if (sim >= 0.70)
+                    if (sim >= 0.65)
                     {
                         bestTokenMatch = Math.Max(bestTokenMatch, sim);
                     }
                 }
             }
 
+            if (isSynonymHit)
+                matchedForJaccard++;
+
             matchedScore += bestTokenMatch;
         }
 
         double coverage = Math.Clamp(matchedScore / meaningfulKeyTokens.Count, 0.0, 1.0);
 
-        var unionSet = new HashSet<string>(meaningfulKeyTokens, StringComparer.Create(TurkishCulture, true));
-        unionSet.UnionWith(meaningfulStudentTokens);
-        var intersectSet = new HashSet<string>(meaningfulKeyTokens, StringComparer.Create(TurkishCulture, true));
-        intersectSet.IntersectWith(meaningfulStudentTokens);
-
-        double jaccard = unionSet.Count == 0 ? 0.0 : (double)intersectSet.Count / unionSet.Count;
+        int unionCount = meaningfulKeyTokens.Count + meaningfulStudentTokens.Count - matchedForJaccard;
+        double jaccard = unionCount <= 0 ? 0.0 : Math.Clamp((double)matchedForJaccard / unionCount, 0.0, 1.0);
 
         // Cevap anahtarındaki anahtar kavramların yakalanması (%75) genel kelime örtüşmesinden (%25) daha belirleyicidir
         double finalScore = (0.75 * coverage) + (0.25 * jaccard);
@@ -281,7 +320,74 @@ public class ScoringService : IScoringService
 
     private static string NormalizeForComparison(string input)
     {
-        return (input ?? "").Trim().ToLower(TurkishCulture);
+        return FoldTurkish((input ?? "").Trim());
+    }
+
+    /// <summary>
+    /// Türkçe karakter ve aksanları (ı/İ/I→i, ğ→g, ü→u, ş→s, ö→o, ç→c) küçük ASCII karşılıklarına katlar.
+    /// Hem LIFO↔lifo hem de yığın↔yigin / çalışır↔calisir yazımlarının birebir eşleşmesini sağlar.
+    /// </summary>
+    private static string FoldTurkish(string input)
+    {
+        if (string.IsNullOrEmpty(input))
+            return string.Empty;
+
+        var sb = new StringBuilder(input.Length);
+        foreach (char ch in input)
+        {
+            sb.Append(ch switch
+            {
+                'İ' or 'I' or 'ı' => 'i',
+                'Ğ' or 'ğ' => 'g',
+                'Ü' or 'ü' => 'u',
+                'Ş' or 'ş' => 's',
+                'Ö' or 'ö' => 'o',
+                'Ç' or 'ç' => 'c',
+                _ => char.ToLowerInvariant(ch)
+            });
+        }
+        return sb.ToString();
+    }
+
+    private static bool AreSynonyms(string tokenA, string tokenB)
+    {
+        if (TryGetSynonymGroup(tokenA, out int groupA) &&
+            TryGetSynonymGroup(tokenB, out int groupB))
+        {
+            return groupA == groupB;
+        }
+        return false;
+    }
+
+    private static bool TryGetSynonymGroup(string token, out int groupIndex)
+    {
+        if (SynonymGroupMap.TryGetValue(token, out groupIndex))
+            return true;
+
+        // Ek almış eş anlamlı formları da yakala (örn. "yiginda" -> "yigin", "pointerlar" -> "pointer")
+        if (token.Length >= 4)
+        {
+            foreach (var kv in SynonymGroupMap)
+            {
+                if (kv.Key.Length >= 4 && token.StartsWith(kv.Key, StringComparison.Ordinal))
+                {
+                    groupIndex = kv.Value;
+                    return true;
+                }
+            }
+        }
+
+        groupIndex = -1;
+        return false;
+    }
+
+    private static int CommonPrefixLength(string a, string b)
+    {
+        int len = Math.Min(a.Length, b.Length);
+        int i = 0;
+        while (i < len && a[i] == b[i])
+            i++;
+        return i;
     }
 
     private static List<string> ExtractTokens(string text)
@@ -290,9 +396,9 @@ public class ScoringService : IScoringService
 
         return text
             .Split(Delimiters, StringSplitOptions.RemoveEmptyEntries)
-            .Select(t => t.Trim().ToLower(TurkishCulture))
+            .Select(t => FoldTurkish(t.Trim()))
             .Where(t => t.Length > 0)
-            .Distinct(StringComparer.Create(TurkishCulture, true))
+            .Distinct(StringComparer.Ordinal)
             .ToList();
     }
 

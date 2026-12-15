@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Text.Json.Serialization;
 
 namespace ProgLab.Models;
@@ -43,6 +44,7 @@ public class Question
     public string ExpectedTimeComplexity { get; set; } = "";   // Örn. "O(n log n)"
     public string ExpectedSpaceComplexity { get; set; } = "";  // Örn. "O(n)"
     public bool ProvideStarterCode { get; set; } = true;
+    public int? CreatedBy { get; set; }
 
     public string DisplayText
     {
@@ -65,7 +67,17 @@ public class Question
         }
     }
 
-    public override string ToString() => $"[{Type}] {Text}";
+    public override string ToString()
+    {
+        string typeLabel = Type switch
+        {
+            QuestionType.MultipleChoice => "Çoktan Seçmeli",
+            QuestionType.Classic => "Klasik",
+            QuestionType.Coding => "Kodlama",
+            _ => Type.ToString()
+        };
+        return $"[{typeLabel}] {Text}";
+    }
 }
 
 public class Exam : INotifyPropertyChanged
@@ -77,10 +89,12 @@ public class Exam : INotifyPropertyChanged
     public int Id { get; set; }
     public string Title { get; set; } = "";
     public int DurationMinutes { get; set; } = 30;
+    public int? CreatedBy { get; set; }
     public List<int> QuestionIds { get; set; } = new();
     public List<Question> Questions { get; set; } = new();
     public Dictionary<int, double> QuestionPoints { get; set; } = new();
     public ScoreWeights Weights { get; set; } = new();
+    public string? ExamDate { get; set; } = DateTime.Today.ToString("yyyy-MM-dd");
     public string StartTime { get; set; } = "";
     public string EndTime { get; set; } = "";
     public bool IsPublished { get; set; }
@@ -123,28 +137,57 @@ public class Exam : INotifyPropertyChanged
         : (IsInstructorStarted && !IsStarted ? "Hoca Başlatacak (Bekleniyor)" : "Sınava Başla 🚀");
 
     /// <summary>
-    /// Sınavın planlanan bitiş saatine göre öğrencinin kalan süresini hesaplar; geç katılan öğrenciler
-    /// bitiş saatini aşmayacak şekilde yalnızca kalan süre kadar sınavda kalır.
+    /// Sınavın planlanan tarih (<see cref="ExamDate"/>) ve bitiş saatine göre öğrencinin kalan süresini hesaplar.
+    /// Geçmiş tarihli sınavlar ertesi gün tekrar aktif görünmez; bitiş saati başlangıçtan küçük/eşitse
+    /// (ör. eğitmen erken sonlandırdıysa) sınav bitmiş kabul edilip <see cref="TimeSpan.Zero"/> döner.
     /// </summary>
     public TimeSpan CalculateRemainingTime(DateTime now)
     {
+        bool hasExamDate = TryParseExamDate(ExamDate, out var examDate);
+        DateTime baseDate = hasExamDate ? examDate.Date : now.Date;
+
         if (TimeSpan.TryParse(StartTime, out var startTs) && TimeSpan.TryParse(EndTime, out var endTs))
         {
-            var startDt = now.Date.Add(startTs);
-            var endDt = now.Date.Add(endTs);
+            var startDt = baseDate.Add(startTs);
+            var endDt = baseDate.Add(endTs);
+
+            // Bitiş saati başlangıçtan küçük veya eşitse (ör. erken sonlandırma) sınav sona ermiştir
             if (endDt <= startDt)
-                endDt = endDt.AddDays(1);
+                return TimeSpan.Zero;
 
             var totalDuration = endDt - startDt;
             var remaining = endDt - now;
 
+            if (remaining <= TimeSpan.Zero)
+                return TimeSpan.Zero;
+
             if (remaining > totalDuration)
                 return totalDuration;
 
-            return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
+            return remaining;
         }
 
+        if (hasExamDate && examDate.Date < now.Date)
+            return TimeSpan.Zero;
+
         return TimeSpan.FromMinutes(DurationMinutes);
+    }
+
+    private static bool TryParseExamDate(string? raw, out DateTime date)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            date = default;
+            return false;
+        }
+
+        return DateTime.TryParseExact(
+                   raw.Trim(),
+                   "yyyy-MM-dd",
+                   CultureInfo.InvariantCulture,
+                   DateTimeStyles.None,
+                   out date) ||
+               DateTime.TryParse(raw.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
     }
 }
 

@@ -28,6 +28,7 @@ public class TestCaseRow : ObservableObject
 public class QuestionBankViewModel : ObservableObject
 {
     public const string AllCategoriesLabel = "Tüm Kategoriler";
+    public const string AllTypesLabel = "Tümü";
 
     public const string DefaultCodingAnswerKey =
         "#include <stdio.h>\r\n\r\nint main() {\r\n    \r\n    return 0;\r\n}";
@@ -43,6 +44,7 @@ public class QuestionBankViewModel : ObservableObject
     public ObservableCollection<Question> Questions { get; } = new();
     public ObservableCollection<string> ExistingCategories { get; } = new();
     public ObservableCollection<string> FilterCategories { get; } = new();
+    public string[] FilterTypes { get; } = { AllTypesLabel, "Kodlama", "Klasik", "Çoktan Seçmeli" };
     public QuestionType[] Types { get; } = Enum.GetValues<QuestionType>();
 
     // Çoktan seçmeli sorularda desteklenen şık sayıları (2'den 5'e kadar A-E)
@@ -78,6 +80,17 @@ public class QuestionBankViewModel : ObservableObject
         set
         {
             if (Set(ref _searchText, value) && !_isReloading)
+                ApplyFilter();
+        }
+    }
+
+    private string _selectedFilterType = AllTypesLabel;
+    public string SelectedFilterType
+    {
+        get => _selectedFilterType;
+        set
+        {
+            if (Set(ref _selectedFilterType, value) && !_isReloading)
                 ApplyFilter();
         }
     }
@@ -446,6 +459,12 @@ public class QuestionBankViewModel : ObservableObject
     {
         IEnumerable<Question> query = _allQuestions;
 
+        var selectedType = QuestionTypeToTurkishConverter.FromTurkishFilter(SelectedFilterType);
+        if (selectedType.HasValue)
+        {
+            query = query.Where(q => q.Type == selectedType.Value);
+        }
+
         if (!string.IsNullOrWhiteSpace(SelectedFilterCategory) &&
             SelectedFilterCategory != AllCategoriesLabel &&
             SelectedFilterCategory != "Tümü")
@@ -459,6 +478,7 @@ public class QuestionBankViewModel : ObservableObject
             query = query.Where(q =>
                 q.Text.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                 q.Category.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                QuestionTypeToTurkishConverter.ToTurkish(q.Type).Contains(search, StringComparison.OrdinalIgnoreCase) ||
                 q.Type.ToString().Contains(search, StringComparison.OrdinalIgnoreCase));
         }
 
@@ -472,6 +492,7 @@ public class QuestionBankViewModel : ObservableObject
     private void ClearFilter()
     {
         SearchText = "";
+        SelectedFilterType = AllTypesLabel;
         SelectedFilterCategory = AllCategoriesLabel;
     }
 
@@ -640,16 +661,17 @@ public class QuestionBankViewModel : ObservableObject
 
         try
         {
+            string typeLabel = QuestionTypeToTurkishConverter.ToTurkish(q.Type);
             if (IsEditMode)
             {
                 _repo.Update(q);
-                AppServices.Logs.Log($"Soru güncellendi: [ID: {q.Id}, Tip: {q.Type}, Kategori: {q.Category}]");
+                AppServices.Logs.Log($"Soru güncellendi: [ID: {q.Id}, Tür: {typeLabel}, Kategori: {q.Category}]");
                 SetStatus("Soru başarıyla güncellendi.", false);
             }
             else
             {
                 _repo.Add(q);
-                AppServices.Logs.Log($"Soru eklendi: [ID: {q.Id}, Tip: {q.Type}, Kategori: {q.Category}]");
+                AppServices.Logs.Log($"Soru eklendi: [ID: {q.Id}, Tür: {typeLabel}, Kategori: {q.Category}]");
                 SetStatus("Soru başarıyla kaydedildi.", false);
             }
 
@@ -685,7 +707,7 @@ public class QuestionBankViewModel : ObservableObject
         try
         {
             _repo.Delete(questionToDelete.Id);
-            AppServices.Logs.Log($"Soru silindi: [ID: {questionToDelete.Id}, Tip: {questionToDelete.Type}, Kategori: {questionToDelete.Category}]");
+            AppServices.Logs.Log($"Soru silindi: [ID: {questionToDelete.Id}, Tür: {QuestionTypeToTurkishConverter.ToTurkish(questionToDelete.Type)}, Kategori: {questionToDelete.Category}]");
 
             if (IsEditMode && _editingQuestionId == questionToDelete.Id)
                 CancelEdit();

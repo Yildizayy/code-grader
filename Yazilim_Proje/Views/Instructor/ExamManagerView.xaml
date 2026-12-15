@@ -388,7 +388,7 @@
                                          Style="{StaticResource NeuTextBoxStyle}"
                                          Height="32"
                                          Margin="0"
-                                         ToolTip="Test case ağırlığı (%)"/>
+                                         ToolTip="Test senaryosu ağırlığı (%)"/>
                             </StackPanel>
                             <StackPanel Grid.Column="2">
                                 <TextBlock Text="Zaman (%)" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" Margin="2,0,0,2"/>
@@ -408,7 +408,7 @@
                             </StackPanel>
                         </Grid>
 
-                        <DockPanel Margin="2,2,0,2">
+                        <DockPanel Margin="2,2,0,6">
                             <TextBlock Text="{Binding SelectedCountSummary}" FontWeight="Bold" FontSize="11.5" Foreground="#0F766E" VerticalAlignment="Center"/>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                 <Button Content="Eşit Puanla" Command="{Binding DistributeEqualPointsCommand}" Style="{StaticResource NeuButtonStyle}" Padding="8,4" Margin="0,0,5,0" FontSize="10.5" Foreground="#1D4ED8" ToolTip="Seçili sorulara toplam 100 puanı eşit dağıtır"/>
@@ -416,6 +416,29 @@
                                 <Button Content="Temizle" Command="{Binding DeselectAllQuestionsCommand}" Style="{StaticResource NeuButtonStyle}" Padding="8,4" Margin="0" FontSize="10.5"/>
                             </StackPanel>
                         </DockPanel>
+
+                        <Grid Margin="0,0,0,2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="136"/>
+                                <ColumnDefinition Width="6"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Grid.Column="0"
+                                      ItemsSource="{Binding QuestionFilterTypes}"
+                                      SelectedItem="{Binding SelectedQuestionFilterType, Mode=TwoWay}"
+                                      Style="{StaticResource NeuComboBoxStyle}"
+                                      Height="32"
+                                      FontSize="12"
+                                      FontWeight="SemiBold"
+                                      ToolTip="Soru listesini türüne göre filtrele (seçili sorular korunur)"/>
+                            <TextBox Grid.Column="2"
+                                     Text="{Binding QuestionSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource NeuTextBoxStyle}"
+                                     Height="32"
+                                     FontSize="12"
+                                     Margin="0"
+                                     ToolTip="Soru metni, kategori veya tür içinde ara..."/>
+                        </Grid>
                     </StackPanel>
 
                     <Button DockPanel.Dock="Bottom"
@@ -433,7 +456,7 @@
                                 BorderBrush="#B8C4D4"
                                 BorderThickness="1,1,0,0"
                                 Padding="6">
-                            <ListBox ItemsSource="{Binding Choices}" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox ItemsSource="{Binding FilteredChoices}" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                 <ListBox.ItemContainerStyle>
                                     <Style TargetType="ListBoxItem">
                                         <Setter Property="Padding" Value="6,6"/>
@@ -467,7 +490,7 @@
                                                                     </Style.Triggers>
                                                                 </Style>
                                                             </Border.Style>
-                                                            <TextBlock Text="{Binding Question.Type}" FontSize="10.5" FontWeight="Bold">
+                                                            <TextBlock Text="{Binding Question.Type, Converter={StaticResource QuestionTypeToTurkishConverter}}" FontSize="10.5" FontWeight="Bold">
                                                                 <TextBlock.Style>
                                                                     <Style TargetType="TextBlock">
                                                                         <Setter Property="Foreground" Value="#1D4ED8"/>

@@ -187,27 +187,17 @@
             <DockPanel Grid.Column="0" Margin="0,0,18,0">
                 <Border DockPanel.Dock="Top"
                         HorizontalAlignment="Left"
-                        CornerRadius="14"
-                        Background="{StaticResource InsetBackgroundBrush}"
+                        CornerRadius="12"
+                        Background="#EAEFF5"
                         BorderBrush="#F8FAFC"
-                        BorderThickness="0,0,1.2,1.2"
-                        Margin="2,0,0,14">
-                    <Border CornerRadius="14"
-                            BorderBrush="#B8C4D4"
-                            BorderThickness="1.2,1.2,0,0"
-                            Padding="4">
-                        <StackPanel Orientation="Horizontal">
-                            <Button Content="{Binding ActiveTabText}"
-                                    Command="{Binding SelectActiveTabCommand}"
-                                    Style="{StaticResource ExamFilterTabStyle}"
-                                    Tag="{Binding IsActiveTabSelected}"/>
-                            <Button Content="{Binding ExpiredTabText}"
-                                    Command="{Binding SelectExpiredTabCommand}"
-                                    Style="{StaticResource ExamFilterTabStyle}"
-                                    Tag="{Binding IsExpiredTabSelected}"
-                                    Margin="4,0,0,0"/>
-                        </StackPanel>
-                    </Border>
+                        BorderThickness="1,1,0,0"
+                        Padding="14,8"
+                        Margin="4,0,0,14"
+                        Effect="{StaticResource NeuShadowSubtle}">
+                    <TextBlock Text="{Binding ActiveHeaderText}"
+                               Foreground="#00796B"
+                               FontSize="13.5"
+                               FontWeight="Bold"/>
                 </Border>
 
                 <ScrollViewer VerticalScrollBarVisibility="Auto">

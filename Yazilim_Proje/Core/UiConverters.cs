@@ -34,9 +34,50 @@ public sealed class RoleDisplayConverter : IValueConverter
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
         if (value is UserRole role)
-            return role == UserRole.Instructor ? "Eğitmen" : "Öğrenci";
+            return UserRoleToTurkishConverter.ToTurkish(role);
         return "";
     }
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => Binding.DoNothing;
+}
+
+public sealed class UserRoleToTurkishConverter : IValueConverter
+{
+    public static string ToTurkish(UserRole role) => role switch
+    {
+        UserRole.Instructor => "Eğitmen",
+        UserRole.Student => "Öğrenci",
+        _ => role.ToString()
+    };
+
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => value is UserRole role ? ToTurkish(role) : "";
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => Binding.DoNothing;
+}
+
+public sealed class QuestionTypeToTurkishConverter : IValueConverter
+{
+    public static string ToTurkish(QuestionType type) => type switch
+    {
+        QuestionType.MultipleChoice => "Çoktan Seçmeli",
+        QuestionType.Classic => "Klasik",
+        QuestionType.Coding => "Kodlama",
+        _ => type.ToString()
+    };
+
+    public static QuestionType? FromTurkishFilter(string? label) => label?.Trim() switch
+    {
+        "Kodlama" => QuestionType.Coding,
+        "Klasik" => QuestionType.Classic,
+        "Çoktan Seçmeli" => QuestionType.MultipleChoice,
+        _ => null
+    };
+
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => value is QuestionType type ? ToTurkish(type) : "";
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         => Binding.DoNothing;

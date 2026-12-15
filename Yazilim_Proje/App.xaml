@@ -21,6 +21,8 @@
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
         <core:InitialsConverter x:Key="InitialsConverter"/>
         <core:RoleDisplayConverter x:Key="RoleDisplayConverter"/>
+        <core:UserRoleToTurkishConverter x:Key="UserRoleToTurkishConverter"/>
+        <core:QuestionTypeToTurkishConverter x:Key="QuestionTypeToTurkishConverter"/>
         <core:IsActiveNavConverter x:Key="IsActiveNavConverter"/>
         <core:NavIconGeometryConverter x:Key="NavIconGeometryConverter"/>
 

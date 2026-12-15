@@ -40,9 +40,35 @@ public class SelectableQuestion : ObservableObject
 /// </summary>
 public class ExamManagerViewModel : ObservableObject, IDisposable
 {
+    public const string AllTypesLabel = "Tümü";
+
     public ObservableCollection<Exam> Exams { get; } = new();
     public ObservableCollection<SelectableQuestion> Choices { get; } = new();
+    public ObservableCollection<SelectableQuestion> FilteredChoices { get; } = new();
     public ObservableCollection<ConnectedStudentInfo> ConnectedStudents { get; } = new();
+    public string[] QuestionFilterTypes { get; } = { AllTypesLabel, "Kodlama", "Klasik", "Çoktan Seçmeli" };
+
+    private string _selectedQuestionFilterType = AllTypesLabel;
+    public string SelectedQuestionFilterType
+    {
+        get => _selectedQuestionFilterType;
+        set
+        {
+            if (Set(ref _selectedQuestionFilterType, value))
+                ApplyQuestionFilter();
+        }
+    }
+
+    private string _questionSearchText = "";
+    public string QuestionSearchText
+    {
+        get => _questionSearchText;
+        set
+        {
+            if (Set(ref _questionSearchText, value))
+                ApplyQuestionFilter();
+        }
+    }
 
     public bool IsServerRunning => AppServices.TcpServer.IsRunning;
     public string NetworkStatusText => IsServerRunning ? "Yerel Ağ Yayını Aktif" : "Ağ Yayını Kapalı";
@@ -376,9 +402,34 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
             };
             Choices.Add(selectable);
         }
+        ApplyQuestionFilter();
         OnPropertyChanged(nameof(SelectedQuestionCount));
         OnPropertyChanged(nameof(TotalSelectedPoints));
         OnPropertyChanged(nameof(SelectedCountSummary));
+    }
+
+    private void ApplyQuestionFilter()
+    {
+        IEnumerable<SelectableQuestion> query = Choices;
+
+        var targetType = QuestionTypeToTurkishConverter.FromTurkishFilter(SelectedQuestionFilterType);
+        if (targetType.HasValue)
+        {
+            query = query.Where(c => c.Question.Type == targetType.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(QuestionSearchText))
+        {
+            var search = QuestionSearchText.Trim();
+            query = query.Where(c =>
+                c.Question.Text.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                c.Question.Category.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                QuestionTypeToTurkishConverter.ToTurkish(c.Question.Type).Contains(search, StringComparison.OrdinalIgnoreCase));
+        }
+
+        FilteredChoices.Clear();
+        foreach (var item in query)
+            FilteredChoices.Add(item);
     }
 
     private void Reload(int? selectId = null)
@@ -401,7 +452,8 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
 
     private void ToggleAllQuestions(bool select)
     {
-        foreach (var c in Choices)
+        var target = select ? FilteredChoices : Choices;
+        foreach (var c in target)
             c.IsSelected = select;
     }
 
@@ -541,12 +593,22 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
         try
         {
             var existingExam = IsEditMode ? Exams.FirstOrDefault(x => x.Id == _editingExamId) : null;
+            string examDate = DateTime.Today.ToString("yyyy-MM-dd");
+            if (existingExam != null &&
+                !string.IsNullOrWhiteSpace(existingExam.ExamDate) &&
+                DateTime.TryParse(existingExam.ExamDate, out var existingDate) &&
+                existingDate.Date >= DateTime.Today)
+            {
+                examDate = existingDate.ToString("yyyy-MM-dd");
+            }
 
             var exam = new Exam
             {
                 Id = IsEditMode ? _editingExamId : 0,
                 Title = NewTitle.Trim(),
                 DurationMinutes = NewDuration,
+                CreatedBy = existingExam?.CreatedBy ?? AppServices.CurrentUser?.Id,
+                ExamDate = examDate,
                 StartTime = startTs.ToString(@"hh\:mm"),
                 EndTime = endTs.ToString(@"hh\:mm"),
                 IsInstructorStarted = IsInstructorStarted,
@@ -632,11 +694,16 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
         try
         {
             var exam = Selected;
-            if (string.IsNullOrWhiteSpace(exam.StartTime) || string.IsNullOrWhiteSpace(exam.EndTime))
+            if (string.IsNullOrWhiteSpace(exam.StartTime) || string.IsNullOrWhiteSpace(exam.EndTime) || exam.IsExpired)
             {
                 var now = DateTime.Now;
+                exam.ExamDate = now.Date.ToString("yyyy-MM-dd");
                 exam.StartTime = now.ToString("HH:mm");
-                exam.EndTime = now.AddMinutes(exam.DurationMinutes).ToString("HH:mm");
+                exam.EndTime = now.AddMinutes(Math.Max(1, exam.DurationMinutes)).ToString("HH:mm");
+            }
+            else if (string.IsNullOrWhiteSpace(exam.ExamDate))
+            {
+                exam.ExamDate = DateTime.Today.ToString("yyyy-MM-dd");
             }
 
             exam.IsPublished = true;
@@ -676,8 +743,13 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
             if (string.IsNullOrWhiteSpace(exam.StartTime) || string.IsNullOrWhiteSpace(exam.EndTime) || exam.IsExpired)
             {
                 var now = DateTime.Now;
+                exam.ExamDate = now.Date.ToString("yyyy-MM-dd");
                 exam.StartTime = now.ToString("HH:mm");
                 exam.EndTime = now.AddMinutes(Math.Max(1, exam.DurationMinutes)).ToString("HH:mm");
+            }
+            else if (string.IsNullOrWhiteSpace(exam.ExamDate))
+            {
+                exam.ExamDate = DateTime.Today.ToString("yyyy-MM-dd");
             }
 
             exam.IsPublished = true;
@@ -727,6 +799,7 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
         try
         {
             exam.IsStarted = false;
+            exam.ExamDate = DateTime.Today.ToString("yyyy-MM-dd");
             exam.EndTime = DateTime.Now.ToString("HH:mm");
             AppServices.Exams.Update(exam);
 

@@ -2,7 +2,9 @@ using System;
 using System.Windows.Input;
 using System.Windows.Threading;
 using ProgLab.Core;
+using ProgLab.Data;
 using ProgLab.Models;
+using ProgLab.Network;
 using ProgLab.Services;
 
 namespace ProgLab.ViewModels;
@@ -346,6 +348,16 @@ public class LoginViewModel : ObservableObject
         }
 
         string savedUsername = RegUsername.Trim();
+        var syncDto = SqliteAuthService.GetUserSyncDtoByUsername(savedUsername) ?? new UserSyncDto
+        {
+            FullName = fullName,
+            Username = savedUsername,
+            Email = RegEmail.Trim(),
+            StudentNumber = IsStudentSelected ? RegClassName.Trim() : "",
+            Role = targetRole
+        };
+        _ = AppServices.TcpClient.TrySyncUserInBackgroundAsync(syncDto);
+
         Username = savedUsername;
         IsRegisterMode = false;
         Info = targetRole == UserRole.Instructor

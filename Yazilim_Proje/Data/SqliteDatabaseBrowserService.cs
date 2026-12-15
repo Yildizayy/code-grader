@@ -9,8 +9,9 @@ namespace ProgLab.Data;
 public sealed class DatabaseTableInfo
 {
     public string Name { get; init; } = "";
+    public string TurkishName { get; init; } = "";
     public long RowCount { get; init; }
-    public string DisplayName => $"{Name} ({RowCount})";
+    public string DisplayName => $"{(string.IsNullOrWhiteSpace(TurkishName) ? Name : TurkishName)} ({RowCount})";
 }
 
 /// <summary>
@@ -19,6 +20,94 @@ public sealed class DatabaseTableInfo
 /// </summary>
 public static class SqliteDatabaseBrowserService
 {
+    private static readonly Dictionary<string, string> TableDisplayNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Users"] = "Kullanıcılar",
+        ["Questions"] = "Sorular",
+        ["Exams"] = "Sınavlar",
+        ["Submissions"] = "Gönderimler",
+        ["Answers"] = "Cevaplar",
+        ["CodeResults"] = "Kod Sonuçları",
+        ["ExamQuestions"] = "Sınav Soruları",
+        ["QuestionOptions"] = "Soru Seçenekleri",
+        ["TestCases"] = "Test Senaryoları",
+        ["Logs"] = "Sistem Logları"
+    };
+
+    private static readonly Dictionary<string, string> ColumnDisplayNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Id"] = "ID",
+        ["Username"] = "Kullanıcı Adı",
+        ["PasswordHash"] = "Şifre Özeti",
+        ["Salt"] = "Tuz",
+        ["FullName"] = "Ad Soyad",
+        ["Role"] = "Rol",
+        ["ClassName"] = "Öğrenci No / Sınıf",
+        ["Email"] = "E-posta",
+        ["Type"] = "Soru Türü",
+        ["Category"] = "Kategori",
+        ["Text"] = "Soru Metni",
+        ["AnswerKey"] = "Cevap Anahtarı",
+        ["ExpectedTime"] = "Beklenen Zaman",
+        ["ExpectedSpace"] = "Beklenen Bellek",
+        ["ProvideStarterCode"] = "Başlangıç Şablonu",
+        ["CreatedBy"] = "Oluşturan ID",
+        ["QuestionId"] = "Soru ID",
+        ["OptionText"] = "Şık Metni",
+        ["IsCorrect"] = "Doğru Şık",
+        ["Input"] = "Girdi",
+        ["ExpectedOutput"] = "Beklenen Çıktı",
+        ["Title"] = "Başlık",
+        ["DurationMinutes"] = "Süre (Dk)",
+        ["ExamDate"] = "Sınav Tarihi",
+        ["StartTime"] = "Başlangıç Saati",
+        ["EndTime"] = "Bitiş Saati",
+        ["IsPublished"] = "Yayında",
+        ["IsStarted"] = "Başlatıldı",
+        ["IsInstructorStarted"] = "Hoca Başlatır",
+        ["AutoSubmitOnTimeout"] = "Sürede Oto. Gönder",
+        ["AutoEvaluateOnSubmit"] = "Teslimde Oto. Değerlendir",
+        ["WeightTests"] = "Test Ağırlığı",
+        ["WeightTime"] = "Zaman Ağırlığı",
+        ["WeightSpace"] = "Bellek Ağırlığı",
+        ["ExamId"] = "Sınav ID",
+        ["OrderNo"] = "Sıra No",
+        ["Points"] = "Puan",
+        ["StudentId"] = "Öğrenci ID",
+        ["SubmittedAt"] = "Gönderim Tarihi",
+        ["TotalScore"] = "Toplam Puan",
+        ["IsEvaluated"] = "Değerlendirildi",
+        ["SubmissionId"] = "Gönderim ID",
+        ["SelectedOptionId"] = "Seçilen Şık ID",
+        ["TextAnswer"] = "Metin Cevap",
+        ["Code"] = "Kod",
+        ["AnswerId"] = "Cevap ID",
+        ["Compiled"] = "Derlendi",
+        ["PassedTests"] = "Geçen Test",
+        ["TotalTests"] = "Toplam Test",
+        ["TimeComplexity"] = "Zaman Karmaşıklığı",
+        ["SpaceComplexity"] = "Bellek Karmaşıklığı",
+        ["PeakMemory"] = "Tepe Bellek",
+        ["CompilerOutput"] = "Derleyici Çıktısı",
+        ["Time"] = "Tarih / Saat",
+        ["UserId"] = "Kullanıcı ID",
+        ["Action"] = "İşlem",
+        ["Detail"] = "Detay"
+    };
+
+    private static readonly HashSet<string> BooleanColumns = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ProvideStarterCode", "IsCorrect", "IsPublished", "IsStarted",
+        "IsInstructorStarted", "AutoSubmitOnTimeout", "AutoEvaluateOnSubmit",
+        "IsEvaluated", "Compiled"
+    };
+
+    public static string GetTurkishTableName(string tableName)
+        => TableDisplayNames.TryGetValue(tableName, out var tr) ? tr : tableName;
+
+    public static string GetTurkishColumnHeader(string columnName)
+        => ColumnDisplayNames.TryGetValue(columnName, out var tr) ? tr : columnName;
+
     public static IReadOnlyList<DatabaseTableInfo> GetTables()
     {
         lock (DbConnectionFactory.SyncRoot)
@@ -32,7 +121,12 @@ public static class SqliteDatabaseBrowserService
                 string safeName = name.Replace("\"", "\"\"");
                 var countObj = Sql.Scalar(conn, null, $"SELECT COUNT(*) FROM \"{safeName}\"{OwnerScope.TableFilter(name)}");
                 long rowCount = countObj == null ? 0 : Convert.ToInt64(countObj);
-                result.Add(new DatabaseTableInfo { Name = name, RowCount = rowCount });
+                result.Add(new DatabaseTableInfo
+                {
+                    Name = name,
+                    TurkishName = GetTurkishTableName(name),
+                    RowCount = rowCount
+                });
             }
 
             return result;
@@ -58,9 +152,11 @@ public static class SqliteDatabaseBrowserService
             using var cmd = Sql.Cmd(conn, null, $"SELECT * FROM \"{safeName}\"{OwnerScope.TableFilter(matched)}");
             using var reader = cmd.ExecuteReader();
 
+            var columnNames = new string[reader.FieldCount];
             for (int i = 0; i < reader.FieldCount; i++)
             {
-                table.Columns.Add(reader.GetName(i), typeof(string));
+                columnNames[i] = reader.GetName(i);
+                table.Columns.Add(columnNames[i], typeof(string));
             }
 
             while (reader.Read())
@@ -68,13 +164,55 @@ public static class SqliteDatabaseBrowserService
                 var values = new object[reader.FieldCount];
                 for (int i = 0; i < reader.FieldCount; i++)
                 {
-                    values[i] = reader.IsDBNull(i) ? "" : (reader.GetValue(i)?.ToString() ?? "");
+                    string raw = reader.IsDBNull(i) ? "" : (reader.GetValue(i)?.ToString() ?? "");
+                    values[i] = FormatCellForDisplay(matched, columnNames[i], raw);
                 }
                 table.Rows.Add(values);
             }
 
             return table;
         }
+    }
+
+    private static string FormatCellForDisplay(string tableName, string columnName, string raw)
+    {
+        if (string.IsNullOrEmpty(raw))
+            return raw;
+
+        if (string.Equals(tableName, "Users", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(columnName, "Role", StringComparison.OrdinalIgnoreCase))
+        {
+            return raw switch
+            {
+                "0" => "Eğitmen",
+                "1" => "Öğrenci",
+                _ => raw
+            };
+        }
+
+        if (string.Equals(tableName, "Questions", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(columnName, "Type", StringComparison.OrdinalIgnoreCase))
+        {
+            return raw switch
+            {
+                "0" => "Çoktan Seçmeli",
+                "1" => "Klasik",
+                "2" => "Kodlama",
+                _ => raw
+            };
+        }
+
+        if (BooleanColumns.Contains(columnName))
+        {
+            return raw switch
+            {
+                "1" or "True" or "true" => "Evet",
+                "0" or "False" or "false" => "Hayır",
+                _ => raw
+            };
+        }
+
+        return raw;
     }
 
     /// <summary>

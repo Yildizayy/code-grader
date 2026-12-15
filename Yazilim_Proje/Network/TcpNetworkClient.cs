@@ -294,7 +294,8 @@ public class TcpNetworkClient : INetworkClient, IDisposable
     }
 
     /// <summary>
-    /// Bağlanan öğrencinin Ad Soyad ve Öğrenci Numarası kimlik bilgisini eğitmen sunucusuna bildirir.
+    /// Bağlanan öğrencinin Ad Soyad ve Öğrenci Numarası kimlik bilgisini ve tam profilini
+    /// (KullaniciSenkronize) eğitmen sunucusuna bildirir.
     /// </summary>
     public async Task SendStudentIdentityAsync()
     {
@@ -312,10 +313,98 @@ public class TcpNetworkClient : INetworkClient, IDisposable
             };
 
             await SendAsync(NetworkProtocol.CreateMessage(NetworkMessageType.OgrenciTanit, identity)).ConfigureAwait(false);
+
+            var userSync = new UserSyncDto
+            {
+                Id = u.Id,
+                FullName = u.FullName,
+                Username = u.Username,
+                Email = u.Email,
+                StudentNumber = u.StudentNumber,
+                Role = u.Role,
+                PasswordHash = u.PasswordHash
+            };
+
+            await SendAsync(NetworkProtocol.CreateMessage(NetworkMessageType.KullaniciSenkronize, userSync)).ConfigureAwait(false);
         }
         catch
         {
             // Anlık ağ hatasında ana döngü yeniden bağlandığında kimliği tekrar gönderecektir
+        }
+    }
+
+    /// <summary>
+    /// Yeni kayıt olan veya oturum açan kullanıcının profil bilgilerini eğitmen sunucusuna
+    /// <see cref="NetworkMessageType.KullaniciSenkronize"/> mesajıyla iletir.
+    /// Bağlantı henüz açık değilse kayıtlı sunucu adresini veya kısa UDP keşfini kullanarak arka planda gönderir.
+    /// </summary>
+    public async Task<bool> TrySyncUserInBackgroundAsync(UserSyncDto dto)
+    {
+        if (dto == null)
+            return false;
+
+        if (_isConnected)
+        {
+            try
+            {
+                await SendAsync(NetworkProtocol.CreateMessage(NetworkMessageType.KullaniciSenkronize, dto)).ConfigureAwait(false);
+                return true;
+            }
+            catch
+            {
+                // Aktif bağlantı koptuysa aşağıdaki tek seferlik denemeye geç
+            }
+        }
+
+        string targetIp = _ip;
+        int targetPort = _port > 0 ? _port : AppServices.DefaultPort;
+
+        if (string.IsNullOrWhiteSpace(targetIp))
+        {
+            try
+            {
+                using var discoverCts = new CancellationTokenSource(1500);
+                var discovered = await LanServerDiscovery.DiscoverAsync(
+                    AppServices.DiscoveryPort,
+                    TimeSpan.FromMilliseconds(1400),
+                    discoverCts.Token).ConfigureAwait(false);
+
+                if (discovered != null)
+                {
+                    targetIp = discovered.Host;
+                    targetPort = discovered.TcpPort;
+                    _ip = targetIp;
+                    _port = targetPort;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(targetIp))
+            return false;
+
+        try
+        {
+            using var tempClient = new TcpClient();
+            using var timeoutCts = new CancellationTokenSource(2500);
+            await tempClient.ConnectAsync(targetIp, targetPort, timeoutCts.Token).ConfigureAwait(false);
+            tempClient.NoDelay = true;
+
+            using var writer = new StreamWriter(tempClient.GetStream(), Utf8NoBom, StreamBufferSize, leaveOpen: false)
+            {
+                AutoFlush = true
+            };
+            string line = NetworkProtocol.SerializeLine(NetworkMessageType.KullaniciSenkronize, dto);
+            await writer.WriteLineAsync(line.AsMemory(), timeoutCts.Token).ConfigureAwait(false);
+            await writer.FlushAsync(timeoutCts.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch
+        {
+            return false;
         }
     }
 

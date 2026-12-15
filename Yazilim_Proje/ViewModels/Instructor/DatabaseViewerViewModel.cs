@@ -4,11 +4,13 @@ using System.Data;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Windows;
 using System.Windows.Input;
 using Microsoft.Win32;
 using ProgLab.Core;
 using ProgLab.Data;
 using ProgLab.Models;
+using ProgLab.Network;
 using ProgLab.Services;
 
 namespace ProgLab.ViewModels.Instructor;
@@ -17,8 +19,9 @@ namespace ProgLab.ViewModels.Instructor;
 /// Eğitmen panelinde SQLite veritabanı tablolarını salt-okunur görüntüleme, filtreleme,
 /// CSV olarak dışa aktarma ve tutarlı veritabanı yedeği alma ViewModel'i.
 /// </summary>
-public class DatabaseViewerViewModel : ObservableObject
+public class DatabaseViewerViewModel : ObservableObject, IDisposable
 {
+    private bool _disposed;
     private DataTable? _rawTable;
     private DataView? _tableDataView;
     private DatabaseTableInfo? _selectedTable;
@@ -83,7 +86,8 @@ public class DatabaseViewerViewModel : ObservableObject
             int totalRows = _rawTable.Rows.Count;
             int visibleRows = TableDataView?.Count ?? 0;
             int colCount = _rawTable.Columns.Count;
-            return $"Tablo: {SelectedTable.Name} | Toplam Satır: {totalRows} | Gösterilen: {visibleRows} | Sütun: {colCount}";
+            string tableLabel = string.IsNullOrWhiteSpace(SelectedTable.TurkishName) ? SelectedTable.Name : SelectedTable.TurkishName;
+            return $"Tablo: {tableLabel} | Toplam Satır: {totalRows} | Gösterilen: {visibleRows} | Sütun: {colCount}";
         }
     }
 
@@ -108,6 +112,24 @@ public class DatabaseViewerViewModel : ObservableObject
         OpenDatabaseFolderCommand = new RelayCommand(OpenDatabaseFolder);
 
         ReloadAll();
+
+        AppServices.TcpServer.UserSynced += OnRemoteDataChanged;
+        AppServices.TcpServer.SubmissionReceived += OnSubmissionReceived;
+    }
+
+    private void OnRemoteDataChanged(UserSyncDto _) =>
+        Application.Current?.Dispatcher?.InvokeAsync(ReloadAll);
+
+    private void OnSubmissionReceived(Submission _) =>
+        Application.Current?.Dispatcher?.InvokeAsync(ReloadAll);
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+
+        AppServices.TcpServer.UserSynced -= OnRemoteDataChanged;
+        AppServices.TcpServer.SubmissionReceived -= OnSubmissionReceived;
     }
 
     private void ReloadAll()
@@ -149,7 +171,8 @@ public class DatabaseViewerViewModel : ObservableObject
         {
             _rawTable = SqliteDatabaseBrowserService.LoadTable(SelectedTable.Name);
             ApplyFilter();
-            SetStatus($"'{SelectedTable.Name}' tablosu yüklendi ({DateTime.Now:HH:mm:ss}).", false);
+            string tableLabel = string.IsNullOrWhiteSpace(SelectedTable.TurkishName) ? SelectedTable.Name : SelectedTable.TurkishName;
+            SetStatus($"'{tableLabel}' tablosu yüklendi ({DateTime.Now:HH:mm:ss}).", false);
         }
         catch (Exception ex)
         {

@@ -121,6 +121,7 @@
                 <DataGrid ItemsSource="{Binding TableDataView}"
                           Style="{StaticResource NeuDataGridStyle}"
                           AutoGenerateColumns="True"
+                          AutoGeneratingColumn="DataGrid_AutoGeneratingColumn"
                           IsReadOnly="True"
                           CanUserAddRows="False"
                           CanUserDeleteRows="False"

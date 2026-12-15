@@ -78,7 +78,7 @@ public class MainViewModel : ObservableObject
         // Programatik yönlendirmelerde bile roller arası yetkisiz ekran geçişini engelle
         if (!IsAuthorized(vm))
         {
-            AppServices.Logs.Log($"Yetkisiz ekran geçişi engellendi: '{User.Username}' (Rol: {User.Role}) -> '{vm.GetType().Name}'");
+            AppServices.Logs.Log($"Yetkisiz ekran geçişi engellendi: '{User.Username}' (Rol: {UserRoleToTurkishConverter.ToTurkish(User.Role)}) -> '{vm.GetType().Name}'");
             return;
         }
 
