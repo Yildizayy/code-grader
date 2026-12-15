@@ -571,7 +571,10 @@ public class TcpNetworkServer : INetworkServer, IDisposable
             if (session.IsEnded)
             {
                 if (!session.EndedByInstructor && !session.AutoSubmitOnTimeout)
-                    return false;
+                {
+                    reason = "Sınav süresi dolduğu için gönderiminiz sunucu tarafından reddedildi.";
+                    return true;
+                }
 
                 DateTime endedReference = session.EndedAtUtc ?? session.EndUtc;
                 if (nowUtc > endedReference.Add(AutoSubmitGracePeriod))
@@ -584,13 +587,11 @@ public class TcpNetworkServer : INetworkServer, IDisposable
                 return false;
             }
 
-            if (nowUtc > session.EndUtc.Add(AutoSubmitGracePeriod))
+            TimeSpan grace = session.AutoSubmitOnTimeout ? AutoSubmitGracePeriod : TimeSpan.Zero;
+            if (nowUtc > session.EndUtc.Add(grace))
             {
                 session.IsEnded = true;
                 session.EndedAtUtc ??= session.EndUtc;
-                if (!session.AutoSubmitOnTimeout)
-                    return false;
-
                 reason = "Sınav süresi dolduğu için geç gönderiminiz sunucu tarafından reddedildi.";
                 return true;
             }
@@ -603,11 +604,11 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         {
             var dbExam = AppServices.Exams.GetById(examId);
             if (dbExam != null &&
-                dbExam.AutoSubmitOnTimeout &&
                 !string.IsNullOrWhiteSpace(dbExam.StartTime) &&
                 !string.IsNullOrWhiteSpace(dbExam.EndTime))
             {
-                var remainingWithGrace = dbExam.CalculateRemainingTime(DateTime.Now - AutoSubmitGracePeriod);
+                TimeSpan grace = dbExam.AutoSubmitOnTimeout ? AutoSubmitGracePeriod : TimeSpan.Zero;
+                var remainingWithGrace = dbExam.CalculateRemainingTime(DateTime.Now - grace);
                 if (remainingWithGrace <= TimeSpan.Zero)
                 {
                     reason = "Sınav süresi dolduğu için geç gönderiminiz sunucu tarafından reddedildi.";

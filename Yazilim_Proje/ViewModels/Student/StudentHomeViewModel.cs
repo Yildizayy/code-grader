@@ -277,6 +277,8 @@ public class StudentHomeViewModel : ObservableObject, IDisposable
                      existing.IsInstructorStarted != localExam.IsInstructorStarted ||
                      existing.IsPublished != localExam.IsPublished ||
                      existing.ExamDate != localExam.ExamDate ||
+                     existing.AutoSubmitOnTimeout != localExam.AutoSubmitOnTimeout ||
+                     existing.AutoEvaluateOnSubmit != localExam.AutoEvaluateOnSubmit ||
                      existing.StartTime != localExam.StartTime ||
                      existing.EndTime != localExam.EndTime ||
                      existing.Title != localExam.Title ||
