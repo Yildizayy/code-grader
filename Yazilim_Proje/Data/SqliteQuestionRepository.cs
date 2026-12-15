@@ -38,6 +38,66 @@ public class SqliteQuestionRepository : IQuestionRepository
         }
     }
 
+    /// <summary>
+    /// Verilen soru metniyle (Türkçe büyük/küçük harf ve satır sonu duyarsız) eşleşen
+    /// ve dolu bir AnswerKey değerine sahip soru kaydını veritabanında arar.
+    /// </summary>
+    public static string FindAnswerKeyByQuestionText(string? questionText)
+    {
+        if (string.IsNullOrWhiteSpace(questionText))
+            return "";
+
+        string target = NormalizeQuestionTextForLookup(questionText);
+        lock (DbConnectionFactory.SyncRoot)
+        {
+            try
+            {
+                using var conn = DbConnectionFactory.Open();
+                using var cmd = Sql.Cmd(conn, null,
+                    "SELECT Text, AnswerKey FROM Questions WHERE trim(COALESCE(AnswerKey, '')) <> '' ORDER BY Id DESC");
+                using var r = cmd.ExecuteReader();
+                var trComparer = StringComparer.Create(new System.Globalization.CultureInfo("tr-TR"), true);
+                while (r.Read())
+                {
+                    string candidateText = NormalizeQuestionTextForLookup(r.IsDBNull(0) ? "" : r.GetString(0));
+                    if (trComparer.Equals(candidateText, target))
+                    {
+                        return r.IsDBNull(1) ? "" : r.GetString(1).Trim();
+                    }
+                }
+                return "";
+            }
+            catch
+            {
+                return "";
+            }
+        }
+    }
+
+    private static string NormalizeQuestionTextForLookup(string text)
+        => (text ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+
+    /// <summary>
+    /// Klasik soru için geçerli cevap anahtarını sırayla çözer:
+    /// 1) question.AnswerKey
+    /// 2) answer.AnswerKey (FallbackAnswerKey)
+    /// 3) Questions tablosunda aynı QuestionText'e sahip dolu AnswerKey kaydı.
+    /// </summary>
+    public static string ResolveEffectiveAnswerKey(Question? question, Answer? answer)
+    {
+        if (!string.IsNullOrWhiteSpace(question?.AnswerKey))
+            return question!.AnswerKey.Trim();
+
+        if (!string.IsNullOrWhiteSpace(answer?.AnswerKey))
+            return answer!.AnswerKey.Trim();
+
+        string? lookupText = !string.IsNullOrWhiteSpace(question?.Text)
+            ? question!.Text
+            : answer?.QuestionText;
+
+        return FindAnswerKeyByQuestionText(lookupText);
+    }
+
     /// <summary>Soruyu, şıklarını ve test case'lerini ekler. q.Id doldurulur.</summary>
     public void Add(Question q)
     {

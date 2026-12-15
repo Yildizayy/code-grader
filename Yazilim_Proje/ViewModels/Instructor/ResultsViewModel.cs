@@ -35,6 +35,7 @@ public class SubmissionQuestionItemViewModel
     public string StudentAnswer { get; init; } = "";
     public string CorrectAnswer { get; init; } = "";
     public bool IsCoding { get; init; }
+    public bool IsMissingAnswerKey { get; init; }
     public bool HasCorrectAnswer => !IsCoding && !string.IsNullOrWhiteSpace(CorrectAnswer);
     public string CompilerOutput { get; init; } = "";
     public bool HasCompilerOutput => !string.IsNullOrWhiteSpace(CompilerOutput);
@@ -205,6 +206,17 @@ public class ResultsViewModel : ObservableObject
                     .Where(q => q != null)
                     .Cast<Question>()
                     .ToList();
+
+                foreach (var q in questions)
+                {
+                    if (q.Type == QuestionType.Classic)
+                    {
+                        var matchingAns = s.Answers.FirstOrDefault(a => a.QuestionId == q.Id);
+                        string effectiveKey = SqliteQuestionRepository.ResolveEffectiveAnswerKey(q, matchingAns);
+                        if (!string.IsNullOrWhiteSpace(effectiveKey))
+                            q.AnswerKey = effectiveKey;
+                    }
+                }
 
                 if (questions.Count > 0)
                 {
@@ -397,6 +409,13 @@ public class ResultsViewModel : ObservableObject
                 continue;
             }
 
+            if (q.Type == QuestionType.Classic)
+            {
+                string resolvedKey = SqliteQuestionRepository.ResolveEffectiveAnswerKey(q, a);
+                if (!string.IsNullOrWhiteSpace(resolvedKey))
+                    q.AnswerKey = resolvedKey;
+            }
+
             var (earnedPoints, maxPoints) = AppServices.Scoring.CalculateQuestionScore(
                 exam, q, a, totalQuestionCount, weights);
 
@@ -435,11 +454,12 @@ public class ResultsViewModel : ObservableObject
                     ? a.Text.Trim()
                     : "Boş Bırakıldı";
                 bool isEmpty = a == null || string.IsNullOrWhiteSpace(a.Text);
-                string effectiveAnswerKey = !string.IsNullOrWhiteSpace(q.AnswerKey)
-                    ? q.AnswerKey
-                    : (a?.AnswerKey ?? "");
+                string effectiveAnswerKey = SqliteQuestionRepository.ResolveEffectiveAnswerKey(q, a);
+                bool isMissingAnswerKey = string.IsNullOrWhiteSpace(effectiveAnswerKey);
 
-                double similarity = isEmpty ? 0.0 : ScoringService.CalculateClassicScoreStatic(studentText, effectiveAnswerKey);
+                double similarity = (isEmpty || isMissingAnswerKey)
+                    ? 0.0
+                    : ScoringService.CalculateClassicScoreStatic(studentText, effectiveAnswerKey);
                 int percent = (int)Math.Round(similarity * 100);
 
                 string statusText;
@@ -449,6 +469,12 @@ public class ResultsViewModel : ObservableObject
                 if (isEmpty)
                 {
                     statusText = "— Boş";
+                    bg = "#FFFEF3C7";
+                    fg = "#FFB45309";
+                }
+                else if (isMissingAnswerKey)
+                {
+                    statusText = "⚠ Cevap Anahtarı Tanımlanmamış";
                     bg = "#FFFEF3C7";
                     fg = "#FFB45309";
                 }
@@ -478,6 +504,7 @@ public class ResultsViewModel : ObservableObject
                     QuestionText = q.Text,
                     StudentAnswer = studentText,
                     CorrectAnswer = effectiveAnswerKey,
+                    IsMissingAnswerKey = isMissingAnswerKey,
                     StatusText = statusText,
                     StatusBackground = bg,
                     StatusForeground = fg,

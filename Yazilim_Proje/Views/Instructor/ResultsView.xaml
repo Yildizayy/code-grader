@@ -353,6 +353,15 @@
                                                                  Foreground="#14532D"/>
                                                     </StackPanel>
                                                 </Border>
+
+                                                <Border Background="#FEF3C7" BorderBrush="#FCD34D" BorderThickness="1" CornerRadius="10" Padding="12,10"
+                                                        Visibility="{Binding IsMissingAnswerKey, Converter={StaticResource BoolToVis}}">
+                                                    <TextBlock Text="⚠ Cevap Anahtarı Tanımlanmamış"
+                                                               TextWrapping="Wrap"
+                                                               FontSize="12"
+                                                               FontWeight="Bold"
+                                                               Foreground="#B45309"/>
+                                                </Border>
                                             </StackPanel>
                                         </Border>
                                     </DataTemplate>

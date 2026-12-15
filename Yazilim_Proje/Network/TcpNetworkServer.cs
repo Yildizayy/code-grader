@@ -520,22 +520,47 @@ public class TcpNetworkServer : INetworkServer, IDisposable
                     var matchingAns = submission.Answers.FirstOrDefault(a => a.QuestionId == qId);
                     if (dbQ != null)
                     {
-                        // Sunucuda cevap anahtarı boş kalmışsa gönderimle gelen yedek cevap anahtarını kullan
-                        if (string.IsNullOrWhiteSpace(dbQ.AnswerKey) && !string.IsNullOrWhiteSpace(matchingAns?.AnswerKey))
+                        // Klasik soru için 3 kademeli cevap anahtarı çözümlemesi:
+                        // 1) dbQ.AnswerKey -> 2) matchingAns.AnswerKey -> 3) aynı metne sahip DB sorusunun dolu AnswerKey'i
+                        if (dbQ.Type == QuestionType.Classic)
                         {
-                            dbQ.AnswerKey = matchingAns.AnswerKey.Trim();
+                            string effectiveKey = SqliteQuestionRepository.ResolveEffectiveAnswerKey(dbQ, matchingAns);
+                            if (!string.IsNullOrWhiteSpace(effectiveKey))
+                            {
+                                dbQ.AnswerKey = effectiveKey;
+                                if (matchingAns != null)
+                                    matchingAns.AnswerKey = effectiveKey;
+                            }
                         }
+                        else if (matchingAns != null && string.IsNullOrWhiteSpace(matchingAns.AnswerKey) && !string.IsNullOrWhiteSpace(dbQ.AnswerKey))
+                        {
+                            matchingAns.AnswerKey = dbQ.AnswerKey.Trim();
+                        }
+
+                        if (matchingAns != null)
+                        {
+                            matchingAns.QuestionType ??= dbQ.Type;
+                            if (string.IsNullOrWhiteSpace(matchingAns.Category))
+                                matchingAns.Category = dbQ.Category ?? "";
+                            if (string.IsNullOrWhiteSpace(matchingAns.QuestionText))
+                                matchingAns.QuestionText = dbQ.Text ?? "";
+                        }
+
                         questions.Add(dbQ);
                     }
                     else if (matchingAns != null)
                     {
+                        string effectiveKey = SqliteQuestionRepository.ResolveEffectiveAnswerKey(null, matchingAns);
+                        if (!string.IsNullOrWhiteSpace(effectiveKey))
+                            matchingAns.AnswerKey = effectiveKey;
+
                         questions.Add(new Question
                         {
                             Id = qId,
                             Type = matchingAns.QuestionType ?? QuestionType.Classic,
                             Category = matchingAns.Category ?? "Genel",
                             Text = string.IsNullOrWhiteSpace(matchingAns.QuestionText) ? $"Soru #{qId}" : matchingAns.QuestionText,
-                            AnswerKey = matchingAns.AnswerKey ?? ""
+                            AnswerKey = effectiveKey
                         });
                     }
                 }
@@ -543,6 +568,17 @@ public class TcpNetworkServer : INetworkServer, IDisposable
                 if (questions.Count > 0)
                 {
                     submission.Score = AppServices.Scoring.Score(exam, questions, submission.Answers, exam.Weights ?? AppServices.Weights);
+                }
+            }
+            else
+            {
+                // Sınav kaydı bulunamasa bile cevaplardaki orijinal AnswerKey bilgisini DB'den tamamla
+                foreach (var ans in submission.Answers)
+                {
+                    var dbQ = AppServices.Questions.GetById(ans.QuestionId);
+                    string effectiveKey = SqliteQuestionRepository.ResolveEffectiveAnswerKey(dbQ, ans);
+                    if (!string.IsNullOrWhiteSpace(effectiveKey))
+                        ans.AnswerKey = effectiveKey;
                 }
             }
         }
@@ -650,14 +686,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
 
     public async Task BroadcastExamAsync(Exam exam)
     {
-        if (exam.Questions == null || exam.Questions.Count == 0)
-        {
-            exam.Questions = exam.QuestionIds
-                .Select(id => AppServices.Questions.GetById(id))
-                .Where(q => q != null)
-                .Cast<Question>()
-                .ToList();
-        }
+        HydrateExamQuestionsForBroadcast(exam);
 
         // Sunucu tarafı kesin bitiş zamanını hesapla ve kaydet
         var nowUtc = DateTime.UtcNow;
@@ -755,6 +784,33 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         }
     }
 
+    private static void HydrateExamQuestionsForBroadcast(Exam exam)
+    {
+        var freshQuestions = exam.QuestionIds
+            .Select(id => AppServices.Questions.GetById(id))
+            .Where(q => q != null)
+            .Cast<Question>()
+            .ToList();
+
+        if (freshQuestions.Count > 0)
+        {
+            exam.Questions = freshQuestions;
+        }
+
+        if (exam.Questions != null)
+        {
+            foreach (var q in exam.Questions)
+            {
+                if (q.Type == QuestionType.Classic && string.IsNullOrWhiteSpace(q.AnswerKey))
+                {
+                    string fallbackKey = SqliteQuestionRepository.FindAnswerKeyByQuestionText(q.Text);
+                    if (!string.IsNullOrWhiteSpace(fallbackKey))
+                        q.AnswerKey = fallbackKey;
+                }
+            }
+        }
+    }
+
     private async Task SendCurrentExamsAndSyncAsync(ClientConnection conn, CancellationToken ct)
     {
         try
@@ -764,11 +820,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
 
             foreach (var exam in publishedExams)
             {
-                exam.Questions = exam.QuestionIds
-                    .Select(id => AppServices.Questions.GetById(id))
-                    .Where(q => q != null)
-                    .Cast<Question>()
-                    .ToList();
+                HydrateExamQuestionsForBroadcast(exam);
 
                 string examLine = NetworkProtocol.SerializeLine(NetworkMessageType.SinavGonder, exam);
                 await conn.SendAsync(examLine, ct).ConfigureAwait(false);
