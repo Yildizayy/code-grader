@@ -280,11 +280,23 @@ public partial class CCodeEditor : UserControl
 
     private void UpdateCaretStatus()
     {
-        int caret = EditorTextBox.CaretIndex;
+        if (EditorTextBox == null || CaretStatusText == null)
+            return;
+
+        int lineCount = EditorTextBox.LineCount;
+        int caret = Math.Clamp(EditorTextBox.CaretIndex, 0, EditorTextBox.Text.Length);
+        if (lineCount <= 0)
+        {
+            CaretStatusText.Text = "Satır 1, Sütun 1";
+            return;
+        }
+
         int line = EditorTextBox.GetLineIndexFromCharacterIndex(caret);
-        if (line < 0) line = 0;
+        line = Math.Clamp(line, 0, lineCount - 1);
+
         int lineStart = EditorTextBox.GetCharacterIndexFromLineIndex(line);
         int col = Math.Max(0, caret - lineStart) + 1;
+
         CaretStatusText.Text = $"Satır {line + 1}, Sütun {col}";
     }
 
