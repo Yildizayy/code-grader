@@ -107,6 +107,7 @@
                                 <Style TargetType="TextBlock"><Setter Property="FontWeight" Value="SemiBold"/></Style>
                             </DataGridTextColumn.ElementStyle>
                         </DataGridTextColumn>
+                        <DataGridTextColumn Header="Öğrenci No" Binding="{Binding StudentNumber}" Width="105"/>
                         <DataGridTemplateColumn Header="Derleme" Width="120" SortMemberPath="CompileText">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
@@ -148,6 +149,7 @@
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="Süre" Binding="{Binding RunTimeText}" Width="85" SortMemberPath="RunTimeMs"/>
                         <DataGridTextColumn Header="Bellek" Binding="{Binding MemoryText}" Width="90" SortMemberPath="PeakMemory"/>
                         <DataGridTextColumn Header="Soru Puanı" Binding="{Binding ScoreText}" Width="100" SortMemberPath="Fraction">
                             <DataGridTextColumn.ElementStyle>
@@ -173,7 +175,7 @@
                 <DockPanel>
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
                         <TextBlock Text="A" FontWeight="Bold" FontSize="16" Foreground="{StaticResource Neu.AccentTextBrush}" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                        <ComboBox ItemsSource="{Binding Rows}" SelectedItem="{Binding LeftRow}" DisplayMemberPath="StudentName" Margin="0" FontWeight="SemiBold"
+                        <ComboBox ItemsSource="{Binding Rows}" SelectedItem="{Binding LeftRow}" DisplayMemberPath="DisplayName" Margin="0" FontWeight="SemiBold"
                                   ToolTip="Tabloda bir satıra tıklamak da bu paneli değiştirir"/>
                     </DockPanel>
                     <ContentPresenter Content="{Binding LeftRow}" ContentTemplate="{StaticResource CodePanel}"/>
@@ -183,7 +185,7 @@
                 <DockPanel>
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
                         <TextBlock Text="B" FontWeight="Bold" FontSize="16" Foreground="{StaticResource Neu.AccentTextBrush}" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                        <ComboBox ItemsSource="{Binding Rows}" SelectedItem="{Binding RightRow}" DisplayMemberPath="StudentName" Margin="0" FontWeight="SemiBold"/>
+                        <ComboBox ItemsSource="{Binding Rows}" SelectedItem="{Binding RightRow}" DisplayMemberPath="DisplayName" Margin="0" FontWeight="SemiBold"/>
                     </DockPanel>
                     <ContentPresenter Content="{Binding RightRow}" ContentTemplate="{StaticResource CodePanel}"/>
                 </DockPanel>

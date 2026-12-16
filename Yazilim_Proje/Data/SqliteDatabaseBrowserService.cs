@@ -89,6 +89,7 @@ public static class SqliteDatabaseBrowserService
         ["TimeComplexity"] = "Zaman Karmaşıklığı",
         ["SpaceComplexity"] = "Bellek Karmaşıklığı",
         ["PeakMemory"] = "Tepe Bellek",
+        ["RunTimeMs"] = "Çalışma Süresi (ms)",
         ["CompilerOutput"] = "Derleyici Çıktısı",
         ["Time"] = "Tarih / Saat",
         ["UserId"] = "Kullanıcı ID",

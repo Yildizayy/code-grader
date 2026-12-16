@@ -28,6 +28,8 @@ public class QuestionOutcome
     public bool? SpaceMatch { get; init; }
     /// <summary>Ölçülen en yüksek bellek kullanımı (bayt); ölçülmediyse null.</summary>
     public long? PeakMemory { get; init; }
+    /// <summary>En uzun süren testin çalışma süresi (ms); ölçülmediyse null.</summary>
+    public long? RunTimeMs { get; init; }
 }
 
 /// <summary>Sınav gönderimlerini soru bazında çözümleyen yardımcılar.</summary>
@@ -83,6 +85,7 @@ public static class ExamAnalysis
                     TimeMatch = tm,
                     SpaceMatch = sm,
                     PeakMemory = ev.PeakMemory,
+                    RunTimeMs = ev.RunTimeMs,
                     Fraction = ScoringService.CalculateCodingScore(q, ev, w),
                     IsCorrect = ev.Compiled && ev.TotalTests > 0 && ev.PassedTests == ev.TotalTests
                 };
@@ -118,6 +121,8 @@ public static class ExamAnalysis
         < 1024 * 1024 => $"{bytes.Value / 1024.0:0.#} KB",
         _ => $"{bytes.Value / (1024.0 * 1024.0):0.##} MB"
     };
+
+    public static string DisplayRunTime(double? ms) => ms == null ? "—" : $"{ms.Value:0} ms";
 
     public static string DisplayComplexity(string? value)
         => ComplexityClasses.IsMeasured(value) ? value!.Trim() : "Ölçülmedi";

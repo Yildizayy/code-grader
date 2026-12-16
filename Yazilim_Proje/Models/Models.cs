@@ -293,6 +293,9 @@ public class EvaluationResult
     /// <summary>Bayt cinsinden ölçülen en yüksek bellek kullanımı (ölçülmediyse null).</summary>
     public long? PeakMemory { get; set; }
 
+    /// <summary>En uzun süren test senaryosunun çalışma süresi (ms); ölçülmediyse null.</summary>
+    public long? RunTimeMs { get; set; }
+
     /// <summary><see cref="PeakMemory"/> için bayt birimini açıkça belirten eş anlamlı özellik (JSON serileştirmede PeakMemory ile tek alan olarak taşınır).</summary>
     [JsonIgnore]
     public long? PeakMemoryBytes

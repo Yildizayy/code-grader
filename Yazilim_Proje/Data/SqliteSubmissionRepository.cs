@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 using ProgLab.Models;
 using ProgLab.Services;
@@ -174,6 +175,13 @@ public class SqliteSubmissionRepository : ISubmissionRepository
         }
     }
 
+    /// <summary>Süre sütunu eklenmeden önceki kayıtlarda süre yalnızca çıktı metninde durur: "Test #1: GEÇTİ (12 ms, ...".</summary>
+    private static long? ReadRunTimeFromOutput(string compilerOutput)
+    {
+        var times = Regex.Matches(compilerOutput, @"^Test #\d+: [^(\r\n]*\((\d{1,9}) ms", RegexOptions.Multiline);
+        return times.Count == 0 ? null : times.Max(m => long.Parse(m.Groups[1].Value));
+    }
+
     private static void EnsureSubmissionRecordExists(SqliteConnection conn, SqliteTransaction tx, int submissionId)
     {
         if (Sql.Scalar(conn, tx, "SELECT Id FROM Submissions WHERE Id = $id", ("$id", submissionId)) == null)
@@ -198,12 +206,12 @@ public class SqliteSubmissionRepository : ISubmissionRepository
     private static void UpsertCodeResult(SqliteConnection conn, SqliteTransaction tx, int answerId, EvaluationResult ev)
     {
         Sql.Exec(conn, tx,
-            "INSERT INTO CodeResults (AnswerId, Compiled, PassedTests, TotalTests, TimeComplexity, SpaceComplexity, PeakMemory, CompilerOutput) " +
-            "VALUES ($a, $c, $p, $t, $tc, $sc, $pm, $o) " +
+            "INSERT INTO CodeResults (AnswerId, Compiled, PassedTests, TotalTests, TimeComplexity, SpaceComplexity, PeakMemory, RunTimeMs, CompilerOutput) " +
+            "VALUES ($a, $c, $p, $t, $tc, $sc, $pm, $rt, $o) " +
             "ON CONFLICT(AnswerId) DO UPDATE SET " +
             "Compiled = excluded.Compiled, PassedTests = excluded.PassedTests, TotalTests = excluded.TotalTests, " +
             "TimeComplexity = excluded.TimeComplexity, SpaceComplexity = excluded.SpaceComplexity, " +
-            "PeakMemory = excluded.PeakMemory, CompilerOutput = excluded.CompilerOutput",
+            "PeakMemory = excluded.PeakMemory, RunTimeMs = excluded.RunTimeMs, CompilerOutput = excluded.CompilerOutput",
             ("$a", answerId),
             ("$c", ev.Compiled ? 1 : 0),
             ("$p", ev.PassedTests),
@@ -211,6 +219,7 @@ public class SqliteSubmissionRepository : ISubmissionRepository
             ("$tc", ev.Complexity?.Time ?? "?"),
             ("$sc", ev.Complexity?.Space ?? "?"),
             ("$pm", (object?)ev.PeakMemory),
+            ("$rt", (object?)ev.RunTimeMs),
             ("$o", ev.CompilerOutput ?? ""));
     }
 
@@ -349,7 +358,7 @@ public class SqliteSubmissionRepository : ISubmissionRepository
                 "  CASE WHEN a.SelectedOptionId IS NULL THEN -1 ELSE " +
                 "    (SELECT COUNT(*) FROM QuestionOptions o WHERE o.QuestionId = a.QuestionId AND o.Id < a.SelectedOptionId) END, " +
                 "  cr.AnswerId, cr.Compiled, cr.PassedTests, cr.TotalTests, cr.TimeComplexity, cr.SpaceComplexity, cr.PeakMemory, cr.CompilerOutput, " +
-                "  COALESCE(a.FallbackAnswerKey, '') " +
+                "  COALESCE(a.FallbackAnswerKey, ''), cr.RunTimeMs " +
                 "FROM Answers a LEFT JOIN CodeResults cr ON cr.AnswerId = a.Id " +
                 $"WHERE a.SubmissionId IN (SELECT s.Id FROM Submissions s {where}) ORDER BY a.Id", ps))
             using (var r = cmd.ExecuteReader())
@@ -371,7 +380,8 @@ public class SqliteSubmissionRepository : ISubmissionRepository
                             TotalTests = r.GetInt32(8),
                             Complexity = new ComplexityResult { Time = r.GetString(9), Space = r.GetString(10) },
                             PeakMemory = r.IsDBNull(11) ? null : r.GetInt64(11),
-                            CompilerOutput = r.GetString(12)
+                            CompilerOutput = r.GetString(12),
+                            RunTimeMs = r.IsDBNull(14) ? ReadRunTimeFromOutput(r.GetString(12)) : r.GetInt64(14)
                         };
                     }
                     byId[r.GetInt32(0)].Answers.Add(answer);

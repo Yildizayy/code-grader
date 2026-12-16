@@ -40,6 +40,7 @@ public class QuestionReportRow
 public class StudentReportRow
 {
     public string StudentName { get; init; } = "";
+    public string StudentNumber { get; init; } = "-";
     public int CorrectCount { get; init; }
     public int QuestionCount { get; init; }
     public string CorrectText => $"{CorrectCount} / {QuestionCount}";
@@ -48,6 +49,8 @@ public class StudentReportRow
     public string TimeText { get; init; } = "—";
     public string SpaceText { get; init; } = "—";
     public string MemoryText { get; init; } = "—";
+    public string RunTimeText { get; init; } = "—";
+    public long RunTimeMs { get; init; }
     public DateTime SubmittedAt { get; init; }
 }
 
@@ -240,6 +243,8 @@ public class ReportsViewModel : ObservableObject, IDisposable
                     int timeOk = evaluated.Count(o => o.TimeMatch == true);
                     int spaceOk = evaluated.Count(o => o.SpaceMatch == true);
                     detail = $"Ort. geçen test %{avgTests * 100:0}  ·  Zaman uyumu {timeOk}/{evaluated.Count}  ·  Yer uyumu {spaceOk}/{evaluated.Count}";
+                    if (evaluated.Average(o => (double?)o.RunTimeMs) is { } avgTime)
+                        detail += $"  ·  Ort. süre {ExamAnalysis.DisplayRunTime(avgTime)}";
                 }
                 else detail = "Kodlar henüz değerlendirilmedi";
             }
@@ -265,9 +270,11 @@ public class ReportsViewModel : ObservableObject, IDisposable
         foreach (var (s, list) in outcomes)
         {
             var coding = list.Where(o => o.Question.Type == QuestionType.Coding && o.HasEvaluation).ToList();
+            long? runTime = coding.Max(o => o.RunTimeMs);
             StudentRows.Add(new StudentReportRow
             {
                 StudentName = s.StudentName,
+                StudentNumber = s.DisplayStudentNumber,
                 CorrectCount = list.Count(o => o.IsCorrect),
                 QuestionCount = list.Count,
                 Score = s.Score,
@@ -275,6 +282,8 @@ public class ReportsViewModel : ObservableObject, IDisposable
                 TimeText = coding.Count == 0 ? "—" : $"{coding.Count(o => o.TimeMatch == true)} / {coding.Count} uyumlu",
                 SpaceText = coding.Count == 0 ? "—" : $"{coding.Count(o => o.SpaceMatch == true)} / {coding.Count} uyumlu",
                 MemoryText = ExamAnalysis.DisplayMemory(coding.Max(o => o.PeakMemory)),
+                RunTimeText = ExamAnalysis.DisplayRunTime(runTime),
+                RunTimeMs = runTime ?? -1,
                 SubmittedAt = s.SubmittedAt
             });
         }
@@ -356,9 +365,9 @@ public class ReportsViewModel : ObservableObject, IDisposable
             sb.AppendLine();
 
             Row("ÖĞRENCİ BAZINDA");
-            Row("Öğrenci", "Doğru Sayısı", "Puan", "Kod Testleri", "Zaman Karmaşıklığı", "Yer Karmaşıklığı", "En Yüksek Bellek", "Gönderim");
+            Row("Öğrenci", "Öğrenci No", "Doğru Sayısı", "Puan", "Kod Testleri", "Zaman Karmaşıklığı", "Yer Karmaşıklığı", "Çalışma Süresi", "En Yüksek Bellek", "Gönderim");
             foreach (var r in StudentRows)
-                Row(r.StudentName, r.CorrectText, r.Score.ToString("0.0"), r.TestsText, r.TimeText, r.SpaceText, r.MemoryText, r.SubmittedAt.ToString("dd.MM.yyyy HH:mm:ss"));
+                Row(r.StudentName, r.StudentNumber, r.CorrectText, r.Score.ToString("0.0"), r.TestsText, r.TimeText, r.SpaceText, r.RunTimeText, r.MemoryText, r.SubmittedAt.ToString("dd.MM.yyyy HH:mm:ss"));
             sb.AppendLine();
 
             Row("SORU BAZINDA");

@@ -139,7 +139,8 @@ public sealed class GccCodeEvaluator : ICodeEvaluator
                     Time = analysis.Complexity.Time ?? ComplexityAnalyzer.Unknown,
                     Space = analysis.Complexity.Space ?? ComplexityAnalyzer.Unknown
                 },
-                PeakMemory = analysis.PeakMemoryBytes
+                PeakMemory = analysis.PeakMemoryBytes,
+                RunTimeMs = runResults.Count == 0 ? null : runResults.Max(r => r.ElapsedMs)
             };
         }
         finally

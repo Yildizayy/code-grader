@@ -137,6 +137,7 @@ CREATE TABLE IF NOT EXISTS Answers (
 -- CodeResults: kodlama cevabının değerlendirme sonucu (FİNAL; başta boş kalabilir)
 -- Answers ile 1-1 ilişki (AnswerId hem PK hem FK)
 -- PeakMemory: bayt cinsinden en yüksek bellek kullanımı
+-- RunTimeMs: en uzun süren testin çalışma süresi (ms)
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS CodeResults (
     AnswerId        INTEGER PRIMARY KEY,
@@ -146,6 +147,7 @@ CREATE TABLE IF NOT EXISTS CodeResults (
     TimeComplexity  TEXT    NOT NULL DEFAULT '?',
     SpaceComplexity TEXT    NOT NULL DEFAULT '?',
     PeakMemory      INTEGER NULL,
+    RunTimeMs       INTEGER NULL,
     CompilerOutput  TEXT    NOT NULL DEFAULT '',
     FOREIGN KEY (AnswerId) REFERENCES Answers(Id) ON DELETE CASCADE
 );

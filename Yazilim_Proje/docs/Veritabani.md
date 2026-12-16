@@ -131,6 +131,7 @@ erDiagram
         string TimeComplexity
         string SpaceComplexity
         int PeakMemory
+        int RunTimeMs
         string CompilerOutput
     }
     Logs {
@@ -153,7 +154,7 @@ Table Exams { Id int [pk, increment]  Title varchar  DurationMinutes int  Create
 Table ExamQuestions { ExamId int [ref: > Exams.Id]  QuestionId int [ref: > Questions.Id]  OrderNo int  Points real  indexes { (ExamId, QuestionId) [pk] } }
 Table Submissions { Id int [pk, increment]  ExamId int [ref: > Exams.Id]  StudentId int [ref: > Users.Id]  SubmittedAt varchar  TotalScore real }
 Table Answers { Id int [pk, increment]  SubmissionId int [ref: > Submissions.Id]  QuestionId int [ref: > Questions.Id]  SelectedOptionId int [ref: > QuestionOptions.Id]  TextAnswer text  Code text }
-Table CodeResults { AnswerId int [pk, ref: - Answers.Id]  Compiled int  PassedTests int  TotalTests int  TimeComplexity varchar  SpaceComplexity varchar  PeakMemory int  CompilerOutput text }
+Table CodeResults { AnswerId int [pk, ref: - Answers.Id]  Compiled int  PassedTests int  TotalTests int  TimeComplexity varchar  SpaceComplexity varchar  PeakMemory int  RunTimeMs int  CompilerOutput text }
 Table Logs { Id int [pk, increment]  Time varchar  UserId int [ref: > Users.Id]  Action varchar  Detail text }
 ```
 
