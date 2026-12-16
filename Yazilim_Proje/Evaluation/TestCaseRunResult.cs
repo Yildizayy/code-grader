@@ -44,6 +44,12 @@ public sealed record TestCaseRunResult
     /// <summary>Süreç boyunca ölçülen tepe bellek kullanımı (bayt cinsinden).</summary>
     public long PeakMemoryBytes { get; init; }
 
+    /// <summary>Sürecin harcadığı toplam işlemci çevrimi (karmaşıklık ölçümü için).</summary>
+    public long CpuCycles { get; init; }
+
+    /// <summary>Sürecin ayırdığı en yüksek bellek, kullanılmamış sayfalar dahil (karmaşıklık ölçümü için).</summary>
+    public long PeakCommitBytes { get; init; }
+
     /// <summary>Timeout, çalışma zamanı hatası veya <c>stderr</c> detayı (hiçbir zaman <c>null</c> olmaz).</summary>
     public string ErrorDetail
     {

@@ -64,6 +64,7 @@ public sealed class GccCompilerService
         try
         {
             Directory.CreateDirectory(workingDir);
+            bool sandboxed = await SandboxFolder.TryRestrictAsync(workingDir, cancellationToken).ConfigureAwait(false);
             await File.WriteAllTextAsync(sourcePath, cCode, Utf8NoBom, cancellationToken).ConfigureAwait(false);
 
             var startInfo = BuildProcessStartInfo(gccPath, workingDir);
@@ -151,6 +152,7 @@ public sealed class GccCompilerService
                 Success = true,
                 ExecutablePath = executablePath,
                 WorkingDirectory = workingDir,
+                IsSandboxed = sandboxed,
                 CompilerOutput = formattedOutput,
                 TimedOut = false,
                 DurationMs = stopwatch.ElapsedMilliseconds
@@ -172,6 +174,53 @@ public sealed class GccCompilerService
                 TimedOut = false,
                 DurationMs = stopwatch.ElapsedMilliseconds
             };
+        }
+    }
+
+    /// <summary>
+    /// Karmaşıklık ölçümü için aynı kaynağı ikinci kez derler: optimizasyon kapalıdır (derleyici döngüleri
+    /// silmesin), dizi sınırı aşımı programı hemen durdurur ve yığın büyüktür. Başarısızsa null döner.
+    /// </summary>
+    public async Task<string?> CompileForMeasurementAsync(string workingDirectory, CancellationToken cancellationToken = default)
+    {
+        const string outputName = "olcum.exe";
+        if (!CompilerLocator.TryLocate(out string gccPath, out _))
+            return null;
+
+        try
+        {
+            var startInfo = BuildProcessStartInfo(gccPath, workingDirectory);
+            startInfo.ArgumentList.Clear();
+            foreach (var arg in new[]
+            {
+                "-O0", "-w", "-std=c11", "-fsanitize=bounds", "-fsanitize-undefined-trap-on-error",
+                SourceFileName, "-o", outputName, "-lm", "-Wl,--stack,268435456"
+            })
+                startInfo.ArgumentList.Add(arg);
+
+            using var process = new Process { StartInfo = startInfo };
+            if (!process.Start()) return null;
+            Task reads = Task.WhenAll(process.StandardOutput.ReadToEndAsync(), process.StandardError.ReadToEndAsync());
+
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(_compileTimeout);
+            try
+            {
+                await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+                await reads.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                TryKillProcessTree(process);
+                throw;
+            }
+
+            string path = Path.Combine(workingDirectory, outputName);
+            return process.ExitCode == 0 && File.Exists(path) ? path : null;
+        }
+        catch when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
         }
     }
 

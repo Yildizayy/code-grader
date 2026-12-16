@@ -6,11 +6,6 @@ using ProgLab.Models;
 namespace ProgLab.Evaluation;
 
 /// <summary>
-/// Dinamik büyüme eğrisi analizi için tek bir girdi boyutu - süre - bellek örneği.
-/// </summary>
-public sealed record ComplexitySample(double InputSize, long ElapsedMs, long PeakMemoryBytes);
-
-/// <summary>
 /// <see cref="ComplexityAnalyzer"/> tarafından üretilen hibrit (statik + dinamik) analiz raporu.
 /// </summary>
 public sealed record ComplexityAnalysisReport
@@ -19,14 +14,11 @@ public sealed record ComplexityAnalysisReport
     public long? PeakMemoryBytes { get; init; }
     public string StaticTimeComplexity { get; init; } = ComplexityAnalyzer.Unknown;
     public string StaticSpaceComplexity { get; init; } = ComplexityAnalyzer.Unknown;
-    public string DynamicTimeComplexity { get; init; } = ComplexityAnalyzer.Unknown;
-    public string DynamicSpaceComplexity { get; init; } = ComplexityAnalyzer.Unknown;
 }
 
 /// <summary>
 /// C kaynak kodunun statik yapısal analizini (döngü derinliği, logaritmik adımlar, özyineleme,
-/// dinamik/statik bellek tahsisleri) ve test çalıştırmalarından elde edilen dinamik büyüme eğrisini
-/// (süre ve tepe bellek) birleştirerek standart Big-O zaman ve bellek karmaşıklığını tahmin eder.
+/// fonksiyon çağrıları, bellek tahsisleri) ve <see cref="GrowthAnalyzer"/> ölçümünü birleştirerek standart Big-O zaman ve bellek karmaşıklığını tahmin eder.
 /// </summary>
 public sealed class ComplexityAnalyzer
 {
@@ -49,7 +41,7 @@ public sealed class ComplexityAnalyzer
         RegexOptions.Compiled);
 
     private static readonly Regex LogStepRegex = new(
-        @"(\*=\s*2\b|/=\s*2\b|>>=\s*1\b|<<=\s*1\b|=\s*[A-Za-z_][A-Za-z0-9_]*\s*[\*/]\s*2\b|=\s*[A-Za-z_][A-Za-z0-9_]*\s*(?:>>|<<)\s*1\b)",
+        @"([\*/]=\s*(?:[2-9]|\d{2,})\b|(?:>>|<<)=\s*[1-9]|\b(?<v>[A-Za-z_]\w*)\s*=\s*\k<v>\s*(?:[\*/]\s*(?:[2-9]|\d{2,})\b|(?:>>|<<)\s*[1-9])|\b(?<w>[A-Za-z_]\w*)\s*=\s*2\s*\*\s*\k<w>\b)",
         RegexOptions.Compiled);
 
     private static readonly Regex BinarySearchPatternRegex = new(
@@ -73,58 +65,58 @@ public sealed class ComplexityAnalyzer
         RegexOptions.Compiled);
 
     /// <summary>
-    /// Verilen C kodunu ve (varsa) test senaryoları ile çalışma ölçümlerini birlikte analiz eder.
+    /// Statik analizi büyüyen girdi ölçümüyle (varsa) birleştirir. Ölçüm büyümenin derecesini (n, n², n³, 2^n)
+    /// kesin verir ama log n çarpanını ayırt edemez; o ayrım statik analizden gelir.
     /// </summary>
     public ComplexityAnalysisReport Analyze(
         string cCode,
-        IReadOnlyList<TestCase>? testCases = null,
-        IReadOnlyList<TestCaseRunResult>? runResults = null)
+        IReadOnlyList<TestCaseRunResult>? runResults = null,
+        GrowthReport? growth = null)
     {
-        long? maxPeakMemory = ComputeMaxPeakMemory(runResults);
-
-        if (string.IsNullOrWhiteSpace(cCode))
-        {
-            return new ComplexityAnalysisReport
-            {
-                Complexity = new ComplexityResult { Time = Unknown, Space = Unknown },
-                PeakMemoryBytes = maxPeakMemory
-            };
-        }
-
-        ComplexityResult staticResult = AnalyzeStatic(cCode);
-
-        string dynamicTime = Unknown;
-        string dynamicSpace = Unknown;
-        double timeFitR2 = 0;
-        double spaceFitR2 = 0;
-
-        if (testCases != null && runResults != null && testCases.Count > 0 && runResults.Count > 0)
-        {
-            var samples = BuildSamples(testCases, runResults);
-            if (samples.Count >= 3)
-            {
-                (dynamicTime, timeFitR2) = FitDynamicTimeComplexity(samples);
-                (dynamicSpace, spaceFitR2) = FitDynamicSpaceComplexity(samples);
-            }
-        }
-
-        string finalTime = ResolveComplexity(staticResult.Time, dynamicTime, timeFitR2);
-        string finalSpace = ResolveComplexity(staticResult.Space, dynamicSpace, spaceFitR2);
+        growth ??= GrowthReport.None;
+        ComplexityResult s = AnalyzeStatic(cCode);
+        bool hasLogStep = !string.IsNullOrWhiteSpace(cCode) && HasHalvingStep(StripCommentsLiteralsAndIncludes(cCode));
 
         return new ComplexityAnalysisReport
         {
             Complexity = new ComplexityResult
             {
-                Time = string.IsNullOrWhiteSpace(finalTime) ? Unknown : finalTime,
-                Space = string.IsNullOrWhiteSpace(finalSpace) ? Unknown : finalSpace
+                Time = CombineTime(s.Time, growth, hasLogStep),
+                Space = CombineSpace(s.Space, growth)
             },
-            PeakMemoryBytes = maxPeakMemory,
-            StaticTimeComplexity = staticResult.Time,
-            StaticSpaceComplexity = staticResult.Space,
-            DynamicTimeComplexity = dynamicTime,
-            DynamicSpaceComplexity = dynamicSpace
+            PeakMemoryBytes = ComputeMaxPeakMemory(runResults),
+            StaticTimeComplexity = s.Time,
+            StaticSpaceComplexity = s.Space
         };
     }
+
+    private static string CombineTime(string staticTime, GrowthReport growth, bool hasLogStep)
+    {
+        if (growth.IsExponential)
+            return O2N;
+
+        return growth.TimeDegree switch
+        {
+            1 when staticTime is ON or ONLogN => staticTime,
+            1 => hasLogStep && Rank(staticTime) > Rank(ONLogN) ? ONLogN : ON,
+            2 => ON2,
+            3 => ON3,
+            _ => staticTime
+        };
+    }
+
+    private static string CombineSpace(string staticSpace, GrowthReport growth) => growth.SpaceDegree switch
+    {
+        0 when staticSpace is O1 or OLogN => staticSpace,
+        0 => O1,
+        1 => ON,
+        2 => ON2,
+        _ => staticSpace
+    };
+
+    private static bool HasHalvingStep(string cleaned)
+        => LogStepRegex.IsMatch(cleaned) || BinarySearchPatternRegex.IsMatch(cleaned) ||
+           Regex.IsMatch(cleaned, @"\bqsort\s*\(");
 
     /// <summary>
     /// Yalnızca C kaynak kodunun statik analiziyle tahmini zaman ve bellek karmaşıklığını döndürür.
@@ -138,15 +130,9 @@ public sealed class ComplexityAnalyzer
         if (string.IsNullOrWhiteSpace(cleaned))
             return new ComplexityResult { Time = Unknown, Space = Unknown };
 
-        string loopTime = AnalyzeLoopTimeComplexity(cleaned);
-        (string recursionTime, string recursionSpace) = AnalyzeRecursionComplexity(cleaned);
+        (_, string recursionSpace) = AnalyzeRecursionComplexity(cleaned);
         string allocSpace = AnalyzeStaticSpaceComplexity(cleaned);
-
-        string time = MaxComplexity(loopTime, recursionTime);
-
-        // Standart kütüphane qsort kullanımı en az O(n log n) zaman gerektirir
-        if (Regex.IsMatch(cleaned, @"\bqsort\s*\("))
-            time = MaxComplexity(time, ONLogN);
+        string time = AnalyzeTime(cleaned);
 
         if (time == Unknown)
             time = O1;
@@ -156,19 +142,6 @@ public sealed class ComplexityAnalyzer
             space = O1;
 
         return new ComplexityResult { Time = time, Space = space };
-    }
-
-    /// <summary>
-    /// Farklı girdi boyutlarına ait çalışma örneklerinden deneysel zaman ve bellek karmaşıklığını tahmin eder.
-    /// </summary>
-    public (string Time, string Space) AnalyzeDynamic(IReadOnlyList<ComplexitySample> samples)
-    {
-        if (samples == null || samples.Count < 3)
-            return (Unknown, Unknown);
-
-        var (time, _) = FitDynamicTimeComplexity(samples);
-        var (space, _) = FitDynamicSpaceComplexity(samples);
-        return (time, space);
     }
 
     /// <summary>
@@ -206,41 +179,6 @@ public sealed class ComplexityAnalyzer
             "2^n" => O2N,
             _ => raw.Trim()
         };
-    }
-
-    /// <summary>
-    /// Test senaryosunun girdi metninden yaklaşık problem boyutunu (<c>n</c>) çıkarır.
-    /// </summary>
-    public static double EstimateInputSize(string? input)
-    {
-        if (string.IsNullOrWhiteSpace(input))
-            return 0;
-
-        string[] tokens = input.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        if (tokens.Length == 0)
-            return 0;
-
-        if (tokens.Length == 1)
-        {
-            if (double.TryParse(tokens[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double singleVal) && singleVal >= 1)
-                return singleVal;
-
-            return tokens[0].Length;
-        }
-
-        // İlk token pozitif bir n değeri ve devamındaki token sayısı n ile uyumluysa (örn. "5\n1 2 3 4 5") n olarak kabul et
-        if (long.TryParse(tokens[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long firstN) && firstN >= 1)
-        {
-            int remaining = tokens.Length - 1;
-            if ((remaining >= firstN * 0.5 && remaining <= firstN * 4) ||
-                (firstN >= 2 && remaining == firstN * firstN) ||
-                remaining <= 2)
-            {
-                return firstN;
-            }
-        }
-
-        return tokens.Length;
     }
 
     // =========================================================================
@@ -330,7 +268,48 @@ public sealed class ComplexityAnalyzer
 
     private enum LoopKind { Constant, Logarithmic, Linear }
 
-    private static string AnalyzeLoopTimeComplexity(string code)
+    /// <summary>
+    /// main'den başlayarak çağrılan fonksiyonların maliyetini çağrıldıkları döngülerle çarpar:
+    /// döngü içinde çağrılan O(n) bir fonksiyon toplamda O(n^2) eder.
+    /// </summary>
+    private static string AnalyzeTime(string code)
+    {
+        var bodies = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (Match match in FunctionHeaderRegex.Matches(code))
+        {
+            string name = match.Groups["name"].Value;
+            int open = match.Index + match.Length - 1;
+            int close = FindMatchingDelimiter(code, open, '{', '}');
+            if (!ControlKeywords.Contains(name) && close > open)
+                bodies.TryAdd(name, code[(open + 1)..close]);
+        }
+
+        // Standart kütüphane qsort kullanımı en az O(n log n) zaman gerektirir
+        var costs = new Dictionary<string, string>(StringComparer.Ordinal) { ["qsort"] = ONLogN };
+
+        string CostOf(string name)
+        {
+            if (costs.TryGetValue(name, out string? known))
+                return known;
+            if (!bodies.TryGetValue(name, out string? body))
+                return O1;
+
+            costs[name] = O1; // karşılıklı özyinelemede sonsuz döngüye girmemek için
+            string recursion = AnalyzeRecursionComplexity(code, name).Time;
+            string own = AnalyzeLoopTimeComplexity(body, CostOf);
+            // Özyinelemeli fonksiyonda döngünün etkisi özyineleme kuralına zaten dahildir
+            return costs[name] = recursion == O1 ? own : recursion;
+        }
+
+        if (bodies.ContainsKey("main"))
+            return CostOf("main");
+
+        return bodies.Count == 0
+            ? AnalyzeLoopTimeComplexity(code, _ => O1)
+            : bodies.Keys.Select(CostOf).Aggregate(O1, MaxComplexity);
+    }
+
+    private static string AnalyzeLoopTimeComplexity(string code, Func<string, string> calleeCost)
     {
         string best = O1;
         var activeLoops = new Stack<(LoopKind Kind, int CloseBraceDepth, bool IsSingleStatement)>();
@@ -432,6 +411,12 @@ public sealed class ComplexityAnalyzer
                         continue;
                     }
                 }
+                else
+                {
+                    int paren = SkipWhitespace(code, i);
+                    if (paren < len && code[paren] == '(')
+                        best = MaxComplexity(best, EvaluateLoopStack(activeLoops, calleeCost(word)));
+                }
 
                 continue;
             }
@@ -450,6 +435,11 @@ public sealed class ComplexityAnalyzer
 
         // Gövdede doğrudan yarılanma/ikiye katlama adımı varsa ve for başlığında standart lineer artış yoksa logaritmik
         if (keyword == "while" && LogStepRegex.IsMatch(body))
+            return LoopKind.Logarithmic;
+
+        // Öklid algoritması (b = a % b): kalan her iki adımda en az yarıya iner
+        if (keyword == "while" && Regex.Match(header, @"^\s*(?<v>[A-Za-z_]\w*)\s*(?:!=\s*0|>\s*0)?\s*$") is { Success: true } cond &&
+            Regex.IsMatch(body, $@"\b{cond.Groups["v"].Value}\s*=\s*[A-Za-z_]\w*\s*%"))
             return LoopKind.Logarithmic;
 
         if (keyword == "for")
@@ -494,10 +484,22 @@ public sealed class ComplexityAnalyzer
         return identifiers.Count <= 1;
     }
 
-    private static string EvaluateLoopStack(IEnumerable<(LoopKind Kind, int CloseBraceDepth, bool IsSingleStatement)> stack)
+    private static string EvaluateLoopStack(
+        IEnumerable<(LoopKind Kind, int CloseBraceDepth, bool IsSingleStatement)> stack, string innerCost = O1)
     {
-        int linearCount = 0;
-        int logCount = 0;
+        if (innerCost == O2N)
+            return O2N;
+
+        // Döngü gövdesinde çağrılan fonksiyonun maliyeti
+        (int linearCount, int logCount) = innerCost switch
+        {
+            OLogN => (0, 1),
+            ON => (1, 0),
+            ONLogN => (1, 1),
+            ON2 => (2, 0),
+            ON3 => (3, 0),
+            _ => (0, 0)
+        };
 
         foreach (var item in stack)
         {
@@ -520,7 +522,7 @@ public sealed class ComplexityAnalyzer
         };
     }
 
-    private static (string Time, string Space) AnalyzeRecursionComplexity(string code)
+    private static (string Time, string Space) AnalyzeRecursionComplexity(string code, string? onlyFunction = null)
     {
         string bestTime = O1;
         string bestSpace = O1;
@@ -529,6 +531,8 @@ public sealed class ComplexityAnalyzer
         {
             string funcName = match.Groups["name"].Value;
             if (ControlKeywords.Contains(funcName) || funcName == "main")
+                continue;
+            if (onlyFunction != null && funcName != onlyFunction)
                 continue;
 
             int openBrace = match.Index + match.Length - 1;
@@ -660,178 +664,6 @@ public sealed class ComplexityAnalyzer
         int searchStart = Math.Max(0, position - 400);
         string prefix = code[searchStart..position];
         return Regex.IsMatch(prefix, @"\b(for|while)\s*\([^)]*\)\s*\{[^}]*$");
-    }
-
-    // =========================================================================
-    // Dinamik Büyüme Eğrisi Analizi
-    // =========================================================================
-
-    private static List<ComplexitySample> BuildSamples(
-        IReadOnlyList<TestCase> testCases,
-        IReadOnlyList<TestCaseRunResult> runResults)
-    {
-        var raw = new List<ComplexitySample>();
-        int count = Math.Min(testCases.Count, runResults.Count);
-
-        for (int i = 0; i < count; i++)
-        {
-            var run = runResults[i];
-            if (run.TimedOut || run.RuntimeError)
-                continue;
-
-            double n = EstimateInputSize(testCases[i].Input);
-            if (n < 2)
-                continue;
-
-            raw.Add(new ComplexitySample(n, Math.Max(0, run.ElapsedMs), Math.Max(0, run.PeakMemoryBytes)));
-        }
-
-        // Aynı n değerine sahip örnekleri birleştir (ortalama al) ve n'ye göre sırala
-        return raw
-            .GroupBy(s => Math.Round(s.InputSize))
-            .OrderBy(g => g.Key)
-            .Select(g => new ComplexitySample(
-                g.Key,
-                (long)Math.Round(g.Average(x => x.ElapsedMs)),
-                (long)Math.Round(g.Average(x => x.PeakMemoryBytes))))
-            .ToList();
-    }
-
-    private static (string Complexity, double R2) FitDynamicTimeComplexity(IReadOnlyList<ComplexitySample> samples)
-    {
-        if (samples.Count < 3)
-            return (Unknown, 0);
-
-        double minN = samples[0].InputSize;
-        double maxN = samples[^1].InputSize;
-        if (minN <= 0 || maxN / minN < 2.0)
-            return (Unknown, 0);
-
-        double minT = samples.Min(s => (double)s.ElapsedMs);
-        double maxT = samples.Max(s => (double)s.ElapsedMs);
-
-        // Windows süreç başlatma yükü (~15-30 ms) küçük girdilerde gürültü oluşturur;
-        // anlamlı zaman artışı yoksa dinamik zaman tahmini belirsiz bırakılır ve statik analiz kullanılır.
-        if (maxT < 20 || (maxT - minT) < 10)
-            return (Unknown, 0);
-
-        return FitBestGrowthModel(
-            samples.Select(s => s.InputSize).ToArray(),
-            samples.Select(s => (double)s.ElapsedMs).ToArray(),
-            includeConstant: false);
-    }
-
-    private static (string Complexity, double R2) FitDynamicSpaceComplexity(IReadOnlyList<ComplexitySample> samples)
-    {
-        if (samples.Count < 3)
-            return (Unknown, 0);
-
-        double minN = samples[0].InputSize;
-        double maxN = samples[^1].InputSize;
-        if (minN <= 0 || maxN / minN < 2.0)
-            return (Unknown, 0);
-
-        double minM = samples.Min(s => (double)s.PeakMemoryBytes);
-        double maxM = samples.Max(s => (double)s.PeakMemoryBytes);
-
-        // Bellek artışı 512 KB altındaysa sayfa tahsis gürültüsü baskındır; büyük n'de artış yoksa O(1)
-        if (maxM - minM < 512 * 1024)
-            return maxN >= 50_000 ? (O1, 0.90) : (Unknown, 0);
-
-        return FitBestGrowthModel(
-            samples.Select(s => s.InputSize).ToArray(),
-            samples.Select(s => (double)s.PeakMemoryBytes).ToArray(),
-            includeConstant: false);
-    }
-
-    private static (string Complexity, double R2) FitBestGrowthModel(double[] xs, double[] ys, bool includeConstant)
-    {
-        var candidates = new List<(string Label, Func<double, double> Basis)>
-        {
-            (OLogN, n => Math.Log2(Math.Max(2.0, n))),
-            (ON, n => n),
-            (ONLogN, n => n * Math.Log2(Math.Max(2.0, n))),
-            (ON2, n => n * n),
-            (ON3, n => n * n * n)
-        };
-
-        if (includeConstant)
-            candidates.Insert(0, (O1, _ => 1.0));
-
-        string bestLabel = Unknown;
-        double bestR2 = -1.0;
-
-        foreach (var (label, basis) in candidates)
-        {
-            double[] fx = xs.Select(basis).ToArray();
-            double r2 = ComputeLinearRegressionR2(fx, ys);
-            if (r2 > bestR2)
-            {
-                bestR2 = r2;
-                bestLabel = label;
-            }
-        }
-
-        return bestR2 >= 0.85 ? (bestLabel, bestR2) : (Unknown, bestR2);
-    }
-
-    /// <summary>
-    /// <c>y = a * f(x) + b</c> (<c>a >= 0</c>) doğrusal regresyonu ile belirtme katsayısını (<c>R^2</c>) hesaplar.
-    /// Sabit terim <c>b</c>, Windows süreç başlatma süresi ve temel bellek tabanını absorbe eder.
-    /// </summary>
-    private static double ComputeLinearRegressionR2(double[] fx, double[] ys)
-    {
-        int n = fx.Length;
-        if (n < 2) return -1;
-
-        double meanX = fx.Average();
-        double meanY = ys.Average();
-
-        double sxx = 0;
-        double sxy = 0;
-        double syy = 0;
-
-        for (int i = 0; i < n; i++)
-        {
-            double dx = fx[i] - meanX;
-            double dy = ys[i] - meanY;
-            sxx += dx * dx;
-            sxy += dx * dy;
-            syy += dy * dy;
-        }
-
-        if (sxx <= 1e-12 || syy <= 1e-12)
-            return -1;
-
-        double slope = sxy / sxx;
-        if (slope <= 0)
-            return -1;
-
-        double intercept = meanY - slope * meanX;
-        double ssRes = 0;
-        for (int i = 0; i < n; i++)
-        {
-            double predicted = slope * fx[i] + intercept;
-            double diff = ys[i] - predicted;
-            ssRes += diff * diff;
-        }
-
-        return 1.0 - (ssRes / syy);
-    }
-
-    private static string ResolveComplexity(string staticEstimate, string dynamicEstimate, double dynamicR2)
-    {
-        if (dynamicEstimate == Unknown)
-            return staticEstimate;
-
-        if (staticEstimate == Unknown)
-            return dynamicEstimate;
-
-        if (staticEstimate == dynamicEstimate)
-            return staticEstimate;
-
-        // Dinamik uyum çok yüksekse (R^2 >= 0.94) deneysel ölçümü önceliklendir, aksi halde statik analizi koru
-        return dynamicR2 >= 0.94 ? dynamicEstimate : staticEstimate;
     }
 
     private static long? ComputeMaxPeakMemory(IReadOnlyList<TestCaseRunResult>? runResults)

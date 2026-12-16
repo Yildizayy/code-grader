@@ -141,6 +141,8 @@ public sealed class ProcessRunner
         Task stdinTask = WriteStandardInputSafelyAsync(process, safeInput, linkedCts.Token);
 
         bool timedOut = false;
+        long cpuCycles = 0;
+        long peakCommitBytes = 0;
         try
         {
             await process.WaitForExitAsync(linkedCts.Token).ConfigureAwait(false);
@@ -162,6 +164,7 @@ public sealed class ProcessRunner
 
             // Süreç handle'ı kapanmadan önce tepe belleği son kez oku (çok kısa süren programlar dahil)
             UpdateMax(ref peakMemoryBytes, SamplePeakMemoryBytes(process));
+            (cpuCycles, peakCommitBytes) = ReadFinalUsage(process);
 
             monitorCts.Cancel();
             try { await memoryMonitorTask.ConfigureAwait(false); } catch { }
@@ -189,6 +192,8 @@ public sealed class ProcessRunner
                 ExpectedOutput = safeExpected,
                 ElapsedMs = stopwatch.ElapsedMilliseconds,
                 PeakMemoryBytes = Volatile.Read(ref peakMemoryBytes),
+                CpuCycles = cpuCycles,
+                PeakCommitBytes = peakCommitBytes,
                 ErrorDetail = "Çıktı sınırı (1 MB) aşıldı (olası sonsuz yazdırma döngüsü); süreç sonlandırıldı."
             };
         }
@@ -206,6 +211,8 @@ public sealed class ProcessRunner
                 ExpectedOutput = safeExpected,
                 ElapsedMs = stopwatch.ElapsedMilliseconds,
                 PeakMemoryBytes = Volatile.Read(ref peakMemoryBytes),
+                CpuCycles = cpuCycles,
+                PeakCommitBytes = peakCommitBytes,
                 ErrorDetail = $"Zaman aşımı: Program {effectiveTimeoutMs} ms içinde tamamlanamadı (olası sonsuz döngü) ve sonlandırıldı."
             };
         }
@@ -230,6 +237,8 @@ public sealed class ProcessRunner
                 ExpectedOutput = safeExpected,
                 ElapsedMs = stopwatch.ElapsedMilliseconds,
                 PeakMemoryBytes = Volatile.Read(ref peakMemoryBytes),
+                CpuCycles = cpuCycles,
+                PeakCommitBytes = peakCommitBytes,
                 ErrorDetail = errorDetail
             };
         }
@@ -250,6 +259,8 @@ public sealed class ProcessRunner
             ExpectedOutput = safeExpected,
             ElapsedMs = stopwatch.ElapsedMilliseconds,
             PeakMemoryBytes = Volatile.Read(ref peakMemoryBytes),
+                CpuCycles = cpuCycles,
+                PeakCommitBytes = peakCommitBytes,
             ErrorDetail = stderr.Trim()
         };
     }
@@ -500,6 +511,24 @@ public sealed class ProcessRunner
         return 0;
     }
 
+    /// <summary>Sürecin harcadığı toplam işlemci çevrimi ve ayırdığı en yüksek bellek (dokunulmamış sayfalar dahil).</summary>
+    private static (long Cycles, long PeakCommit) ReadFinalUsage(Process process)
+    {
+        try
+        {
+            nint handle = process.Handle;
+            long cycles = QueryProcessCycleTime(handle, out ulong c) ? (long)c : 0;
+            long commit = K32GetProcessMemoryInfo(handle, out PROCESS_MEMORY_COUNTERS m, (uint)Marshal.SizeOf<PROCESS_MEMORY_COUNTERS>())
+                ? (long)m.PeakPagefileUsage
+                : 0;
+            return (cycles, commit);
+        }
+        catch
+        {
+            return (0, 0);
+        }
+    }
+
     private static void UpdateMax(ref long target, long candidate)
     {
         long current = Volatile.Read(ref target);
@@ -586,4 +615,7 @@ public sealed class ProcessRunner
         nint processHandle,
         out PROCESS_MEMORY_COUNTERS counters,
         uint size);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool QueryProcessCycleTime(nint processHandle, out ulong cycleTime);
 }
