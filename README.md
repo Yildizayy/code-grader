@@ -36,7 +36,7 @@ dotnet publish Yazilim_Proje/ProgLab.csproj -p:PublishProfile=LabRat-Exe
 ## Projenin Güncel Özellikleri (Tamamlanan Modüller)
 
 1. **Kimlik Doğrulama ve Rol Tabanlı Erişim (`SqliteAuthService`):**
-   - Eğitmen ve Öğrenci rolleri, **SHA-256 + Salt** ile güvenli şifre saklama, kayıt olma (Öğrenci No, E-posta, Sınıf doğrulamaları) ve şifre sıfırlama.
+   - Eğitmen ve Öğrenci rolleri, **PBKDF2 (SHA-256, 100.000 tur) + kişiye özel tuz** ile güvenli şifre saklama, kayıt olma (Öğrenci No ve E-posta zorunlu) ve şifre sıfırlama.
    - Ekranlar arasında yetkisiz erişim koruması ve güvenlik loglaması.
 
 2. **Kalıcı SQLite Veritabanı ve Loglama (`Data/`):**
@@ -47,8 +47,9 @@ dotnet publish Yazilim_Proje/ProgLab.csproj -p:PublishProfile=LabRat-Exe
    - Aynı Wi-Fi / Yerel Ağ (LAN) veya Hotspot üzerinde **5000** portu üzerinden gerçek TCP soket iletişimi sağlar.
    - **Otomatik IP Tespiti:** Eğitmen ekranında bilgisayarın yerel ağ IPv4 adresi (`192.168.x.x:5000`) otomatik tespit edilip gösterilir.
    - **Öğrenci Kimlik Tanıtımı (`OgrenciTanit`):** Öğrenci bağlandığı anda Ad Soyad, Öğrenci Numarası ve IP bilgisi eğitmenin **"Bağlı Öğrenciler"** paneline canlı olarak düşer.
+   - **Cevap Gizliliği:** Öğrenciye giden sınavda doğru şıklar ve cevap anahtarları bulunmaz; puan yalnızca eğitmen bilgisayarında hesaplanır.
    - **Eşzamanlı Sınav Dağıtımı (`SinavGonder`):** Eğitmen sınavı yayınladığında veya başlattığında, sınav ve soruları JSON protokolüyle bağlı tüm öğrencilere paralel (`Task.WhenAll`) olarak iletilir. Sonradan bağlanan öğrencilere aktif sınav otomatik gönderilir.
-   - **Bağlantı Kontrolü ve Kuyruk Yönetimi (`BaglantiKontrol` & `CevapGonder`):** 5 saniyede bir Ping/Pong kontrolü yapılır. Ağ kopması durumunda istemci 3 saniyede bir otomatik yeniden bağlanır; bağlantı yokken gönderilen sınav kağıtları yerel kuyruğa (`_pending`) alınır ve bağlantı sağlandığında otomatik iletilir.
+   - **Bağlantı Kontrolü ve Kuyruk Yönetimi (`BaglantiKontrol` & `CevapGonder`):** 5 saniyede bir Ping/Pong kontrolü yapılır. Ağ kopması durumunda istemci 2 saniyede bir otomatik yeniden bağlanır; bağlantı yokken gönderilen sınav kağıtları yerel kuyruğa (`_pending`) alınır ve bağlantı sağlandığında otomatik iletilir.
 
 4. **Eğitmen Paneli (`ViewModels/Instructor/`):**
    - **Soru Bankası:** Çoktan seçmeli (dinamik 2-5 şık şablonlu), Klasik ve Kodlama sorusu ekleme, düzenleme, silme, kategori filtreleme ve canlı metin arama.
@@ -57,12 +58,19 @@ dotnet publish Yazilim_Proje/ProgLab.csproj -p:PublishProfile=LabRat-Exe
    - **Log Kayıtları:** Tüm sistem, oturum, sınav ve ağ olaylarının canlı takibi ve dışa aktarımı.
 
 5. **Öğrenci Paneli ve Sınav Çözme Ekranı (`ViewModels/Student/`):**
-   - **Ağ Bağlantı Ekranı:** Eğitmen IP adresine bağlanma, yayınlanan sınavları canlı görme ve sınav başlangıç kontrolü.
+   - **Ağ Bağlantı Ekranı:** Eğitmen sunucusunu otomatik bulma, yayınlanan sınavları canlı görme ve sınav başlangıç kontrolü.
    - **Tam Ekran Sınav Modu:** Canlı geri sayım sayacı, soru navigasyon kutucukları (*Cevaplandı*, *Boş Geçildi*, *Aktif Soru* renk kodları), süre bitiminde otomatik gönderim ve sınav bitiş özeti.
 
 6. **Otomatik Puanlama Motoru (`ScoringService`):**
    - **Çoktan Seçmeli Sorular:** Doğru şık eşleşmesi üzerinden otomatik puanlama.
    - **Klasik Sorular:** Türkçe karakter duyarlı normalizasyon, bağlaç/edat (stop-words) filtreleme, **Levenshtein** yazım mesafesi, kök/ek uyumu ve **Jaccard** küme benzerliği ile cevap anahtarına göre otomatik puanlama.
+   - **Kodlama Soruları:** Geçen test oranı + zaman ve bellek karmaşıklığı. Karmaşıklık puanı geçen test oranıyla çarpılır; yanlış çalışan kod karmaşıklıktan puan alamaz.
+
+7. **Kod Değerlendirme (`Evaluation/`, gcc gerekir):**
+   - Kod GCC ile derlenir, her test senaryosu 2 sn zaman ve 1 MB çıktı sınırıyla çalıştırılır.
+   - **Karmaşıklık:** `GrowthAnalyzer` programı büyüyen girdilerle çalıştırıp büyüme derecesini ölçer (n, n², n³, 2ⁿ); `ComplexityAnalyzer` koddaki döngü, özyineleme ve fonksiyon çağrılarını inceleyip log n çarpanını ayırır. Ölçüm için test girdilerinin şu biçimlerden birinde olması gerekir: tek tam sayı; `n` ve ardından n sayı (sonunda en çok 2 ek sayı); `n` ve ardından bir ya da iki n×n matris. Diğer biçimlerde yalnızca statik analiz kullanılır.
+   - **Eğitmen bilgisayarında doğrulama:** Öğrenciden gelen kod sonucuna güvenilmez; `SubmissionVerifier` her kodu eğitmen bilgisayarında yeniden derleyip test eder ve puanı buna göre günceller. Bunun için eğitmen bilgisayarında da GCC kurulu olmalıdır.
+   - Öğrenci kodu düşük bütünlük düzeyinde çalışır: kullanıcının dosyalarını değiştiremez veya silemez (okumayı ve ağ erişimini engellemez).
 
 ---
 
@@ -99,11 +107,11 @@ Uygulamadaki tüm katmanlar `Services/Interfaces.cs` içindeki arayüzler üzeri
 1. **Eğitmen Bilgisayarında:**
    - Uygulamayı açıp `hoca / 123` ile giriş yapın ve **Sınavlar** sekmesine geçin.
    - Üst barda görünen yerel IP adresini (ör. `192.168.1.45:5000`) not edin.
-   - Windows Güvenlik Duvarı'nda (Firewall) **5000** TCP portuna gelen bağlantılara izin verildiğinden emin olun.
+   - Windows Güvenlik Duvarı'nda (Firewall) **5000 (TCP)** ve **5001 (UDP)** portlarına gelen bağlantılara izin verildiğinden emin olun.
 
 2. **Öğrenci Bilgisayarında (Aynı Wi-Fi veya Mobil Hotspot Ağı):**
-   - Uygulamayı açıp bir öğrenci hesabıyla giriş yapın.
-   - Üstteki sunucu adres kutusuna eğitmenin IP adresini (ör. `192.168.1.45` veya `192.168.1.45:5000`) yazıp **Bağlan** butonuna tıklayın.
+   - Uygulamayı açıp bir öğrenci hesabıyla giriş yapın. Hesap başka bir bilgisayarda açıldıysa ve eğitmen uygulaması açıksa giriş eğitmen sunucusundan doğrulanır.
+   - IP yazmaya gerek yoktur: sunucu UDP yayınıyla otomatik bulunur. Bulunamazsa **Bağlantıyı Yenile** butonuna tıklayın.
    - Eğitmen ekranında öğrencinin ağa bağlandığı anında görüntülenecektir.
 
 3. **Sınav Akışı:**

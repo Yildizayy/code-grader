@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Windows;
 using System.Windows.Input;
 using ProgLab.Core;
 using ProgLab.Models;
@@ -30,6 +31,9 @@ public class MainViewModel : ObservableObject
         User = user;
         LogoutCommand = new RelayCommand(() =>
         {
+            if (IsBlockedByExam() || !ConfirmPendingLoss())
+                return;
+
             (Current as IDisposable)?.Dispose();
 
             if (User.Role == UserRole.Student)
@@ -51,6 +55,7 @@ public class MainViewModel : ObservableObject
         {
             // Eğitmen oturum açtığında TCP sunucusu ve UDP otomatik keşif yayını başlatılır
             _ = AppServices.Server.StartAsync(AppServices.DefaultPort);
+            _ = Task.Run(AppServices.Verifier.EnqueueUnfinished);
 
             AddMenu("Soru Bankası", () => new QuestionBankViewModel());
             AddMenu("Sınavlar", () => new ExamManagerViewModel());
@@ -110,5 +115,41 @@ public class MainViewModel : ObservableObject
     }
 
     private void AddMenu(string title, Func<ObservableObject> factory)
-        => Menu.Add(new NavItem { Title = title, Command = new RelayCommand(() => Navigate(factory())) });
+        => Menu.Add(new NavItem { Title = title, Command = new RelayCommand(() =>
+        {
+            if (!IsBlockedByExam()) Navigate(factory());
+        }) });
+
+    /// <summary>Teslim edilmemiş sınav varken ekrandan çıkmak cevapları siler; önce teslim istenir.</summary>
+    private bool IsBlockedByExam()
+    {
+        if (Current is not ExamViewModel { IsInProgress: true })
+            return false;
+
+        MessageBox.Show(
+            "Sınavınız devam ediyor. Bu ekrandan ayrılırsanız cevaplarınız kaybolur.\n\n" +
+            "Çıkmak için önce 'Sınavı Bitir ve Gönder' butonuyla sınavınızı teslim edin.",
+            "Sınav Devam Ediyor", MessageBoxButton.OK, MessageBoxImage.Warning);
+        return true;
+    }
+
+    private static bool ConfirmPendingLoss()
+    {
+        int pending = AppServices.TcpClient.PendingSubmissionCount;
+        return pending == 0 || MessageBox.Show(
+            $"Eğitmen sunucusuna henüz iletilememiş {pending} sınav gönderiminiz var. Şimdi çıkarsanız eğitmene ULAŞMAZ.\n\nYine de çıkmak istiyor musunuz?",
+            "Gönderim Bekliyor", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+    }
+
+    /// <summary>Pencere kapatılırken sorulur; false dönerse pencere açık kalır.</summary>
+    public bool ConfirmClose()
+    {
+        if (Current is ExamViewModel { IsInProgress: true })
+        {
+            return MessageBox.Show(
+                "Sınavınız devam ediyor ve henüz teslim edilmedi. Pencereyi kapatırsanız cevaplarınız KAYBOLUR.\n\nYine de kapatmak istiyor musunuz?",
+                "Sınav Devam Ediyor", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+        }
+        return ConfirmPendingLoss();
+    }
 }
