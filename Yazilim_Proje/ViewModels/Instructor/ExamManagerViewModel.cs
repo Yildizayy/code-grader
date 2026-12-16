@@ -295,7 +295,7 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
         // TCP dinleyiciyi ve UDP otomatik keşfi başlat; bağlı öğrencileri canlı takip et
         AppServices.TcpServer.ClientCountChanged += OnClientCountChanged;
         AppServices.TcpServer.ConnectedStudentsChanged += OnConnectedStudentsChanged;
-        AppServices.TcpServer.SubmissionReceived += OnSubmissionReceived;
+        AppServices.SubmissionsChanged += OnSubmissionReceived;
         AppServices.TcpServer.ServerStateChanged += OnServerStateChanged;
         AppServices.TcpServer.ExamAutoEnded += OnExamAutoEnded;
 
@@ -360,7 +360,7 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
 
         AppServices.TcpServer.ClientCountChanged -= OnClientCountChanged;
         AppServices.TcpServer.ConnectedStudentsChanged -= OnConnectedStudentsChanged;
-        AppServices.TcpServer.SubmissionReceived -= OnSubmissionReceived;
+        AppServices.SubmissionsChanged -= OnSubmissionReceived;
         AppServices.TcpServer.ServerStateChanged -= OnServerStateChanged;
         AppServices.TcpServer.ExamAutoEnded -= OnExamAutoEnded;
     }

@@ -42,7 +42,7 @@ public static class SqliteDatabaseBrowserService
         ["Salt"] = "Tuz",
         ["FullName"] = "Ad Soyad",
         ["Role"] = "Rol",
-        ["ClassName"] = "Öğrenci No / Sınıf",
+        ["ClassName"] = "Öğrenci No",
         ["Email"] = "E-posta",
         ["Type"] = "Soru Türü",
         ["Category"] = "Kategori",

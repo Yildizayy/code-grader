@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS Users (
     Salt          TEXT    NOT NULL,
     FullName      TEXT    NOT NULL,
     Role          INTEGER NOT NULL CHECK (Role IN (0, 1)),
-    ClassName     TEXT    NULL,           -- öğrenci sınıfı/şubesi (eğitmen için boş)
+    ClassName     TEXT    NULL,           -- ÖĞRENCİ NUMARASI (sütun adı eski sürümden kaldı; eğitmen için boş)
     Email         TEXT    NULL            -- öğrenci e-posta adresi
 );
 

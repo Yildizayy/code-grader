@@ -17,7 +17,7 @@ namespace ProgLab.ViewModels.Instructor;
 /// Eğitmenin sistem olay kayıtlarını ve toplanan öğrenci cevap günlüklerini inceleyip
 /// filtreleyebildiği, ayrıca ham .log dosyalarını açabildiği ekran ViewModel'i.
 /// </summary>
-public class LogsViewModel : ObservableObject
+public class LogsViewModel : ObservableObject, IDisposable
 {
     private readonly List<LogEntry> _allLogs = new();
     private ObservableCollection<LogEntry> _logs = new();
@@ -104,13 +104,14 @@ public class LogsViewModel : ObservableObject
         ClearFilterCommand = new RelayCommand(ClearFilter);
 
         // Yeni sınav gönderimi geldikçe log listesini arka plandan UI thread'ine aktararak yenile
-        AppServices.TcpServer.SubmissionReceived += _ =>
-        {
-            Application.Current?.Dispatcher?.InvokeAsync(Reload);
-        };
+        AppServices.SubmissionsChanged += OnSubmissionsChanged;
 
         Reload();
     }
+
+    private void OnSubmissionsChanged(Submission _) => Application.Current?.Dispatcher?.InvokeAsync(Reload);
+
+    public void Dispose() => AppServices.SubmissionsChanged -= OnSubmissionsChanged;
 
     public void Reload()
     {

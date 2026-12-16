@@ -128,7 +128,7 @@ public class Exam : INotifyPropertyChanged
     public string PublishStatusText => !IsPublished ? "Yayınlanmadı" : (IsStarted ? "Yayında (Başlatıldı)" : "Yayında");
     public string ExamDateDisplayText => TryParseExamDate(ExamDate, out var d)
         ? d.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)
-        : DateTime.Today.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
+        : "Tarih yok";
     public string TimeRangeText => (!string.IsNullOrWhiteSpace(StartTime) && !string.IsNullOrWhiteSpace(EndTime))
         ? $"{StartTime} - {EndTime}"
         : $"{DurationMinutes} dk";
@@ -254,6 +254,8 @@ public class Submission : INotifyPropertyChanged
     public int StudentId { get; set; }
     public string StudentName { get; set; } = "";
     public string StudentNumber { get; set; } = "";
+    /// <summary>Öğrencinin kullanıcı adı: bilgisayarlar arasında kimlik eşleştirmede kullanılır (StudentId yalnızca yereldir).</summary>
+    public string StudentUsername { get; set; } = "";
     public DateTime SubmittedAt { get; set; } = DateTime.Now;
     public List<Answer> Answers { get; set; } = new();
     public double Score { get; set; }

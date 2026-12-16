@@ -111,7 +111,7 @@ public class CodeComparisonViewModel : ObservableObject, IDisposable
         }
 
         RefreshCommand = new RelayCommand(Reload);
-        AppServices.TcpServer.SubmissionReceived += OnSubmissionReceived;
+        AppServices.SubmissionsChanged += OnSubmissionReceived;
 
         Reload();
     }
@@ -119,7 +119,7 @@ public class CodeComparisonViewModel : ObservableObject, IDisposable
     private void OnSubmissionReceived(Submission _) =>
         Application.Current?.Dispatcher?.InvokeAsync(BuildRows);
 
-    public void Dispose() => AppServices.TcpServer.SubmissionReceived -= OnSubmissionReceived;
+    public void Dispose() => AppServices.SubmissionsChanged -= OnSubmissionReceived;
 
     private void Reload()
     {

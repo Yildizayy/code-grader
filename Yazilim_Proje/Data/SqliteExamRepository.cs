@@ -245,12 +245,18 @@ public class SqliteExamRepository : IExamRepository
     private static void UpsertQuestionWithId(SqliteConnection conn, SqliteTransaction tx, Question q)
     {
         object? ownerId = ResolveOwnerId(conn, tx, q.CreatedBy);
-        var existingQ = Sql.Scalar(conn, tx, "SELECT Id FROM Questions WHERE Id=$id", ("$id", q.Id));
+        string answerKey = q.AnswerKey ?? "";
+        var existingQ = Sql.Scalar(conn, tx, "SELECT Text FROM Questions WHERE Id=$id", ("$id", q.Id));
+        // Öğrenciye giden sınav cevapsız gelir. Sunucu ve öğrenci aynı bilgisayardaysa (aynı veritabanı)
+        // bu boşluklar hocanın doğru cevaplarını silmemeli.
+        bool sameQuestion = existingQ is string oldText && oldText == (q.Text ?? "");
         if (existingQ != null)
         {
+            if (sameQuestion && string.IsNullOrWhiteSpace(answerKey))
+                answerKey = Sql.Scalar(conn, tx, "SELECT AnswerKey FROM Questions WHERE Id=$id", ("$id", q.Id)) as string ?? "";
             Sql.Exec(conn, tx,
                 "UPDATE Questions SET Type=$ty, Category=$ca, Text=$te, AnswerKey=$ak, ExpectedTime=$et, ExpectedSpace=$es, ProvideStarterCode=$psc, CreatedBy=COALESCE($cb, CreatedBy) WHERE Id=$id",
-                ("$ty", (int)q.Type), ("$ca", q.Category ?? ""), ("$te", q.Text ?? ""), ("$ak", q.AnswerKey ?? ""),
+                ("$ty", (int)q.Type), ("$ca", q.Category ?? ""), ("$te", q.Text ?? ""), ("$ak", answerKey),
                 ("$et", q.ExpectedTimeComplexity ?? ""), ("$es", q.ExpectedSpaceComplexity ?? ""),
                 ("$psc", q.ProvideStarterCode ? 1 : 0), ("$cb", ownerId), ("$id", q.Id));
         }
@@ -264,16 +270,8 @@ public class SqliteExamRepository : IExamRepository
                 ("$psc", q.ProvideStarterCode ? 1 : 0), ("$cb", ownerId));
         }
 
-        Sql.Exec(conn, tx, "DELETE FROM QuestionOptions WHERE QuestionId=$id", ("$id", q.Id));
-        if (q.Type == QuestionType.MultipleChoice && q.Options != null)
-        {
-            for (int i = 0; i < q.Options.Count; i++)
-            {
-                Sql.Exec(conn, tx,
-                    "INSERT INTO QuestionOptions (QuestionId, OptionText, IsCorrect) VALUES ($q, $t, $c)",
-                    ("$q", q.Id), ("$t", q.Options[i] ?? ""), ("$c", i == q.CorrectOptionIndex ? 1 : 0));
-            }
-        }
+        if (!(sameQuestion && q.Type == QuestionType.MultipleChoice && q.CorrectOptionIndex < 0))
+            SqliteQuestionRepository.SyncOptions(conn, tx, q);
 
         Sql.Exec(conn, tx, "DELETE FROM TestCases WHERE QuestionId=$id", ("$id", q.Id));
         if (q.TestCases != null)

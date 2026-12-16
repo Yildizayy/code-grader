@@ -171,6 +171,21 @@ public class SqliteAuthService : IAuthService
         }
     }
 
+    private const string SyncColumns =
+        "Id, Username, PasswordHash, Salt, FullName, Role, COALESCE(ClassName, ''), COALESCE(Email, '')";
+
+    private static UserSyncDto ReadSyncDto(SqliteDataReader r) => new()
+    {
+        Id = r.GetInt32(0),
+        Username = r.GetString(1),
+        PasswordHash = r.GetString(2),
+        PasswordSalt = r.GetString(3),
+        FullName = r.GetString(4),
+        Role = (UserRole)r.GetInt32(5),
+        StudentNumber = r.GetString(6),
+        Email = r.GetString(7)
+    };
+
     /// <summary>
     /// Kullanıcı adına göre yerel Users kaydından ağ senkronizasyonu için <see cref="UserSyncDto"/> üretir.
     /// </summary>
@@ -183,22 +198,9 @@ public class SqliteAuthService : IAuthService
         {
             using var conn = DbConnectionFactory.Open();
             using var cmd = Sql.Cmd(conn, null,
-                "SELECT Id, Username, PasswordHash, FullName, Role, COALESCE(ClassName, ''), COALESCE(Email, '') FROM Users WHERE lower(Username) = lower($u) LIMIT 1",
-                ("$u", username.Trim()));
+                $"SELECT {SyncColumns} FROM Users WHERE lower(Username) = lower($u) LIMIT 1", ("$u", username.Trim()));
             using var r = cmd.ExecuteReader();
-            if (!r.Read())
-                return null;
-
-            return new UserSyncDto
-            {
-                Id = r.GetInt32(0),
-                Username = r.GetString(1),
-                PasswordHash = r.GetString(2),
-                FullName = r.GetString(3),
-                Role = (UserRole)r.GetInt32(4),
-                StudentNumber = r.GetString(5),
-                Email = r.GetString(6)
-            };
+            return r.Read() ? ReadSyncDto(r) : null;
         }
     }
 
@@ -212,101 +214,73 @@ public class SqliteAuthService : IAuthService
             using var conn = DbConnectionFactory.Open();
             var list = new List<UserSyncDto>();
             using var cmd = Sql.Cmd(conn, null,
-                "SELECT Id, Username, PasswordHash, FullName, Role, COALESCE(ClassName, ''), COALESCE(Email, '') " +
-                "FROM Users WHERE Role = $r AND Username NOT LIKE 'ag_ogrenci_%' ORDER BY Id",
+                $"SELECT {SyncColumns} FROM Users WHERE Role = $r AND Username NOT LIKE 'ag_ogrenci_%' ORDER BY Id",
                 ("$r", (int)UserRole.Student));
             using var r = cmd.ExecuteReader();
             while (r.Read())
-            {
-                list.Add(new UserSyncDto
-                {
-                    Id = r.GetInt32(0),
-                    Username = r.GetString(1),
-                    PasswordHash = r.GetString(2),
-                    FullName = r.GetString(3),
-                    Role = (UserRole)r.GetInt32(4),
-                    StudentNumber = r.GetString(5),
-                    Email = r.GetString(6)
-                });
-            }
+                list.Add(ReadSyncDto(r));
             return list;
         }
     }
 
     /// <summary>
-    /// Ağ üzerinden gelen kullanıcı profilini sunucudaki yerel Users tablosuna yalnızca Username
-    /// üzerinden UPSERT (INSERT / UPDATE) eder; böylece aynı veya farklı bilgisayarlardan açılan
-    /// farklı kullanıcı adları (örn. ebrar1, ebrar2) asla birbirinin üzerine yazılmaz.
+    /// Ağ üzerinden gelen öğrenci profilini yerel Users tablosuna ekler veya eksik bilgilerini tamamlar.
+    /// Aynı kullanıcı adını farklı bilgisayarlarda farklı numarayla almış iki öğrenci ayrı kayıt olarak tutulur.
+    /// Ağdan eğitmen hesabı oluşturulamaz; var olan bir şifre ağdan gelen bilgiyle değiştirilemez.
     /// </summary>
+    /// <returns>Kayıt eklendiyse veya değiştiyse true; zaten günceldi ya da reddedildiyse false.</returns>
     public static bool UpsertSyncedUser(UserSyncDto dto)
     {
-        if (dto == null)
+        string username = (dto?.Username ?? "").Trim();
+        if (dto == null || username == "" || dto.Role != UserRole.Student)
             return false;
 
-        string username = (dto.Username ?? "").Trim();
         string fullName = (dto.FullName ?? "").Trim();
-        string studentNumber = (dto.StudentNumber ?? "").Trim();
+        string number = (dto.StudentNumber ?? "").Trim();
         string email = (dto.Email ?? "").Trim();
-        string passwordHash = (dto.PasswordHash ?? "").Trim();
-
-        if (string.IsNullOrEmpty(username))
-            return false;
+        string hash = (dto.PasswordHash ?? "").Trim();
+        string salt = (dto.PasswordSalt ?? "").Trim();
+        if (hash == "" || salt == "") hash = salt = ""; // özet ve tuz yalnızca birlikte anlamlıdır
 
         lock (DbConnectionFactory.SyncRoot)
         {
             using var conn = DbConnectionFactory.Open();
             using var tx = conn.BeginTransaction();
 
-            int? existingId = null;
-            string existingPasswordHash = "";
-
-            // Eşleştirme yalnızca benzersiz Username üzerinden yapılır
-            using (var cmd = Sql.Cmd(conn, tx,
-                "SELECT Id, COALESCE(PasswordHash, '') FROM Users WHERE lower(Username) = lower($u) LIMIT 1",
-                ("$u", username)))
-            using (var r = cmd.ExecuteReader())
+            int changed;
+            if (StudentDirectory.Find(conn, tx, username, number, fullName) is { } id)
             {
-                if (r.Read())
-                {
-                    existingId = r.GetInt32(0);
-                    existingPasswordHash = r.GetString(1);
-                }
-            }
-
-            if (existingId.HasValue)
-            {
-                string finalHash = string.IsNullOrWhiteSpace(existingPasswordHash) ? passwordHash : existingPasswordHash;
-
-                Sql.Exec(conn, tx,
+                changed = Sql.Exec(conn, tx,
                     "UPDATE Users SET " +
-                    "FullName = CASE WHEN trim($fn) <> '' THEN $fn ELSE FullName END, " +
-                    "ClassName = CASE WHEN trim($cn) <> '' THEN $cn ELSE ClassName END, " +
-                    "Email = CASE WHEN trim($em) <> '' THEN $em ELSE Email END, " +
-                    "PasswordHash = $h " +
-                    "WHERE Id = $id",
-                    ("$fn", fullName),
-                    ("$cn", studentNumber),
-                    ("$em", email),
-                    ("$h", finalHash),
-                    ("$id", existingId.Value));
+                    "ClassName = CASE WHEN COALESCE(ClassName, '') = '' AND $cn <> '' THEN $cn ELSE ClassName END, " +
+                    "Email = CASE WHEN COALESCE(Email, '') = '' AND $em <> '' THEN $em ELSE Email END, " +
+                    "PasswordHash = CASE WHEN Salt = '' AND $s <> '' THEN $h ELSE PasswordHash END, " +
+                    "Salt = CASE WHEN Salt = '' AND $s <> '' THEN $s ELSE Salt END " +
+                    "WHERE Id = $id AND ((COALESCE(ClassName, '') = '' AND $cn <> '') " +
+                    "OR (COALESCE(Email, '') = '' AND $em <> '') OR (Salt = '' AND $s <> ''))",
+                    ("$cn", number), ("$em", email), ("$h", hash), ("$s", salt), ("$id", id));
+
+                // Eski sürümün açtığı geçici "ag_ogrenci_..." kaydı gerçek kullanıcı adını alır
+                changed += Sql.Exec(conn, tx,
+                    "UPDATE Users SET Username = $u WHERE Id = $id AND Username LIKE 'ag_ogrenci_%' " +
+                    "AND NOT EXISTS (SELECT 1 FROM Users WHERE lower(Username) = lower($u))",
+                    ("$u", username), ("$id", id));
             }
             else
             {
-                string finalFullName = !string.IsNullOrEmpty(fullName) ? fullName : username;
-
-                Sql.Exec(conn, tx,
+                changed = Sql.Exec(conn, tx,
                     "INSERT INTO Users (Username, PasswordHash, Salt, FullName, Role, ClassName, Email) " +
-                    "VALUES ($u, $h, '', $fn, $r, $cn, $em)",
-                    ("$u", username),
-                    ("$h", passwordHash),
-                    ("$fn", finalFullName),
-                    ("$r", (int)dto.Role),
-                    ("$cn", string.IsNullOrEmpty(studentNumber) ? null : studentNumber),
-                    ("$em", string.IsNullOrEmpty(email) ? null : email));
+                    "VALUES ($u, $h, $s, $fn, $r, $cn, $em)",
+                    ("$u", StudentDirectory.FreeUsername(conn, tx, username, number)),
+                    ("$h", hash), ("$s", salt),
+                    ("$fn", fullName != "" ? fullName : username),
+                    ("$r", (int)UserRole.Student),
+                    ("$cn", number == "" ? null : number),
+                    ("$em", email == "" ? null : email));
             }
 
             tx.Commit();
-            return true;
+            return changed > 0;
         }
     }
 }

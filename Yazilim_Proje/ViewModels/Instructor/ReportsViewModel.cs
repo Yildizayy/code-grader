@@ -129,7 +129,7 @@ public class ReportsViewModel : ObservableObject, IDisposable
         ExportCsvCommand = new RelayCommand(_ => ExportCsv(), _ => HasSubmissions);
 
         // Yeni gönderim gelince raporu canlı güncelle
-        AppServices.TcpServer.SubmissionReceived += OnSubmissionReceived;
+        AppServices.SubmissionsChanged += OnSubmissionReceived;
 
         Reload();
     }
@@ -137,7 +137,7 @@ public class ReportsViewModel : ObservableObject, IDisposable
     private void OnSubmissionReceived(Submission _) =>
         Application.Current?.Dispatcher?.InvokeAsync(BuildReport);
 
-    public void Dispose() => AppServices.TcpServer.SubmissionReceived -= OnSubmissionReceived;
+    public void Dispose() => AppServices.SubmissionsChanged -= OnSubmissionReceived;
 
     private void Reload()
     {

@@ -17,7 +17,8 @@ public static class AppServices
     public static IAuthService Auth { get; } = new SqliteAuthService();
     public static IQuestionRepository Questions { get; } = new SqliteQuestionRepository();
     public static IExamRepository Exams { get; } = new SqliteExamRepository();
-    public static ISubmissionRepository Submissions { get; } = new SqliteSubmissionRepository();
+    private static readonly SqliteSubmissionRepository _submissions = new();
+    public static ISubmissionRepository Submissions => _submissions;
     public static ILogService Logs { get; } = new SqliteLogService();
 
     private static readonly TcpNetworkServer _server = new();
@@ -32,10 +33,23 @@ public static class AppServices
     public static IScoringService Scoring { get; } = new ScoringService();
     public static ScoreWeights Weights { get; } = new();
 
+    /// <summary>Gelen kodları eğitmen bilgisayarında yeniden test eder.</summary>
+    public static SubmissionVerifier Verifier { get; }
+
+    /// <summary>Yeni gönderim kaydedildiğinde veya kod doğrulaması puanı güncellediğinde tetiklenir (arka plan thread'i).</summary>
+    public static event Action<Submission>? SubmissionsChanged;
+
     static AppServices()
     {
+        Verifier = new SubmissionVerifier(_submissions, s => SubmissionsChanged?.Invoke(s));
+
         // Ağdan gelen her sınav gönderimi doğrudan veritabanına işlenir
-        _server.SubmissionReceived += s => Submissions.Add(s);
+        _server.SubmissionReceived += s =>
+        {
+            Submissions.Add(s);
+            Verifier.Enqueue(s);
+            SubmissionsChanged?.Invoke(s);
+        };
     }
 
     /// <summary>Aktif oturumdaki kullanıcı; giriş yapılmamışsa null olur.</summary>
