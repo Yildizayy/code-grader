@@ -107,8 +107,10 @@ public sealed class ComplexityAnalyzer
 
     private static string CombineSpace(string staticSpace, GrowthReport growth) => growth.SpaceDegree switch
     {
-        0 when staticSpace is O1 or OLogN => staticSpace,
-        0 => O1,
+        // 1-baytlık dizilerde (char/bool malloc(n)) n = 262_144 için artış 512 KB eşiğinin altında kalabilir;
+        // statik analiz zaten dinamik bellek/VLA büyümesi tespit ettiyse dinamik 0 bunu O(1)'e ezmez.
+        0 when staticSpace == Unknown => O1,
+        0 => staticSpace,
         1 => ON,
         2 => ON2,
         _ => staticSpace

@@ -104,6 +104,17 @@ public sealed class SubmissionVerifier
         if (verified == 0)
             return;
 
+        foreach (var question in questions)
+        {
+            if (question.Type == QuestionType.Classic)
+            {
+                var matchingAns = submission.Answers.FirstOrDefault(a => a.QuestionId == question.Id);
+                string effectiveKey = SqliteQuestionRepository.ResolveEffectiveAnswerKey(question, matchingAns);
+                if (!string.IsNullOrWhiteSpace(effectiveKey))
+                    question.AnswerKey = effectiveKey;
+            }
+        }
+
         submission.Score = AppServices.Scoring.Score(exam, questions, submission.Answers, exam.Weights ?? AppServices.Weights);
         _submissions.UpdateScore(submissionId, submission.Score);
         AppServices.Logs.Log($"Kodlar eğitmen bilgisayarında doğrulandı: [Öğrenci: {submission.StudentName}] [Sınav: {exam.Title}] [{verified} soru, {changed} uyuşmazlık] [Puan: {submission.Score:F1}]");
