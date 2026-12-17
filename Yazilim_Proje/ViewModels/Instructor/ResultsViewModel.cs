@@ -58,7 +58,7 @@ public class SubmissionQuestionItemViewModel
 /// <summary>
 /// Sınav sonuçları listesini ve seçilen öğrencinin soru bazlı cevap kağıdını yöneten ViewModel.
 /// </summary>
-public class ResultsViewModel : ObservableObject
+public class ResultsViewModel : ObservableObject, IDisposable
 {
     public const string AllDatesLabel = "Tüm Tarihler";
     private static readonly CultureInfo TurkishCulture = new("tr-TR");
@@ -180,13 +180,15 @@ public class ResultsViewModel : ObservableObject
         });
 
         // Ağ üzerinden yeni bir öğrenci gönderimi geldiğinde Sonuçlar ekranını canlı olarak yenile
-        AppServices.TcpServer.SubmissionReceived += _ =>
-        {
-            System.Windows.Application.Current?.Dispatcher?.Invoke(Reload);
-        };
+        AppServices.SubmissionsChanged += OnSubmissionsChanged;
 
         Reload();
     }
+
+    private void OnSubmissionsChanged(Submission _) =>
+        System.Windows.Application.Current?.Dispatcher?.InvokeAsync(Reload);
+
+    public void Dispose() => AppServices.SubmissionsChanged -= OnSubmissionsChanged;
 
     private void Reload()
     {
@@ -224,7 +226,7 @@ public class ResultsViewModel : ObservableObject
                     if (Math.Abs(s.Score - recalculation) > 0.05)
                     {
                         s.Score = recalculation;
-                        try { AppServices.Submissions.UpdateSubmissionEvaluation(s); } catch { }
+                        try { AppServices.Submissions.UpdateScore(s.Id, s.Score); } catch { }
                     }
                 }
             }

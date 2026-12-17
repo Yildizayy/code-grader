@@ -165,6 +165,11 @@ public class InMemorySubmissionRepository : ISubmissionRepository
         if (isEvaluated.HasValue) item.IsEvaluated = isEvaluated.Value;
     }
 
+    public void UpdateScore(int submissionId, double score)
+    {
+        if (GetAll().FirstOrDefault(s => s.Id == submissionId) is { } s) s.Score = score;
+    }
+
     public void UpdateSubmissionEvaluation(Submission submission)
     {
         ArgumentNullException.ThrowIfNull(submission);

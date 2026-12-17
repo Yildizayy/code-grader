@@ -28,7 +28,8 @@ public partial class App : Application
         vm.LoginSucceeded += user =>
         {
             var main = new MainWindow();
-            main.DataContext = new MainViewModel(user, () => { main.Close(); ShowLogin(); });
+            // Önce giriş penceresi açılır: son pencere kapanırsa WPF uygulamayı tamamen kapatır
+            main.DataContext = new MainViewModel(user, () => { ShowLogin(); main.Close(); });
             main.Show();
             login.Close();
         };

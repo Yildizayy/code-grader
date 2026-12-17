@@ -413,6 +413,9 @@ public class ExamViewModel : ObservableObject, IDisposable
     private bool _submitted;
     private bool _disposed;
 
+    /// <summary>Cevaplar henüz teslim edilmedi: ekrandan ayrılmak onları kaybettirir.</summary>
+    public bool IsInProgress => !_submitted || IsSubmitting;
+
     public string Title => _exam.Title;
     public string StudentName => AppServices.CurrentUser?.FullName ?? "Öğrenci";
 
@@ -789,10 +792,16 @@ public class ExamViewModel : ObservableObject, IDisposable
                 {
                     IsAutoEvaluating = true;
                     SubmittingStatusMessage = "Kod soruları otomatik değerlendiriliyor...";
-                    foreach (var codingItem in pendingCodingItems)
+                    async Task EvaluateAllAsync()
                     {
-                        await codingItem.EnsureEvaluatedBeforeSubmitAsync();
+                        foreach (var codingItem in pendingCodingItems)
+                            await codingItem.EnsureEvaluatedBeforeSubmitAsync();
                     }
+
+                    // Süre bitince sunucu yalnızca 10 sn daha kabul eder: değerlendirme uzarsa beklenmez,
+                    // kodlar eğitmen bilgisayarında zaten yeniden test edilir
+                    var evaluation = EvaluateAllAsync();
+                    await (auto ? Task.WhenAny(evaluation, Task.Delay(5000)) : evaluation);
                     IsAutoEvaluating = false;
                 }
 
@@ -806,7 +815,6 @@ public class ExamViewModel : ObservableObject, IDisposable
 
             var answers = Items.Select(i => i.ToAnswer()).ToList();
         var questions = Items.Select(i => i.Question).ToList();
-        var score = AppServices.Scoring.Score(_exam, questions, answers, _exam.Weights ?? AppServices.Weights);
         var now = DateTime.Now;
 
         var submission = new Submission
@@ -816,9 +824,9 @@ public class ExamViewModel : ObservableObject, IDisposable
             StudentId = user.Id,
             StudentName = user.FullName,
             StudentNumber = user.StudentNumber,
+            StudentUsername = user.Username,
             SubmittedAt = now,
-            Answers = answers,
-            Score = score
+            Answers = answers // Puan burada hesaplanmaz: doğru cevaplar yalnızca eğitmen bilgisayarındadır
         };
 
         // Bağlantı kesilmişse önce IP girmeden UDP otomatik keşif ile yeniden bağlanmayı dene;
@@ -882,7 +890,10 @@ public class ExamViewModel : ObservableObject, IDisposable
         }
 
         // Reddedilmedikçe öğrencinin cihazında da gönderim kaydı tutulur
-        if (deliveryStatus != SubmissionDeliveryStatus.Rejected)
+        // (eğitmen aynı bilgisayardaysa sunucu bunu puanıyla birlikte zaten kaydetmiştir, üzerine yazma)
+        bool savedByLocalServer = AppServices.Submissions.GetByExam(_exam.Id)
+            .Any(s => s.StudentId == user.Id && s.SubmittedAt >= now.AddSeconds(-1));
+        if (deliveryStatus != SubmissionDeliveryStatus.Rejected && !savedByLocalServer)
         {
             try { AppServices.Submissions.Add(submission); } catch { }
         }
@@ -897,7 +908,7 @@ public class ExamViewModel : ObservableObject, IDisposable
         }
         else
         {
-            AppServices.Logs.Log($"Sınav gönderimi: [Öğrenci: {user.Username} - {user.FullName}] [Sınav: {_exam.Title}] [Tarih-Saat: {now:yyyy-MM-dd HH:mm:ss}] [Puan: {score:F1}] (Otomatik: {(auto ? "Evet" : "Hayır")}, Sunucu: Onaylandı)");
+            AppServices.Logs.Log($"Sınav gönderimi: [Öğrenci: {user.Username} - {user.FullName}] [Sınav: {_exam.Title}] [Tarih-Saat: {now:yyyy-MM-dd HH:mm:ss}] (Otomatik: {(auto ? "Evet" : "Hayır")}, Sunucu: Onaylandı)");
         }
 
         int totalQuestions = Items.Count;

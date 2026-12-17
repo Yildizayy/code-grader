@@ -40,6 +40,7 @@ public interface ISubmissionRepository
     void SetEvaluated(int submissionId, bool isEvaluated);
     void UpdateCodeEvaluation(int submissionId, int questionId, EvaluationResult evaluation, double? updatedTotalScore = null, bool? isEvaluated = null);
     void UpdateSubmissionEvaluation(Submission submission);
+    void UpdateScore(int submissionId, double score);
 }
 
 public interface ILogService

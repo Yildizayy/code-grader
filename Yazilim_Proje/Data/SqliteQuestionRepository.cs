@@ -125,8 +125,7 @@ public class SqliteQuestionRepository : IQuestionRepository
     }
 
     /// <summary>
-    /// Soruyu günceller. Şıklar değişmediyse şık satırlarına dokunulmaz (eski gönderimlerdeki
-    /// "seçilen şık" bağlantısı kaybolmasın diye). Şıklar değiştiyse yeniden yazılır.
+    /// Soruyu günceller. Şıklar yerinde güncellenir (bkz. <see cref="SyncOptions"/>).
     /// </summary>
     public void Update(Question q)
     {
@@ -152,13 +151,7 @@ public class SqliteQuestionRepository : IQuestionRepository
                 ("$et", q.ExpectedTimeComplexity), ("$es", q.ExpectedSpaceComplexity),
                 ("$psc", q.ProvideStarterCode ? 1 : 0), ("$cb", ownerId), ("$id", q.Id));
 
-            var (oldOptions, oldCorrect) = ReadOptions(conn, tx, q.Id);
-            bool sameOptions = oldCorrect == q.CorrectOptionIndex && oldOptions.SequenceEqual(q.Options);
-            if (!sameOptions)
-            {
-                Sql.Exec(conn, tx, "DELETE FROM QuestionOptions WHERE QuestionId=$id", ("$id", q.Id));
-                InsertOptions(conn, tx, q);
-            }
+            SyncOptions(conn, tx, q);
 
             Sql.Exec(conn, tx, "DELETE FROM TestCases WHERE QuestionId=$id", ("$id", q.Id));
             InsertTestCases(conn, tx, q);
@@ -266,6 +259,55 @@ public class SqliteQuestionRepository : IQuestionRepository
             Sql.Exec(conn, tx,
                 "INSERT INTO QuestionOptions (QuestionId, OptionText, IsCorrect) VALUES ($q, $t, $c)",
                 ("$q", q.Id), ("$t", q.Options[i]), ("$c", i == q.CorrectOptionIndex ? 1 : 0));
+    }
+
+    /// <summary>
+    /// Şıkları satırları silmeden günceller. Silip yeniden eklemek, eski gönderimlerdeki "seçilen şık"
+    /// bağlantısını (ON DELETE SET NULL) boşaltıp o cevapları "Boş"a çevirirdi.
+    /// Şıkların yeri değiştiyse eski cevaplar aynı METNİ göstermeye devam eder.
+    /// </summary>
+    internal static void SyncOptions(SqliteConnection conn, SqliteTransaction tx, Question q)
+    {
+        var options = q.Type == QuestionType.MultipleChoice && q.Options != null ? q.Options : new List<string>();
+
+        var old = new List<(int Id, string Text)>();
+        using (var cmd = Sql.Cmd(conn, tx, "SELECT Id, OptionText FROM QuestionOptions WHERE QuestionId=$q ORDER BY Id", ("$q", q.Id)))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) old.Add((r.GetInt32(0), r.GetString(1)));
+
+        var selected = new List<(int AnswerId, string Text)>();
+        using (var cmd = Sql.Cmd(conn, tx,
+            "SELECT a.Id, o.OptionText FROM Answers a JOIN QuestionOptions o ON o.Id = a.SelectedOptionId WHERE a.QuestionId=$q", ("$q", q.Id)))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) selected.Add((r.GetInt32(0), r.GetString(1)));
+
+        var ids = new List<int>();
+        for (int i = 0; i < options.Count; i++)
+        {
+            int correct = i == q.CorrectOptionIndex ? 1 : 0;
+            if (i < old.Count)
+            {
+                Sql.Exec(conn, tx, "UPDATE QuestionOptions SET OptionText=$t, IsCorrect=$c WHERE Id=$id",
+                    ("$t", options[i] ?? ""), ("$c", correct), ("$id", old[i].Id));
+                ids.Add(old[i].Id);
+            }
+            else
+            {
+                Sql.Exec(conn, tx, "INSERT INTO QuestionOptions (QuestionId, OptionText, IsCorrect) VALUES ($q, $t, $c)",
+                    ("$q", q.Id), ("$t", options[i] ?? ""), ("$c", correct));
+                ids.Add(Sql.LastId(conn, tx));
+            }
+        }
+
+        foreach (var (answerId, text) in selected)
+        {
+            int moved = options.IndexOf(text);
+            if (moved >= 0)
+                Sql.Exec(conn, tx, "UPDATE Answers SET SelectedOptionId=$o WHERE Id=$id", ("$o", ids[moved]), ("$id", answerId));
+        }
+
+        foreach (var (id, _) in old.Skip(options.Count))
+            Sql.Exec(conn, tx, "DELETE FROM QuestionOptions WHERE Id=$id", ("$id", id));
     }
 
     private static void InsertTestCases(SqliteConnection conn, SqliteTransaction tx, Question q)

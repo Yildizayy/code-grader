@@ -45,6 +45,7 @@ public static class DbConnectionFactory
                 cmd.ExecuteNonQuery();
             }
             EnsureSchemaColumns(conn);
+            UpgradeLegacyData(conn);
             SeedData.Run(conn);
             OwnerScope.AssignOrphans(conn);
             _initialized = true;
@@ -69,6 +70,19 @@ public static class DbConnectionFactory
         EnsureColumnExists(conn, "Submissions", "IsEvaluated", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumnExists(conn, "Answers", "FallbackAnswerKey", "TEXT NOT NULL DEFAULT ''");
         EnsureColumnExists(conn, "CodeResults", "PeakMemory", "INTEGER NULL");
+        EnsureColumnExists(conn, "CodeResults", "RunTimeMs", "INTEGER NULL");
+    }
+
+    /// <summary>Eski sürümlerden kalan kayıtları yeni alanlara taşır. Tekrar çalışması zararsızdır.</summary>
+    private static void UpgradeLegacyData(SqliteConnection conn)
+    {
+        // Tarihi kaydedilmemiş eski sınavlar her gün "bugün" sayılmasın: tarih önce ilk gönderimden,
+        // yoksa sınavın oluşturulma / yayınlanma logundan bulunur
+        Sql.Exec(conn, null,
+            "UPDATE Exams SET ExamDate = COALESCE(" +
+            "(SELECT substr(MIN(s.SubmittedAt), 1, 10) FROM Submissions s WHERE s.ExamId = Exams.Id), " +
+            "(SELECT substr(MAX(l.Time), 1, 10) FROM Logs l WHERE l.Action LIKE 'Sınav%' AND instr(l.Detail, '[ID: ' || Exams.Id || ']') = 1)) " +
+            "WHERE ExamDate IS NULL AND IsPublished = 1");
     }
 
     private static void EnsureColumnExists(SqliteConnection conn, string table, string column, string definition)

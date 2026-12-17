@@ -245,7 +245,7 @@
                     <ContentControl Style="{StaticResource NeuCard}" Padding="22,18" Margin="2,2,2,8">
                         <StackPanel>
                             <TextBlock Text="Öğrenci Bazında Sonuçlar" Style="{StaticResource NeuH2}"/>
-                            <TextBlock Text="Doğru sayısı, puan, kod testleri ve karmaşıklık uyumu" Style="{StaticResource NeuSubtitle}" FontSize="11.5" Margin="0,0,0,14"/>
+                            <TextBlock Text="Doğru sayısı, puan, kod testleri, karmaşıklık uyumu, çalışma süresi (en uzun test) ve bellek" Style="{StaticResource NeuSubtitle}" FontSize="11.5" Margin="0,0,0,14"/>
                             <ContentControl Style="{StaticResource NeuInset}" Padding="10,8" t:Neu.CornerRadius="16">
                                 <DataGrid ItemsSource="{Binding StudentRows}" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
                                           CanUserSortColumns="True" PreviewMouseWheel="ForwardMouseWheel">
@@ -255,6 +255,7 @@
                                                 <Style TargetType="TextBlock"><Setter Property="FontWeight" Value="SemiBold"/></Style>
                                             </DataGridTextColumn.ElementStyle>
                                         </DataGridTextColumn>
+                                        <DataGridTextColumn Header="Öğrenci No" Binding="{Binding StudentNumber}" Width="105"/>
                                         <DataGridTextColumn Header="Doğru" Binding="{Binding CorrectText}" Width="90" SortMemberPath="CorrectCount"/>
                                         <DataGridTextColumn Header="Puan" Binding="{Binding Score, StringFormat=0.0}" Width="80">
                                             <DataGridTextColumn.ElementStyle>
@@ -267,6 +268,7 @@
                                         <DataGridTextColumn Header="Kod Testleri" Binding="{Binding TestsText}" Width="110"/>
                                         <DataGridTextColumn Header="Zaman Karmaşıklığı" Binding="{Binding TimeText}" Width="150"/>
                                         <DataGridTextColumn Header="Yer Karmaşıklığı" Binding="{Binding SpaceText}" Width="140"/>
+                                        <DataGridTextColumn Header="Süre" Binding="{Binding RunTimeText}" Width="85" SortMemberPath="RunTimeMs"/>
                                         <DataGridTextColumn Header="Bellek" Binding="{Binding MemoryText}" Width="90" CanUserSort="False"/>
                                         <DataGridTextColumn Header="Gönderim" Binding="{Binding SubmittedAt, StringFormat=dd.MM.yyyy HH:mm}" Width="140"/>
                                     </DataGrid.Columns>

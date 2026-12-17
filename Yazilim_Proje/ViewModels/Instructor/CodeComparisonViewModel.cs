@@ -24,7 +24,11 @@ public class CodingQuestionChoice
 /// <summary>Karşılaştırma tablosunda bir öğrencinin satırı.</summary>
 public class CodeComparisonRow
 {
+    public int StudentId { get; init; }
     public string StudentName { get; init; } = "";
+    public string StudentNumber { get; init; } = "-";
+    /// <summary>Aynı adlı öğrenciler seçim kutularında numarayla ayrılır.</summary>
+    public string DisplayName => StudentNumber == "-" ? StudentName : $"{StudentName} ({StudentNumber})";
     public string Code { get; init; } = "";
     public bool HasCode => !string.IsNullOrWhiteSpace(Code);
     public string CompileText { get; init; } = "";
@@ -41,11 +45,13 @@ public class CodeComparisonRow
     public string SpaceMatchForeground { get; init; } = "#FF556275";
     public string MemoryText { get; init; } = "—";
     public long PeakMemory { get; init; }
+    public string RunTimeText { get; init; } = "—";
+    public long RunTimeMs { get; init; }
     public double Fraction { get; init; }
     public string ScoreText => $"%{Fraction * 100:0}";
-    public string Summary => $"{CompileText}  ·  Test {TestsText}  ·  ⏱ {MeasuredTime}  ·  💾 {MeasuredSpace} ({MemoryText})  ·  Puan {ScoreText}";
+    public string Summary => $"{CompileText}  ·  Test {TestsText}  ·  ⏱ {MeasuredTime}  ·  💾 {MeasuredSpace} ({MemoryText})  ·  Süre {RunTimeText}  ·  Puan {ScoreText}";
 
-    public override string ToString() => StudentName;
+    public override string ToString() => DisplayName;
 }
 
 /// <summary>
@@ -111,7 +117,7 @@ public class CodeComparisonViewModel : ObservableObject, IDisposable
         }
 
         RefreshCommand = new RelayCommand(Reload);
-        AppServices.TcpServer.SubmissionReceived += OnSubmissionReceived;
+        AppServices.SubmissionsChanged += OnSubmissionReceived;
 
         Reload();
     }
@@ -119,7 +125,7 @@ public class CodeComparisonViewModel : ObservableObject, IDisposable
     private void OnSubmissionReceived(Submission _) =>
         Application.Current?.Dispatcher?.InvokeAsync(BuildRows);
 
-    public void Dispose() => AppServices.TcpServer.SubmissionReceived -= OnSubmissionReceived;
+    public void Dispose() => AppServices.SubmissionsChanged -= OnSubmissionReceived;
 
     private void Reload()
     {
@@ -165,7 +171,7 @@ public class CodeComparisonViewModel : ObservableObject, IDisposable
 
     private void BuildRows()
     {
-        string? leftName = LeftRow?.StudentName, rightName = RightRow?.StudentName;
+        int? leftId = LeftRow?.StudentId, rightId = RightRow?.StudentId;
         Rows.Clear();
 
         var exam = SelectedExam;
@@ -178,7 +184,9 @@ public class CodeComparisonViewModel : ObservableObject, IDisposable
                 var o = ExamAnalysis.Evaluate(q, a, exam.Weights);
                 return new CodeComparisonRow
                 {
+                    StudentId = s.StudentId,
                     StudentName = s.StudentName,
+                    StudentNumber = s.DisplayStudentNumber,
                     Code = a?.Code?.Trim() ?? "",
                     CompileText = o.IsEmpty ? "Kod yok" : !o.HasEvaluation ? "Çalıştırılmadı" : (o.Compiled ? "✓ Derlendi" : "✗ Hata"),
                     CompileForeground = !o.HasEvaluation ? "#FF556275" : (o.Compiled ? "#FF1E8A4F" : "#FFC73B3B"),
@@ -194,6 +202,8 @@ public class CodeComparisonViewModel : ObservableObject, IDisposable
                     SpaceMatchForeground = ExamAnalysis.MatchForeground(o.SpaceMatch),
                     MemoryText = ExamAnalysis.DisplayMemory(o.PeakMemory),
                     PeakMemory = o.PeakMemory ?? 0,
+                    RunTimeText = ExamAnalysis.DisplayRunTime(o.RunTimeMs),
+                    RunTimeMs = o.RunTimeMs ?? -1,
                     Fraction = o.Fraction
                 };
             })
@@ -203,8 +213,8 @@ public class CodeComparisonViewModel : ObservableObject, IDisposable
             foreach (var r in built) Rows.Add(r);
         }
 
-        LeftRow = Rows.FirstOrDefault(r => r.StudentName == leftName) ?? Rows.ElementAtOrDefault(0);
-        RightRow = Rows.FirstOrDefault(r => r.StudentName == rightName) ?? Rows.ElementAtOrDefault(1) ?? Rows.ElementAtOrDefault(0);
+        LeftRow = Rows.FirstOrDefault(r => r.StudentId == leftId) ?? Rows.ElementAtOrDefault(0);
+        RightRow = Rows.FirstOrDefault(r => r.StudentId == rightId) ?? Rows.ElementAtOrDefault(1) ?? Rows.ElementAtOrDefault(0);
         if (ReferenceEquals(LeftRow, RightRow)) RightRow = Rows.FirstOrDefault(r => !ReferenceEquals(r, LeftRow)) ?? LeftRow;
 
         int compiled = Rows.Count(r => r.CompileText.StartsWith("✓"));

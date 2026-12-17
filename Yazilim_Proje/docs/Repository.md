@@ -51,7 +51,7 @@ Her bağlantıda `PRAGMA foreign_keys=ON`, `journal_mode=WAL` ve `busy_timeout=5
 
 ## Henüz SQLite olmayanlar
 
-`Auth` (giriş) ve `Logs` hâlâ `InMemory`. Bunlar sonraki adımda (Hafta 2–4) geçecek; kullanıcı Id'leri veritabanındaki ile aynı (1 = hoca, 2 = ogrenci) olduğu için gönderimler şimdiden çalışır.
+`Auth` (giriş) ve `Logs` da SQLite kullanır: `SqliteAuthService` ve `SqliteLogService`.
 
 ## Dosyalar
 

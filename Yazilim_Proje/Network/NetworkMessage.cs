@@ -20,7 +20,9 @@ public enum NetworkMessageType
     SureSenkronize,   // 6: Sunucu -> İstemci (Sunucu tarafı kesin kalan süre senkronizasyonu)
     SinavBitir,          // 7: Sunucu -> İstemci (Süre doldu veya eğitmen sınavı sonlandırdı -> otomatik teslim)
     KodSonucuGonder,     // 8: İstemci -> Sunucu (C kodu derleme/test ve karmaşıklık ara/sonuç bildirimi)
-    KullaniciSenkronize  // 9: İstemci -> Sunucu (Yeni kayıt olan / giriş yapan kullanıcı profilini sunucu Users tablosuna aktarır)
+    KullaniciSenkronize, // 9: İstemci -> Sunucu (Yeni kayıt olan / giriş yapan kullanıcı profilini sunucu Users tablosuna aktarır)
+    GirisIstegi,         // 10: İstemci -> Sunucu (Bu bilgisayarda hesabı olmayan öğrencinin girişi, Payload = LoginRequestDto JSON)
+    GirisYaniti          // 11: Sunucu -> İstemci (Payload = LoginResponseDto JSON)
 }
 
 public enum ClientConnectionState
@@ -164,6 +166,26 @@ public class StudentIdentityDto
     public string FullName { get; set; } = "";
     public string StudentNumber { get; set; } = "";
     public string Username { get; set; } = "";
+
+    /// <summary>Çalışan uygulamanın kimliği: aynı uygulamanın yeniden bağlandığını anlamak için.</summary>
+    public string ClientId { get; set; } = "";
+}
+
+/// <summary>
+/// İki adımlı giriş: önce yalnızca kullanıcı adı gönderilir ve tuz alınır, sonra o tuzla üretilen özet
+/// gönderilir. Şifrenin kendisi ağa hiç çıkmaz.
+/// </summary>
+public class LoginRequestDto
+{
+    public string Username { get; set; } = "";
+    public string PasswordHash { get; set; } = "";
+}
+
+public class LoginResponseDto
+{
+    public string Salt { get; set; } = "";
+    public bool Success { get; set; }
+    public UserSyncDto? User { get; set; }
 }
 
 public class UserSyncDto
@@ -175,6 +197,7 @@ public class UserSyncDto
     public string StudentNumber { get; set; } = "";
     public UserRole Role { get; set; } = UserRole.Student;
     public string PasswordHash { get; set; } = "";
+    public string PasswordSalt { get; set; } = "";
 }
 
 public class TimeSyncDto

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 using ProgLab.Models;
 using ProgLab.Services;
@@ -21,6 +22,8 @@ public class SqliteSubmissionRepository : ISubmissionRepository
             ? Load("WHERE s.ExamId IN (SELECT Id FROM Exams WHERE CreatedBy = $me)", ("$me", me))
             : Load("");
 
+    public Submission? GetById(int id) => Load("WHERE s.Id = $i", ("$i", id)).FirstOrDefault();
+
     public IReadOnlyList<Submission> GetByExam(int examId) => Load("WHERE s.ExamId = $e", ("$e", examId));
 
     /// <summary>
@@ -35,7 +38,7 @@ public class SqliteSubmissionRepository : ISubmissionRepository
             using var tx = conn.BeginTransaction();
 
             // Uzak istemciden gelen gönderimde öğrenci veya sınav yerel DB'de henüz yoksa FK hatasını önlemek için önce kaydı garantiye al
-            s.StudentId = EnsureStudentExists(conn, tx, s.StudentId, s.StudentName, s.StudentNumber);
+            s.StudentId = EnsureStudentExists(conn, tx, s);
             s.ExamId = EnsureExamExists(conn, tx, s.ExamId);
 
             Sql.Exec(conn, tx, "DELETE FROM Submissions WHERE ExamId=$e AND StudentId=$u",
@@ -162,6 +165,23 @@ public class SqliteSubmissionRepository : ISubmissionRepository
         }
     }
 
+    /// <summary>Yalnızca toplam puanı günceller; kod sonuçlarına dokunmaz.</summary>
+    public void UpdateScore(int submissionId, double score)
+    {
+        lock (DbConnectionFactory.SyncRoot)
+        {
+            using var conn = DbConnectionFactory.Open();
+            Sql.Exec(conn, null, "UPDATE Submissions SET TotalScore = $sc WHERE Id = $id", ("$sc", score), ("$id", submissionId));
+        }
+    }
+
+    /// <summary>Süre sütunu eklenmeden önceki kayıtlarda süre yalnızca çıktı metninde durur: "Test #1: GEÇTİ (12 ms, ...".</summary>
+    private static long? ReadRunTimeFromOutput(string compilerOutput)
+    {
+        var times = Regex.Matches(compilerOutput, @"^Test #\d+: [^(\r\n]*\((\d{1,9}) ms", RegexOptions.Multiline);
+        return times.Count == 0 ? null : times.Max(m => long.Parse(m.Groups[1].Value));
+    }
+
     private static void EnsureSubmissionRecordExists(SqliteConnection conn, SqliteTransaction tx, int submissionId)
     {
         if (Sql.Scalar(conn, tx, "SELECT Id FROM Submissions WHERE Id = $id", ("$id", submissionId)) == null)
@@ -186,12 +206,12 @@ public class SqliteSubmissionRepository : ISubmissionRepository
     private static void UpsertCodeResult(SqliteConnection conn, SqliteTransaction tx, int answerId, EvaluationResult ev)
     {
         Sql.Exec(conn, tx,
-            "INSERT INTO CodeResults (AnswerId, Compiled, PassedTests, TotalTests, TimeComplexity, SpaceComplexity, PeakMemory, CompilerOutput) " +
-            "VALUES ($a, $c, $p, $t, $tc, $sc, $pm, $o) " +
+            "INSERT INTO CodeResults (AnswerId, Compiled, PassedTests, TotalTests, TimeComplexity, SpaceComplexity, PeakMemory, RunTimeMs, CompilerOutput) " +
+            "VALUES ($a, $c, $p, $t, $tc, $sc, $pm, $rt, $o) " +
             "ON CONFLICT(AnswerId) DO UPDATE SET " +
             "Compiled = excluded.Compiled, PassedTests = excluded.PassedTests, TotalTests = excluded.TotalTests, " +
             "TimeComplexity = excluded.TimeComplexity, SpaceComplexity = excluded.SpaceComplexity, " +
-            "PeakMemory = excluded.PeakMemory, CompilerOutput = excluded.CompilerOutput",
+            "PeakMemory = excluded.PeakMemory, RunTimeMs = excluded.RunTimeMs, CompilerOutput = excluded.CompilerOutput",
             ("$a", answerId),
             ("$c", ev.Compiled ? 1 : 0),
             ("$p", ev.PassedTests),
@@ -199,64 +219,50 @@ public class SqliteSubmissionRepository : ISubmissionRepository
             ("$tc", ev.Complexity?.Time ?? "?"),
             ("$sc", ev.Complexity?.Space ?? "?"),
             ("$pm", (object?)ev.PeakMemory),
+            ("$rt", (object?)ev.RunTimeMs),
             ("$o", ev.CompilerOutput ?? ""));
     }
 
-    private static int EnsureStudentExists(SqliteConnection conn, SqliteTransaction tx, int studentId, string? studentName, string? studentNumber)
+    /// <summary>Ağdaki öğrencinin bu bilgisayardaki kullanıcı Id'si; kaydı yoksa null.</summary>
+    public static int? FindLocalStudentId(string? username, string? studentNumber, string? fullName)
     {
-        string cleanName = (studentName ?? "").Trim();
-        string? cleanNumber = string.IsNullOrWhiteSpace(studentNumber) ? null : studentNumber.Trim();
-
-        if (!string.IsNullOrEmpty(cleanName))
+        lock (DbConnectionFactory.SyncRoot)
         {
-            // Önce aynı Id ve aynı isme sahip kullanıcı var mı kontrol et
-            var exactMatch = Sql.Scalar(conn, tx,
-                "SELECT Id FROM Users WHERE Id=$id AND lower(FullName)=lower($fn)",
-                ("$id", studentId), ("$fn", cleanName));
-            if (exactMatch != null)
-            {
-                int matchedId = Convert.ToInt32(exactMatch);
-                UpdateMissingStudentNumber(conn, tx, matchedId, cleanNumber);
-                return matchedId;
-            }
-
-            // İsimle eşleşen öğrenci var mı kontrol et
-            var byName = Sql.Scalar(conn, tx,
-                "SELECT Id FROM Users WHERE lower(FullName)=lower($fn) ORDER BY Id LIMIT 1",
-                ("$fn", cleanName));
-            if (byName != null)
-            {
-                int matchedId = Convert.ToInt32(byName);
-                UpdateMissingStudentNumber(conn, tx, matchedId, cleanNumber);
-                return matchedId;
-            }
-
-            // Yoksa ağdan gelen bu öğrenciyi yerel Users tablosuna ekle
-            string uniqueUsername = $"ag_ogrenci_{Guid.NewGuid():N}"[..20];
-            Sql.Exec(conn, tx,
-                "INSERT INTO Users (Username, PasswordHash, Salt, FullName, Role, ClassName) VALUES ($u, '', '', $fn, $r, $cn)",
-                ("$u", uniqueUsername), ("$fn", cleanName), ("$r", (int)UserRole.Student), ("$cn", cleanNumber));
-            return Sql.LastId(conn, tx);
+            using var conn = DbConnectionFactory.Open();
+            return StudentDirectory.Find(conn, null, username, studentNumber, fullName);
         }
-
-        // İsim boşsa sadece Id kontrolü yap
-        var byId = Sql.Scalar(conn, tx, "SELECT Id FROM Users WHERE Id=$id", ("$id", studentId));
-        if (byId != null)
-            return Convert.ToInt32(byId);
-
-        string fallbackUsername = $"ag_ogrenci_{Guid.NewGuid():N}"[..20];
-        Sql.Exec(conn, tx,
-            "INSERT INTO Users (Username, PasswordHash, Salt, FullName, Role, ClassName) VALUES ($u, '', '', $fn, $r, $cn)",
-            ("$u", fallbackUsername), ("$fn", $"Öğrenci #{studentId}"), ("$r", (int)UserRole.Student), ("$cn", cleanNumber));
-        return Sql.LastId(conn, tx);
     }
 
-    private static void UpdateMissingStudentNumber(SqliteConnection conn, SqliteTransaction tx, int userId, string? studentNumber)
+    /// <summary>
+    /// Gönderimin sahibini yerel Users tablosunda bulur, yoksa ekler. Ağdan gelen StudentId başka bir
+    /// bilgisayarın Id'si olduğu için yalnızca başka hiçbir kimlik bilgisi yoksa kullanılır.
+    /// </summary>
+    private static int EnsureStudentExists(SqliteConnection conn, SqliteTransaction tx, Submission s)
     {
-        if (string.IsNullOrWhiteSpace(studentNumber)) return;
+        string name = (s.StudentName ?? "").Trim();
+        string? number = string.IsNullOrWhiteSpace(s.StudentNumber) ? null : s.StudentNumber.Trim();
+
+        int? id = StudentDirectory.Find(conn, tx, s.StudentUsername, number, name);
+        if (id == null && name == "" && string.IsNullOrWhiteSpace(s.StudentUsername))
+        {
+            var byId = Sql.Scalar(conn, tx, "SELECT Id FROM Users WHERE Id=$id", ("$id", s.StudentId));
+            if (byId != null) id = Convert.ToInt32(byId);
+        }
+
+        if (id is { } found)
+        {
+            Sql.Exec(conn, tx,
+                "UPDATE Users SET ClassName = CASE WHEN COALESCE(ClassName, '') = '' THEN $cn ELSE ClassName END WHERE Id = $id",
+                ("$cn", number), ("$id", found));
+            return found;
+        }
+
         Sql.Exec(conn, tx,
-            "UPDATE Users SET ClassName = $cn WHERE Id = $id AND (ClassName IS NULL OR trim(ClassName) = '')",
-            ("$cn", studentNumber), ("$id", userId));
+            "INSERT INTO Users (Username, PasswordHash, Salt, FullName, Role, ClassName) VALUES ($u, '', '', $fn, $r, $cn)",
+            ("$u", StudentDirectory.FreeUsername(conn, tx, s.StudentUsername, number)),
+            ("$fn", name != "" ? name : $"Öğrenci #{s.StudentId}"),
+            ("$r", (int)UserRole.Student), ("$cn", number));
+        return Sql.LastId(conn, tx);
     }
 
     private static int EnsureExamExists(SqliteConnection conn, SqliteTransaction tx, int examId)
@@ -325,7 +331,7 @@ public class SqliteSubmissionRepository : ISubmissionRepository
             var byId = new Dictionary<int, Submission>();
 
             using (var cmd = Sql.Cmd(conn, null,
-                "SELECT s.Id, s.ExamId, s.StudentId, u.FullName, COALESCE(u.ClassName, ''), s.SubmittedAt, s.TotalScore, COALESCE(s.IsEvaluated, 0) " +
+                "SELECT s.Id, s.ExamId, s.StudentId, u.FullName, COALESCE(u.ClassName, ''), s.SubmittedAt, s.TotalScore, COALESCE(s.IsEvaluated, 0), u.Username " +
                 $"FROM Submissions s JOIN Users u ON u.Id = s.StudentId {where} ORDER BY s.SubmittedAt, s.Id", ps))
             using (var r = cmd.ExecuteReader())
             {
@@ -338,7 +344,8 @@ public class SqliteSubmissionRepository : ISubmissionRepository
                         StudentNumber = r.GetString(4),
                         SubmittedAt = DbConnectionFactory.FromDb(r.GetString(5)),
                         Score = r.GetDouble(6),
-                        IsEvaluated = r.GetInt32(7) != 0
+                        IsEvaluated = r.GetInt32(7) != 0,
+                        StudentUsername = r.GetString(8)
                     };
                     list.Add(sub);
                     byId[sub.Id] = sub;
@@ -351,7 +358,7 @@ public class SqliteSubmissionRepository : ISubmissionRepository
                 "  CASE WHEN a.SelectedOptionId IS NULL THEN -1 ELSE " +
                 "    (SELECT COUNT(*) FROM QuestionOptions o WHERE o.QuestionId = a.QuestionId AND o.Id < a.SelectedOptionId) END, " +
                 "  cr.AnswerId, cr.Compiled, cr.PassedTests, cr.TotalTests, cr.TimeComplexity, cr.SpaceComplexity, cr.PeakMemory, cr.CompilerOutput, " +
-                "  COALESCE(a.FallbackAnswerKey, '') " +
+                "  COALESCE(a.FallbackAnswerKey, ''), cr.RunTimeMs " +
                 "FROM Answers a LEFT JOIN CodeResults cr ON cr.AnswerId = a.Id " +
                 $"WHERE a.SubmissionId IN (SELECT s.Id FROM Submissions s {where}) ORDER BY a.Id", ps))
             using (var r = cmd.ExecuteReader())
@@ -373,7 +380,8 @@ public class SqliteSubmissionRepository : ISubmissionRepository
                             TotalTests = r.GetInt32(8),
                             Complexity = new ComplexityResult { Time = r.GetString(9), Space = r.GetString(10) },
                             PeakMemory = r.IsDBNull(11) ? null : r.GetInt64(11),
-                            CompilerOutput = r.GetString(12)
+                            CompilerOutput = r.GetString(12),
+                            RunTimeMs = r.IsDBNull(14) ? ReadRunTimeFromOutput(r.GetString(12)) : r.GetInt64(14)
                         };
                     }
                     byId[r.GetInt32(0)].Answers.Add(answer);

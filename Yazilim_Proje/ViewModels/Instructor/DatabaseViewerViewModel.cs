@@ -114,7 +114,7 @@ public class DatabaseViewerViewModel : ObservableObject, IDisposable
         ReloadAll();
 
         AppServices.TcpServer.UserSynced += OnRemoteDataChanged;
-        AppServices.TcpServer.SubmissionReceived += OnSubmissionReceived;
+        AppServices.SubmissionsChanged += OnSubmissionReceived;
     }
 
     private void OnRemoteDataChanged(UserSyncDto _) =>
@@ -129,7 +129,7 @@ public class DatabaseViewerViewModel : ObservableObject, IDisposable
         _disposed = true;
 
         AppServices.TcpServer.UserSynced -= OnRemoteDataChanged;
-        AppServices.TcpServer.SubmissionReceived -= OnSubmissionReceived;
+        AppServices.SubmissionsChanged -= OnSubmissionReceived;
     }
 
     private void ReloadAll()

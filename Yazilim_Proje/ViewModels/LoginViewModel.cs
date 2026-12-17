@@ -151,7 +151,7 @@ public class LoginViewModel : ObservableObject
         SelectStudentRoleCommand = new RelayCommand(() => SelectedRole = UserRole.Student);
         SelectInstructorRoleCommand = new RelayCommand(() => SelectedRole = UserRole.Instructor);
 
-        LoginCommand = new RelayCommand(DoLogin);
+        LoginCommand = new RelayCommand(async () => await DoLoginAsync());
         RegisterCommand = new RelayCommand(DoRegister);
         ResetPasswordCommand = new RelayCommand(DoResetPassword);
         SwitchToRegisterCommand = new RelayCommand(() =>
@@ -195,7 +195,17 @@ public class LoginViewModel : ObservableObject
         OnPropertyChanged(nameof(InstructorTabForeground));
     }
 
-    private void DoLogin()
+    private bool _isLoggingIn;
+
+    private async Task DoLoginAsync()
+    {
+        if (_isLoggingIn) return;
+        _isLoggingIn = true;
+        try { await LoginCoreAsync(); }
+        finally { _isLoggingIn = false; }
+    }
+
+    private async Task LoginCoreAsync()
     {
         Error = "";
         Info = "";
@@ -219,7 +229,20 @@ public class LoginViewModel : ObservableObject
             return;
         }
 
-        var user = AppServices.Auth.Login(Username.Trim(), Password);
+        string username = Username.Trim(), password = Password;
+        var user = AppServices.Auth.Login(username, password);
+
+        // Hesap bu bilgisayarda yoksa öğrenci onu başka bir bilgisayarda açmış olabilir: eğitmen sunucusuna sor
+        if (user == null && SelectedRole == UserRole.Student &&
+            string.IsNullOrEmpty(SqliteAuthService.GetUserSyncDtoByUsername(username)?.PasswordSalt))
+        {
+            Info = "Hesap bu bilgisayarda yok, eğitmen sunucusunda aranıyor...";
+            bool imported = await AppServices.TcpClient.TryImportAccountAsync(username, password);
+            Info = "";
+            if (imported)
+                user = AppServices.Auth.Login(username, password);
+        }
+
         if (user == null)
         {
             _failedAttempts++;

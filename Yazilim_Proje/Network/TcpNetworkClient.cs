@@ -18,6 +18,8 @@ public class TcpNetworkClient : INetworkClient, IDisposable
     private const int PingIntervalMs = 5000;
     private const int ServerTimeoutMs = 20000; // Sunucudan bu kadar süre ses gelmezse kopmuş say
 
+    private static readonly string ClientId = Guid.NewGuid().ToString("N");
+
     private TcpClient? _client;
     private StreamWriter? _writer;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
@@ -322,7 +324,8 @@ public class TcpNetworkClient : INetworkClient, IDisposable
                 StudentId = u.Id,
                 FullName = u.FullName,
                 StudentNumber = u.StudentNumber,
-                Username = u.Username
+                Username = u.Username,
+                ClientId = ClientId
             };
 
             await SendAsync(NetworkProtocol.CreateMessage(NetworkMessageType.OgrenciTanit, identity)).ConfigureAwait(false);
@@ -395,41 +398,14 @@ public class TcpNetworkClient : INetworkClient, IDisposable
             }
         }
 
-        string targetIp = _ip;
-        int targetPort = _port > 0 ? _port : AppServices.DefaultPort;
-
-        if (string.IsNullOrWhiteSpace(targetIp))
-        {
-            try
-            {
-                using var discoverCts = new CancellationTokenSource(1500);
-                var discovered = await LanServerDiscovery.DiscoverAsync(
-                    AppServices.DiscoveryPort,
-                    TimeSpan.FromMilliseconds(1400),
-                    discoverCts.Token).ConfigureAwait(false);
-
-                if (discovered != null)
-                {
-                    targetIp = discovered.Host;
-                    targetPort = discovered.TcpPort;
-                    _ip = targetIp;
-                    _port = targetPort;
-                }
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        if (string.IsNullOrWhiteSpace(targetIp))
+        if (await FindServerAsync().ConfigureAwait(false) is not { } server)
             return false;
 
         try
         {
             using var tempClient = new TcpClient();
             using var timeoutCts = new CancellationTokenSource(2500);
-            await tempClient.ConnectAsync(targetIp, targetPort, timeoutCts.Token).ConfigureAwait(false);
+            await tempClient.ConnectAsync(server.Host, server.Port, timeoutCts.Token).ConfigureAwait(false);
             tempClient.NoDelay = true;
 
             using var writer = new StreamWriter(tempClient.GetStream(), Utf8NoBom, StreamBufferSize, leaveOpen: false)
@@ -440,6 +416,78 @@ public class TcpNetworkClient : INetworkClient, IDisposable
             await writer.WriteLineAsync(line.AsMemory(), timeoutCts.Token).ConfigureAwait(false);
             await writer.FlushAsync(timeoutCts.Token).ConfigureAwait(false);
             return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Bilinen son sunucu adresi; yoksa kısa bir UDP keşfi yapar.</summary>
+    private async Task<(string Host, int Port)?> FindServerAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(_ip))
+            return (_ip, _port > 0 ? _port : AppServices.DefaultPort);
+
+        try
+        {
+            using var discoverCts = new CancellationTokenSource(1500);
+            var discovered = await LanServerDiscovery.DiscoverAsync(
+                AppServices.DiscoveryPort,
+                TimeSpan.FromMilliseconds(1400),
+                discoverCts.Token).ConfigureAwait(false);
+            if (discovered == null)
+                return null;
+
+            _ip = discovered.Host;
+            _port = discovered.TcpPort;
+            return (_ip, _port);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Hesabını başka bir bilgisayarda açmış öğrencinin girişini eğitmen sunucusunda doğrular ve hesabı
+    /// bu bilgisayara kaydeder; ardından normal yerel giriş yapılabilir.
+    /// </summary>
+    public async Task<bool> TryImportAccountAsync(string username, string password)
+    {
+        if (await FindServerAsync().ConfigureAwait(false) is not { } server)
+            return false;
+
+        try
+        {
+            using var tempClient = new TcpClient();
+            using var cts = new CancellationTokenSource(5000);
+            await tempClient.ConnectAsync(server.Host, server.Port, cts.Token).ConfigureAwait(false);
+
+            using var writer = new StreamWriter(tempClient.GetStream(), Utf8NoBom, StreamBufferSize, leaveOpen: true) { AutoFlush = true };
+            using var reader = new StreamReader(tempClient.GetStream(), Utf8NoBom, false, StreamBufferSize, leaveOpen: true);
+
+            async Task<LoginResponseDto?> Ask(string hash)
+            {
+                string line = NetworkProtocol.SerializeLine(NetworkMessageType.GirisIstegi,
+                    new LoginRequestDto { Username = username.Trim(), PasswordHash = hash });
+                await writer.WriteLineAsync(line.AsMemory(), cts.Token).ConfigureAwait(false);
+
+                // Sunucu yeni bağlantıya önce yayındaki sınavları yollar; yanıta kadar olanları atla
+                while (await reader.ReadLineAsync(cts.Token).ConfigureAwait(false) is { } reply)
+                {
+                    if (NetworkProtocol.TryDeserializeAndVerify(reply, out var msg, out _) && msg!.Type == NetworkMessageType.GirisYaniti)
+                        return NetworkProtocol.DeserializePayload<LoginResponseDto>(msg.Payload);
+                }
+                return null;
+            }
+
+            var challenge = await Ask("").ConfigureAwait(false);
+            if (string.IsNullOrEmpty(challenge?.Salt))
+                return false;
+
+            var result = await Ask(PasswordHasher.HashWithSalt(password, challenge.Salt)).ConfigureAwait(false);
+            return result is { Success: true, User: not null } && SqliteAuthService.UpsertSyncedUser(result.User);
         }
         catch
         {

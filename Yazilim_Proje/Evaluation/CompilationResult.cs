@@ -33,6 +33,9 @@ public sealed record CompilationResult
         init => _compilerOutput = value ?? string.Empty;
     }
 
+    /// <summary>Program kısıtlı (düşük bütünlük) klasörde üretildiyse <c>true</c>; bkz. <see cref="SandboxFolder"/>.</summary>
+    public bool IsSandboxed { get; init; }
+
     /// <summary>Derleme işlemi zaman aşımına uğradıysa <c>true</c>.</summary>
     public bool TimedOut { get; init; }
 

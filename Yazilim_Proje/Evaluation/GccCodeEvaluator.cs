@@ -19,17 +19,22 @@ public sealed class GccCodeEvaluator : ICodeEvaluator
     private readonly GccCompilerService _compiler;
     private readonly ProcessRunner _runner;
     private readonly ComplexityAnalyzer _complexityAnalyzer;
+    private readonly GrowthAnalyzer _growthAnalyzer;
     private readonly int _testTimeoutMs;
+    private readonly bool _requireSandbox;
 
     public GccCodeEvaluator(
         GccCompilerService? compiler = null,
         ProcessRunner? runner = null,
         ComplexityAnalyzer? complexityAnalyzer = null,
-        int testTimeoutMs = ProcessRunner.DefaultTimeoutMs)
+        int testTimeoutMs = ProcessRunner.DefaultTimeoutMs,
+        bool requireSandbox = false)
     {
+        _requireSandbox = requireSandbox;
         _compiler = compiler ?? new GccCompilerService();
         _runner = runner ?? new ProcessRunner();
         _complexityAnalyzer = complexityAnalyzer ?? new ComplexityAnalyzer();
+        _growthAnalyzer = new GrowthAnalyzer(_runner);
         _testTimeoutMs = testTimeoutMs > 0 ? testTimeoutMs : ProcessRunner.DefaultTimeoutMs;
     }
 
@@ -89,6 +94,9 @@ public sealed class GccCodeEvaluator : ICodeEvaluator
                 };
             }
 
+            if (_requireSandbox && !compileResult.IsSandboxed)
+                throw new InvalidOperationException("Kısıtlı çalıştırma ortamı kurulamadığı için öğrenci kodu çalıştırılmadı.");
+
             var runResults = new List<TestCaseRunResult>(testCases.Count);
             for (int i = 0; i < testCases.Count; i++)
             {
@@ -107,9 +115,17 @@ public sealed class GccCodeEvaluator : ICodeEvaluator
                 runResults.Add(runResult);
             }
 
-            ComplexityAnalysisReport analysis = _complexityAnalyzer.Analyze(cCode, testCases, runResults);
-
             int passedTests = runResults.Count(r => r.Passed);
+
+            // Hiçbir testi geçemeyen kodda (sonsuz döngü vb.) büyüme ölçmenin anlamı yok
+            GrowthReport growth = GrowthReport.None;
+            if (passedTests > 0 &&
+                await _compiler.CompileForMeasurementAsync(compileResult.WorkingDirectory, cancellationToken).ConfigureAwait(false) is { } measuredExe)
+            {
+                growth = await _growthAnalyzer.MeasureAsync(measuredExe, compileResult.WorkingDirectory, testCases, cancellationToken).ConfigureAwait(false);
+            }
+
+            ComplexityAnalysisReport analysis = _complexityAnalyzer.Analyze(cCode, runResults, growth);
             string summaryOutput = BuildSummaryOutput(compileResult, runResults, analysis);
 
             return new EvaluationResult
@@ -123,7 +139,8 @@ public sealed class GccCodeEvaluator : ICodeEvaluator
                     Time = analysis.Complexity.Time ?? ComplexityAnalyzer.Unknown,
                     Space = analysis.Complexity.Space ?? ComplexityAnalyzer.Unknown
                 },
-                PeakMemory = analysis.PeakMemoryBytes
+                PeakMemory = analysis.PeakMemoryBytes,
+                RunTimeMs = runResults.Count == 0 ? null : runResults.Max(r => r.ElapsedMs)
             };
         }
         finally

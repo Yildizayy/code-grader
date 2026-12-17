@@ -111,7 +111,7 @@ public class ScoringService : IScoringService
 
         return question.Type switch
         {
-            QuestionType.MultipleChoice => answer.SelectedOptionIndex == question.CorrectOptionIndex ? 1.0 : 0.0,
+            QuestionType.MultipleChoice => answer.SelectedOptionIndex >= 0 && answer.SelectedOptionIndex == question.CorrectOptionIndex ? 1.0 : 0.0,
             QuestionType.Classic => CalculateClassicScoreStatic(
                 answer.Text,
                 !string.IsNullOrWhiteSpace(question.AnswerKey) ? question.AnswerKey : (answer.AnswerKey ?? "")),
@@ -129,7 +129,8 @@ public class ScoringService : IScoringService
 
     /// <summary>
     /// Kodlama sorusunda derleme, test başarısı ve zaman/bellek karmaşıklığı bileşenlerinden
-    /// 0.0 - 1.0 aralığında puan oranı hesaplar. Test senaryosu yoksa (totalTests &lt;= 0) test oranı 0.0 döner.
+    /// 0.0 - 1.0 aralığında puan oranı hesaplar. Karmaşıklık puanı geçen test oranıyla
+    /// çarpılır: yanlış sonuç üreten kod "hızlı" diye puan alamaz. Test senaryosu yoksa test oranı 0.0 döner.
     /// </summary>
     public static double CalculateCodingScore(Question question, EvaluationResult? evaluation, ScoreWeights? weights = null)
     {
@@ -152,7 +153,8 @@ public class ScoringService : IScoringService
         double time = AreComplexitiesEqual(evaluation.Complexity?.Time, question.ExpectedTimeComplexity) ? 1.0 : 0.0;
         double space = AreComplexitiesEqual(evaluation.Complexity?.Space, question.ExpectedSpaceComplexity) ? 1.0 : 0.0;
 
-        return Math.Clamp((w.TestCases * tests + w.TimeComplexity * time + w.SpaceComplexity * space) / wSum, 0.0, 1.0);
+        double correctness = totalTests <= 0 ? 1.0 : tests;
+        return Math.Clamp((w.TestCases * tests + (w.TimeComplexity * time + w.SpaceComplexity * space) * correctness) / wSum, 0.0, 1.0);
     }
 
     /// <summary>

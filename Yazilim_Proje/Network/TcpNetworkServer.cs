@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using ProgLab.Data;
@@ -32,6 +33,9 @@ internal sealed class ClientConnection
     public string FullName { get; set; } = "";
     public string StudentNumber { get; set; } = "";
     public string Username { get; set; } = "";
+    public string ClientId { get; set; } = "";
+    public string IpAddress { get; } = "";
+    public int FailedLogins { get; set; }
     public DateTime ConnectedAt { get; } = DateTime.Now;
     public bool HasSubmitted { get; set; }
 
@@ -45,6 +49,9 @@ internal sealed class ClientConnection
 
         try { Endpoint = client.Client.RemoteEndPoint?.ToString() ?? "?"; }
         catch { Endpoint = "?"; }
+
+        try { IpAddress = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? ""; }
+        catch { /* soket hemen kapandıysa adres boş kalır */ }
     }
 
     public long LastSeenTick => Volatile.Read(ref _lastSeenTick);
@@ -352,7 +359,42 @@ public class TcpNetworkServer : INetworkServer, IDisposable
             case NetworkMessageType.KullaniciSenkronize:
                 HandleUserSync(conn, message.Payload);
                 break;
+
+            case NetworkMessageType.GirisIstegi:
+                await HandleLoginAsync(conn, message.Payload).ConfigureAwait(false);
+                break;
         }
+    }
+
+    /// <summary>Başka bir bilgisayardan giriş yapmak isteyen öğrencinin hesabını doğrular (bkz. <see cref="LoginRequestDto"/>).</summary>
+    private async Task HandleLoginAsync(ClientConnection conn, string payload)
+    {
+        const int maxFailures = 5;
+        var request = NetworkProtocol.DeserializePayload<LoginRequestDto>(payload);
+        var account = request == null ? null : SqliteAuthService.GetUserSyncDtoByUsername(request.Username);
+
+        var response = new LoginResponseDto();
+        if (account is { Role: UserRole.Student } && account.PasswordSalt != "" && conn.FailedLogins < maxFailures)
+        {
+            if (string.IsNullOrEmpty(request!.PasswordHash))
+            {
+                response.Salt = account.PasswordSalt;
+            }
+            else if (CryptographicOperations.FixedTimeEquals(
+                         Encoding.UTF8.GetBytes(request.PasswordHash), Encoding.UTF8.GetBytes(account.PasswordHash)))
+            {
+                response.Success = true;
+                response.User = account;
+                AppServices.Logs.Log($"Öğrenci hesabı başka bir bilgisayardan giriş için doğrulandı: {account.Username} ({conn.IpAddress})");
+            }
+            else
+            {
+                conn.FailedLogins++;
+                AppServices.Logs.Log($"Ağ üzerinden başarısız giriş denemesi: '{account.Username}' ({conn.IpAddress})");
+            }
+        }
+
+        await SendToClientSafeAsync(conn, NetworkProtocol.SerializeLine(NetworkMessageType.GirisYaniti, response)).ConfigureAwait(false);
     }
 
     private void HandleUserSync(ClientConnection conn, string payload)
@@ -371,8 +413,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
                 if (string.IsNullOrWhiteSpace(conn.Username) && !string.IsNullOrWhiteSpace(dto.Username))
                     conn.Username = dto.Username.Trim();
 
-                string roleText = dto.Role == UserRole.Instructor ? "Eğitmen" : "Öğrenci";
-                AppServices.Logs.Log($"Kullanıcı ağ üzerinden senkronize edildi ({roleText}): {dto.Username} - {dto.FullName}");
+                AppServices.Logs.Log($"Kullanıcı ağ üzerinden senkronize edildi (Öğrenci): {dto.Username} - {dto.FullName}");
                 UserSynced?.Invoke(dto);
                 ConnectedStudentsChanged?.Invoke();
             }
@@ -392,6 +433,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         conn.FullName = dto.FullName?.Trim() ?? "";
         conn.StudentNumber = dto.StudentNumber?.Trim() ?? "";
         conn.Username = dto.Username?.Trim() ?? "";
+        conn.ClientId = dto.ClientId?.Trim() ?? "";
 
         // Aynı öğrenci anlık kopma sonrası hızlıca yeniden bağlandıysa eski yarı-açık bağlantısını temizle
         List<ClientConnection> staleDuplicates = new();
@@ -401,10 +443,12 @@ public class TcpNetworkServer : INetworkServer, IDisposable
             {
                 if (ReferenceEquals(other, conn)) continue;
 
-                bool sameStudentId = conn.StudentId > 0 && other.StudentId == conn.StudentId;
-                bool sameUsername = !string.IsNullOrWhiteSpace(conn.Username) &&
-                                    string.Equals(other.Username, conn.Username, StringComparison.OrdinalIgnoreCase);
-                if (sameStudentId || sameUsername)
+                // StudentId kullanılmaz: her bilgisayar kendi Id'sini ürettiği için iki farklı öğrencide aynı olabilir
+                bool sameClient = conn.ClientId != ""
+                    ? other.ClientId == conn.ClientId
+                    : conn.Username != "" && other.ClientId == "" && other.IpAddress == conn.IpAddress &&
+                      string.Equals(other.Username, conn.Username, StringComparison.OrdinalIgnoreCase);
+                if (sameClient)
                 {
                     staleDuplicates.Add(other);
                 }
@@ -421,23 +465,25 @@ public class TcpNetworkServer : INetworkServer, IDisposable
             stale.Close();
         }
 
-        try
-        {
-            var activeExamIds = AppServices.Exams.GetAll().Where(e => e.IsPublished).Select(e => e.Id).ToList();
-            if (activeExamIds.Count > 0)
-            {
-                conn.HasSubmitted = activeExamIds.Any(eid =>
-                    AppServices.Submissions.GetByExam(eid).Any(s =>
-                        (conn.StudentId > 0 && s.StudentId == conn.StudentId) ||
-                        (!string.IsNullOrWhiteSpace(conn.FullName) && string.Equals(s.StudentName, conn.FullName, StringComparison.OrdinalIgnoreCase))));
-            }
-        }
-        catch { }
+        RefreshSubmittedFlag(conn);
 
         string noLabel = string.IsNullOrWhiteSpace(conn.StudentNumber) ? "-" : conn.StudentNumber;
         AppServices.Logs.Log($"Öğrenci ağa katıldı: {conn.FullName} (Öğrenci No: {noLabel})");
         ClientCountChanged?.Invoke(ClientCount);
         ConnectedStudentsChanged?.Invoke();
+    }
+
+    /// <summary>Öğrencinin yayındaki sınavlardan birini teslim edip etmediğini yerel kayıtlardan bulur.</summary>
+    private static void RefreshSubmittedFlag(ClientConnection conn)
+    {
+        try
+        {
+            int? localId = SqliteSubmissionRepository.FindLocalStudentId(conn.Username, conn.StudentNumber, conn.FullName);
+            conn.HasSubmitted = localId != null &&
+                AppServices.Exams.GetAll().Where(e => e.IsPublished && !e.IsExpired)
+                    .Any(e => AppServices.Submissions.GetByExam(e.Id).Any(s => s.StudentId == localId));
+        }
+        catch { }
     }
 
     private void HandleCodeEvaluationTransfer(ClientConnection conn, string payload)
@@ -483,6 +529,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         // Sunucu saatini esas al; cevap ve kod değerlendirme nesnelerini kayıpsız normalize et
         submission.SubmittedAt = DateTime.Now;
         submission.Answers ??= new List<Answer>();
+        if (string.IsNullOrWhiteSpace(submission.StudentUsername)) submission.StudentUsername = conn.Username;
         int codingAnswerCount = 0;
 
         foreach (var ans in submission.Answers)
@@ -491,7 +538,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
             ans.Code ??= "";
             ans.Category ??= "";
             ans.QuestionText ??= "";
-            ans.AnswerKey ??= "";
+            ans.AnswerKey = ""; // Cevap anahtarı istemciden alınmaz, aşağıda sunucunun veritabanından doldurulur
             if (ans.Evaluation != null)
             {
                 ans.Evaluation.CompilerOutput ??= "";
@@ -539,7 +586,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
 
                         if (matchingAns != null)
                         {
-                            matchingAns.QuestionType ??= dbQ.Type;
+                            matchingAns.QuestionType = dbQ.Type;
                             if (string.IsNullOrWhiteSpace(matchingAns.Category))
                                 matchingAns.Category = dbQ.Category ?? "";
                             if (string.IsNullOrWhiteSpace(matchingAns.QuestionText))
@@ -586,6 +633,8 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         {
             AppServices.Logs.Log($"Sunucu puan hesaplama uyarısı: {ex.Message}");
         }
+
+        SubmissionVerifier.MarkUnverified(submission);
 
         try
         {
@@ -707,10 +756,12 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         };
         _activeExams[exam.Id] = session;
 
-        string examLine = NetworkProtocol.SerializeLine(NetworkMessageType.SinavGonder, exam);
+        string examLine = NetworkProtocol.SerializeLine(NetworkMessageType.SinavGonder, CopyForStudents(exam));
         string syncLine = NetworkProtocol.SerializeLine(NetworkMessageType.SureSenkronize, BuildTimeSyncDto(session, nowUtc));
 
         var snapshot = GetClientSnapshot();
+        foreach (var c in snapshot) RefreshSubmittedFlag(c);
+        ConnectedStudentsChanged?.Invoke();
         var sw = Stopwatch.StartNew();
 
         // Tüm bağlı öğrencilere AYNI ANDA paralel gönderim (çoklu async görev)
@@ -784,6 +835,21 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         }
     }
 
+    /// <summary>
+    /// Öğrenciye gidecek sınav: doğru şıklar ve cevap anahtarları çıkarılmış kopya. Test senaryoları kalır,
+    /// çünkü öğrenci kodunu kendi bilgisayarında onlarla dener.
+    /// </summary>
+    private static Exam CopyForStudents(Exam exam)
+    {
+        var copy = JsonSerializer.Deserialize<Exam>(JsonSerializer.Serialize(exam, NetworkProtocol.JsonOptions), NetworkProtocol.JsonOptions)!;
+        foreach (var q in copy.Questions ?? new List<Question>())
+        {
+            q.CorrectOptionIndex = -1;
+            q.AnswerKey = "";
+        }
+        return copy;
+    }
+
     private static void HydrateExamQuestionsForBroadcast(Exam exam)
     {
         var freshQuestions = exam.QuestionIds
@@ -822,7 +888,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
             {
                 HydrateExamQuestionsForBroadcast(exam);
 
-                string examLine = NetworkProtocol.SerializeLine(NetworkMessageType.SinavGonder, exam);
+                string examLine = NetworkProtocol.SerializeLine(NetworkMessageType.SinavGonder, CopyForStudents(exam));
                 await conn.SendAsync(examLine, ct).ConfigureAwait(false);
 
                 // Yeni veya yeniden bağlanan öğrenciye aktif sınavın sunucu kalan süresini hemen senkronize et
