@@ -55,6 +55,7 @@ dotnet publish Yazilim_Proje/ProgLab.csproj -p:PublishProfile=LabRat-Exe
    - **Bağlantı Kontrolü ve Kuyruk Yönetimi (`BaglantiKontrol` & `CevapGonder`):** 5 saniyede bir Ping/Pong kontrolü yapılır. Ağ kopması durumunda istemci 2 saniyede bir otomatik yeniden bağlanır; bağlantı yokken gönderilen sınav kağıtları yerel kuyruğa (`_pending`) alınır ve bağlantı sağlandığında otomatik iletilir.
 
 4. **Eğitmen Paneli (`ViewModels/Instructor/`):**
+   - **Soru Havuzu:** Soru eklerken "Soru havuzuna ekle" işaretlenirse soruyu tüm eğitmenler görür ve sınavlarında kullanabilir; düzenleyip silebilen yalnızca ekleyen eğitmendir. İşaretlenmezse soruyu yalnızca ekleyen görür. Soru Bankası'nda "Kaynak" filtresiyle kendi soruları ve havuzdakiler ayrılır.
    - **Soru Bankası:** Çoktan seçmeli (dinamik 2-5 şık şablonlu), Klasik ve Kodlama sorusu ekleme, düzenleme, silme, kategori filtreleme ve canlı metin arama.
    - **Sınav Yönetimi:** Başlangıç/bitiş saati planlama, başlatma modu seçimi (*Eğitmen Başlatır* veya *Öğrenci Başlatır*), sınav yayınlama/başlatma ve bağlı öğrencileri canlı izleme.
    - **Sınav Katılımı (Yoklama):** Sınav sürerken sunucuya bağlanan her öğrenci kaydedilir. Sınavlar ekranında "Teslim etti / Otomatik teslim / Sınavda / Bağlantısı koptu / Göndermedi / Geç kaldı" durumları görünür. Sınav bitince göndermeyenler loga yazılır; Raporlar ve sonuç CSV'sinde de yer alır.

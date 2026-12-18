@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS Questions (
     ExpectedSpace      TEXT    NOT NULL DEFAULT '',
     ProvideStarterCode INTEGER NOT NULL DEFAULT 1,
     CreatedBy          INTEGER NULL,
+    IsShared           INTEGER NOT NULL DEFAULT 0, -- 1 = soru havuzunda: tüm eğitmenler görür ve sınavlarında kullanabilir
     FOREIGN KEY (CreatedBy) REFERENCES Users(Id) ON DELETE SET NULL
 );
 

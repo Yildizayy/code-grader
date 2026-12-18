@@ -57,7 +57,7 @@ internal static class SeedData
     private static long AddQuestion(SqliteConnection c, SqliteTransaction t, int type, string category, string text,
                                     string answerKey, string expTime, string expSpace)
     {
-        Exec(c, t, "INSERT INTO Questions (Type, Category, Text, AnswerKey, ExpectedTime, ExpectedSpace, CreatedBy) VALUES ($ty, $ca, $te, $a, $et, $es, 1)",
+        Exec(c, t, "INSERT INTO Questions (Type, Category, Text, AnswerKey, ExpectedTime, ExpectedSpace, CreatedBy, IsShared) VALUES ($ty, $ca, $te, $a, $et, $es, 1, 1)",
              ("$ty", type), ("$ca", category), ("$te", text), ("$a", answerKey), ("$et", expTime), ("$es", expSpace));
         return LastId(c, t);
     }

@@ -57,6 +57,14 @@ public static class DbConnectionFactory
         EnsureColumnExists(conn, "Users", "Email", "TEXT NULL");
         EnsureColumnExists(conn, "Users", "IsAdmin", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumnExists(conn, "Questions", "ProvideStarterCode", "INTEGER NOT NULL DEFAULT 1");
+
+        // Soru havuzu eklenmeden önce yazılmış sorular bir kez havuza alınır (yeni eğitmenler boş bankayla başlamasın)
+        if (EnsureColumnExists(conn, "Questions", "IsShared", "INTEGER NOT NULL DEFAULT 0"))
+        {
+            using var share = conn.CreateCommand();
+            share.CommandText = "UPDATE Questions SET IsShared = 1";
+            share.ExecuteNonQuery();
+        }
         EnsureColumnExists(conn, "Exams", "ExamDate", "TEXT NULL");
         EnsureColumnExists(conn, "Exams", "EndTime", "TEXT NULL");
         EnsureColumnExists(conn, "Exams", "IsPublished", "INTEGER NOT NULL DEFAULT 0");
@@ -86,7 +94,8 @@ public static class DbConnectionFactory
             "WHERE ExamDate IS NULL AND IsPublished = 1");
     }
 
-    private static void EnsureColumnExists(SqliteConnection conn, string table, string column, string definition)
+    /// <summary>Sütun yoksa ekler; eklendiyse true döner.</summary>
+    private static bool EnsureColumnExists(SqliteConnection conn, string table, string column, string definition)
     {
         var existingCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         using (var cmd = conn.CreateCommand())
@@ -99,12 +108,13 @@ public static class DbConnectionFactory
             }
         }
 
-        if (!existingCols.Contains(column))
-        {
-            using var alterCmd = conn.CreateCommand();
-            alterCmd.CommandText = $"ALTER TABLE {table} ADD COLUMN {column} {definition};";
-            alterCmd.ExecuteNonQuery();
-        }
+        if (existingCols.Contains(column))
+            return false;
+
+        using var alterCmd = conn.CreateCommand();
+        alterCmd.CommandText = $"ALTER TABLE {table} ADD COLUMN {column} {definition};";
+        alterCmd.ExecuteNonQuery();
+        return true;
     }
 
     private static SqliteConnection OpenRaw()

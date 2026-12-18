@@ -45,6 +45,27 @@ public class QuestionBankViewModel : ObservableObject
     public ObservableCollection<string> ExistingCategories { get; } = new();
     public ObservableCollection<string> FilterCategories { get; } = new();
     public string[] FilterTypes { get; } = { AllTypesLabel, "Kodlama", "Klasik", "Çoktan Seçmeli" };
+
+    public const string AllSourcesLabel = "Tüm Sorular";
+    public const string MineLabel = "Benim Sorularım";
+    public const string MySharedLabel = "Havuza Eklediklerim";
+    public const string OthersLabel = "Diğer Eğitmenlerin (Havuz)";
+    public string[] FilterSources { get; } = { AllSourcesLabel, MineLabel, MySharedLabel, OthersLabel };
+
+    private string _selectedFilterSource = AllSourcesLabel;
+    public string SelectedFilterSource
+    {
+        get => _selectedFilterSource;
+        set
+        {
+            if (Set(ref _selectedFilterSource, value) && !_isReloading)
+                ApplyFilter();
+        }
+    }
+
+    private bool _newIsShared;
+    /// <summary>Soru havuzuna eklensin mi? İşaretliyse tüm eğitmenler görür ve sınavlarında kullanabilir.</summary>
+    public bool NewIsShared { get => _newIsShared; set => Set(ref _newIsShared, value); }
     public QuestionType[] Types { get; } = Enum.GetValues<QuestionType>();
 
     // Çoktan seçmeli sorularda desteklenen şık sayıları (2'den 5'e kadar A-E)
@@ -465,6 +486,14 @@ public class QuestionBankViewModel : ObservableObject
             query = query.Where(q => q.Type == selectedType.Value);
         }
 
+        query = SelectedFilterSource switch
+        {
+            MineLabel => query.Where(q => !q.IsOthers),
+            MySharedLabel => query.Where(q => !q.IsOthers && q.IsShared),
+            OthersLabel => query.Where(q => q.IsOthers),
+            _ => query
+        };
+
         if (!string.IsNullOrWhiteSpace(SelectedFilterCategory) &&
             SelectedFilterCategory != AllCategoriesLabel &&
             SelectedFilterCategory != "Tümü")
@@ -494,11 +523,22 @@ public class QuestionBankViewModel : ObservableObject
         SearchText = "";
         SelectedFilterType = AllTypesLabel;
         SelectedFilterCategory = AllCategoriesLabel;
+        SelectedFilterSource = AllSourcesLabel;
+    }
+
+    /// <summary>Başka eğitmenin sorusu düzenlenemez ve silinemez; yalnızca sınavda kullanılabilir.</summary>
+    private bool BlockIfOthers(Question q, string action)
+    {
+        if (!q.IsOthers) return false;
+        string owner = string.IsNullOrWhiteSpace(q.OwnerName) ? "başka bir eğitmen" : q.OwnerName;
+        SetStatus($"Bu soru havuzdan geliyor ve {owner} tarafından eklendi. Yalnızca ekleyen eğitmen {action}; siz bu soruyu sınavlarınızda kullanabilirsiniz.", true);
+        return true;
     }
 
     private void LoadSelectedForEdit()
     {
         if (Selected == null) return;
+        if (BlockIfOthers(Selected, "düzenleyebilir")) return;
 
         IsEditMode = true;
         _editingQuestionId = Selected.Id;
@@ -512,6 +552,7 @@ public class QuestionBankViewModel : ObservableObject
         foreach (var tc in Selected.TestCases)
             AddTestCase(tc.Input, tc.ExpectedOutput);
         NewProvideStarterCode = Selected.ProvideStarterCode;
+        NewIsShared = Selected.IsShared;
 
         if (Selected.Type == QuestionType.MultipleChoice)
         {
@@ -573,6 +614,7 @@ public class QuestionBankViewModel : ObservableObject
             ExpectedTimeComplexity = NewTimeComplexity.Trim(),
             ExpectedSpaceComplexity = NewSpaceComplexity.Trim(),
             ProvideStarterCode = NewType != QuestionType.Coding || NewProvideStarterCode,
+            IsShared = NewIsShared,
         };
 
         if (NewType == QuestionType.MultipleChoice)
@@ -671,8 +713,8 @@ public class QuestionBankViewModel : ObservableObject
             else
             {
                 _repo.Add(q);
-                AppServices.Logs.Log($"Soru eklendi: [ID: {q.Id}, Tür: {typeLabel}, Kategori: {q.Category}]");
-                SetStatus("Soru başarıyla kaydedildi.", false);
+                AppServices.Logs.Log($"Soru eklendi: [ID: {q.Id}, Tür: {typeLabel}, Kategori: {q.Category}, {(q.IsShared ? "Havuzda" : "Yalnızca ekleyen")}]");
+                SetStatus(q.IsShared ? "Soru kaydedildi ve soru havuzuna eklendi: tüm eğitmenler görebilir." : "Soru kaydedildi (yalnızca siz görebilirsiniz).", false);
             }
 
             IsEditMode = false;
@@ -695,6 +737,7 @@ public class QuestionBankViewModel : ObservableObject
         }
 
         var questionToDelete = Selected;
+        if (BlockIfOthers(questionToDelete, "silebilir")) return;
 
         var result = MessageBox.Show(
             $"Seçilen soru silinecektir:\n\n\"{questionToDelete.Text}\"\n\nOnaylıyor musunuz?",
@@ -736,6 +779,7 @@ public class QuestionBankViewModel : ObservableObject
         NewTimeComplexity = "";
         NewSpaceComplexity = "";
         NewProvideStarterCode = true;
+        NewIsShared = false;
         NewAnswerKey = "";
         TestCases.Clear();
         if (IsCoding) AddTestCase();

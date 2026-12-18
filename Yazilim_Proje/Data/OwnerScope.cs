@@ -26,12 +26,13 @@ internal static class OwnerScope
     {
         if (AppServices.IsAdmin || InstructorId is not { } me) return "";
 
-        string questions = $"SELECT Id FROM Questions WHERE CreatedBy = {me}";
+        string questions = $"SELECT Id FROM Questions WHERE CreatedBy = {me} OR IsShared = 1";
         string exams = $"SELECT Id FROM Exams WHERE CreatedBy = {me}";
         string submissions = $"SELECT Id FROM Submissions WHERE ExamId IN ({exams})";
         return table switch
         {
-            "Questions" or "Exams" => $" WHERE CreatedBy = {me}",
+            "Questions" => $" WHERE CreatedBy = {me} OR IsShared = 1",
+            "Exams" => $" WHERE CreatedBy = {me}",
             "QuestionOptions" or "TestCases" => $" WHERE QuestionId IN ({questions})",
             "ExamQuestions" or "Submissions" or "ExamAttendance" => $" WHERE ExamId IN ({exams})",
             "Answers" => $" WHERE SubmissionId IN ({submissions})",

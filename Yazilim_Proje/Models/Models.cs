@@ -49,6 +49,22 @@ public class Question
     public bool ProvideStarterCode { get; set; } = true;
     public int? CreatedBy { get; set; }
 
+    /// <summary>Soru havuzunda mı? Havuzdaki soruyu tüm eğitmenler görür ve sınavlarında kullanabilir; yalnızca ekleyen düzenler.</summary>
+    public bool IsShared { get; set; }
+
+    /// <summary>Soruyu ekleyen eğitmenin adı (ekranda gösterim için; ağdan gelen sınavda boş olabilir).</summary>
+    [JsonIgnore]
+    public string OwnerName { get; set; } = "";
+
+    /// <summary>Oturumdaki eğitmenin sorusu değilse kartta "Ekleyen: …" yazar.</summary>
+    [JsonIgnore]
+    public bool IsOthers { get; set; }
+
+    [JsonIgnore]
+    public string SourceText => IsOthers
+        ? $"🌐 Havuz · Ekleyen: {(string.IsNullOrWhiteSpace(OwnerName) ? "başka eğitmen" : OwnerName)}"
+        : IsShared ? "🌐 Havuzda (herkes görür)" : "🔒 Yalnızca ben";
+
     public string DisplayText
     {
         get

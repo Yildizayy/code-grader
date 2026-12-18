@@ -11,18 +11,26 @@ namespace ProgLab.Data;
 public class SqliteQuestionRepository : IQuestionRepository
 {
     private const string SelectQuestions =
-        "SELECT Id, Type, Category, Text, AnswerKey, ExpectedTime, ExpectedSpace, ProvideStarterCode, CreatedBy FROM Questions";
+        "SELECT Id, Type, Category, Text, AnswerKey, ExpectedTime, ExpectedSpace, ProvideStarterCode, CreatedBy, IsShared, " +
+        "(SELECT FullName FROM Users WHERE Users.Id = Questions.CreatedBy) FROM Questions";
+
+    /// <summary>
+    /// Eğitmenin görebildiği sorular: kendi soruları, havuzdaki sorular ve kendi sınavlarında kullandığı sorular
+    /// (havuzdan alınan soru sonradan havuzdan çıkarılsa bile o sınav puanlanabilsin diye).
+    /// </summary>
+    private const string VisibleToInstructor =
+        "(CreatedBy = $me OR IsShared = 1 OR Id IN (SELECT eq.QuestionId FROM ExamQuestions eq JOIN Exams e ON e.Id = eq.ExamId WHERE e.CreatedBy = $me))";
 
     public SqliteQuestionRepository() => DbConnectionFactory.EnsureInitialized();
 
-    /// <summary>Soruları listeler. Eğitmen oturumunda yalnızca o eğitmenin eklediği sorular döner.</summary>
+    /// <summary>Soruları listeler. Eğitmen oturumunda kendi soruları ve havuzdaki sorular döner (bkz. <see cref="VisibleToInstructor"/>).</summary>
     public IReadOnlyList<Question> GetAll()
     {
         lock (DbConnectionFactory.SyncRoot)
         {
             using var conn = DbConnectionFactory.Open();
             return OwnerScope.InstructorId is { } me
-                ? Load(conn, "WHERE CreatedBy = $me ORDER BY Id", ("$me", me))
+                ? Load(conn, $"WHERE {VisibleToInstructor} ORDER BY Id", ("$me", me))
                 : Load(conn, "ORDER BY Id");
         }
     }
@@ -33,7 +41,7 @@ public class SqliteQuestionRepository : IQuestionRepository
         {
             using var conn = DbConnectionFactory.Open();
             return OwnerScope.InstructorId is { } me
-                ? Load(conn, "WHERE Id = $id AND CreatedBy = $me", ("$id", id), ("$me", me)).FirstOrDefault()
+                ? Load(conn, $"WHERE Id = $id AND {VisibleToInstructor}", ("$id", id), ("$me", me)).FirstOrDefault()
                 : Load(conn, "WHERE Id = $id", ("$id", id)).FirstOrDefault();
         }
     }
@@ -110,12 +118,12 @@ public class SqliteQuestionRepository : IQuestionRepository
             q.CreatedBy = ownerId == null ? null : Convert.ToInt32(ownerId);
 
             Sql.Exec(conn, tx,
-                "INSERT INTO Questions (Type, Category, Text, AnswerKey, ExpectedTime, ExpectedSpace, ProvideStarterCode, CreatedBy) " +
-                "VALUES ($ty, $ca, $te, $ak, $et, $es, $psc, $cb)",
+                "INSERT INTO Questions (Type, Category, Text, AnswerKey, ExpectedTime, ExpectedSpace, ProvideStarterCode, CreatedBy, IsShared) " +
+                "VALUES ($ty, $ca, $te, $ak, $et, $es, $psc, $cb, $sh)",
                 ("$ty", (int)q.Type), ("$ca", q.Category), ("$te", q.Text), ("$ak", q.AnswerKey),
                 ("$et", q.ExpectedTimeComplexity), ("$es", q.ExpectedSpaceComplexity),
                 ("$psc", q.ProvideStarterCode ? 1 : 0),
-                ("$cb", ownerId));
+                ("$cb", ownerId), ("$sh", q.IsShared ? 1 : 0));
             q.Id = Sql.LastId(conn, tx);
 
             InsertOptions(conn, tx, q);
@@ -146,10 +154,10 @@ public class SqliteQuestionRepository : IQuestionRepository
                 q.CreatedBy = Convert.ToInt32(ownerId);
 
             Sql.Exec(conn, tx,
-                "UPDATE Questions SET Type=$ty, Category=$ca, Text=$te, AnswerKey=$ak, ExpectedTime=$et, ExpectedSpace=$es, ProvideStarterCode=$psc, CreatedBy=COALESCE($cb, CreatedBy) WHERE Id=$id",
+                "UPDATE Questions SET Type=$ty, Category=$ca, Text=$te, AnswerKey=$ak, ExpectedTime=$et, ExpectedSpace=$es, ProvideStarterCode=$psc, CreatedBy=COALESCE($cb, CreatedBy), IsShared=$sh WHERE Id=$id",
                 ("$ty", (int)q.Type), ("$ca", q.Category), ("$te", q.Text), ("$ak", q.AnswerKey),
                 ("$et", q.ExpectedTimeComplexity), ("$es", q.ExpectedSpaceComplexity),
-                ("$psc", q.ProvideStarterCode ? 1 : 0), ("$cb", ownerId), ("$id", q.Id));
+                ("$psc", q.ProvideStarterCode ? 1 : 0), ("$cb", ownerId), ("$sh", q.IsShared ? 1 : 0), ("$id", q.Id));
 
             SyncOptions(conn, tx, q);
 
@@ -218,7 +226,10 @@ public class SqliteQuestionRepository : IQuestionRepository
                     ExpectedTimeComplexity = r.GetString(5),
                     ExpectedSpaceComplexity = r.GetString(6),
                     ProvideStarterCode = r.IsDBNull(7) || r.GetInt32(7) != 0,
-                    CreatedBy = r.IsDBNull(8) ? null : r.GetInt32(8)
+                    CreatedBy = r.IsDBNull(8) ? null : r.GetInt32(8),
+                    IsShared = !r.IsDBNull(9) && r.GetInt32(9) == 1,
+                    OwnerName = r.IsDBNull(10) ? "" : r.GetString(10),
+                    IsOthers = OwnerScope.InstructorId is { } me && !r.IsDBNull(8) && r.GetInt32(8) != me
                 });
             }
         }
