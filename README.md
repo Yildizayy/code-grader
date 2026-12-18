@@ -26,6 +26,8 @@ dotnet publish Yazilim_Proje/ProgLab.csproj -p:PublishProfile=LabRat-Exe
 
 Çıktı: `Yazilim_Proje/bin/Publish/LabRat.exe` (~70 MB; .NET çalışma ortamı ve SQLite içine gömülüdür). Bu dosyayı masaüstüne veya USB belleğe kopyalayıp doğrudan çalıştırabilirsiniz. Veritabanı ve loglar her bilgisayarda `%LocalAppData%\ProgLab` altında tutulur.
 
+**Ayarlar (`appsettings.json`):** Exe'nin yanındaki bu dosyada `"SinavKilidi": true` iken öğrenci sınavdayken tam ekran kilidi açılır (Alt+Tab / Windows tuşu engellenir, sınav teslim edilmeden başka ekrana geçilemez ve çıkış yapılamaz). `false` yapılırsa bu kilitler kapanır; öğrenci başka ekrana geçmek isterse yalnızca "cevaplarınız kaybolur" uyarısıyla onay sorulur. Değişiklik uygulama yeniden açılınca geçerli olur.
+
 **Varsayılan Demo Hesaplar:**
 - **Eğitmenler:** `hoca` / `123`, `hoca2` / `123` (her eğitmen yalnızca kendi sorularını, sınavlarını ve sonuçlarını görür)
 - **Yönetici:** `admin` / `123` ("Eğitmen Girişi" sekmesinden girer). Sınav yürütmez; menüsünde yalnızca **Sistem Logları** (tüm kullanıcılar; kullanıcı, rol, tarih/saat aralığı, sınav ve tür filtreleri) ve **Veritabanı** (tüm tablolar; iki koşullu sütun filtresi, CSV ve yedek) ile **Soru Yönetimi** (tüm eğitmenlerin soruları, havuzdakiler dahil; testi olmayan kodlama ve cevap anahtarı olmayan klasik soruları tek tıkla seçip silme; sınavda kullanılan sorular da silinir, önce otomatik yedek alınır) bulunur.

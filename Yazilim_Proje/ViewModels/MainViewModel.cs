@@ -49,7 +49,8 @@ public class MainViewModel : ObservableObject
     /// <summary>
     /// Yalnızca öğrenci aktif bir sınav çözerken true olur; eğitmen ve yönetici oturumlarında daima false'tur.
     /// </summary>
-    public bool IsExamLockActive => User.Role == UserRole.Student && Current is ExamViewModel { IsInProgress: true };
+    public bool IsExamLockActive => AppSettings.ExamLockEnabled &&
+                                    User.Role == UserRole.Student && Current is ExamViewModel { IsInProgress: true };
 
     private void OnExamPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -218,11 +219,21 @@ public class MainViewModel : ObservableObject
             : MessageBox.Show(message, caption, button, icon, defaultResult);
     }
 
-    /// <summary>Teslim edilmemiş sınav varken ekrandan çıkmak cevapları siler; önce teslim istenir.</summary>
+    /// <summary>
+    /// Teslim edilmemiş sınav varken ekrandan çıkmak cevapları siler. Sınav kilidi açıksa (appsettings.json
+    /// "SinavKilidi": true) geçiş engellenir; kapalıysa öğrenciye uyarıyla sorulur.
+    /// </summary>
     private bool IsBlockedByExam()
     {
         if (Current is not ExamViewModel { IsInProgress: true })
             return false;
+
+        if (!AppSettings.ExamLockEnabled)
+        {
+            return ShowMessage(
+                "Sınavınız henüz teslim edilmedi. Bu ekrandan ayrılırsanız cevaplarınız KAYBOLUR.\n\nYine de ayrılmak istiyor musunuz?",
+                "Sınav Devam Ediyor", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes;
+        }
 
         ShowMessage(
             "Sınavınız devam ediyor. Bu ekrandan ayrılırsanız cevaplarınız kaybolur.\n\n" +

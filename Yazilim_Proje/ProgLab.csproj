@@ -16,6 +16,15 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Ayar dosyası exe'nin yanına kopyalanır; tek dosyalık yayında da exe'nin içine gömülmez, elle düzenlenebilir -->
+    <None Update="appsettings.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </None>
+  </ItemGroup>
+
+  <ItemGroup>
     <EmbeddedResource Include="Data\Schema.sql" />
     <Resource Include="Assets\LabRatLogo.png" />
     <Resource Include="Assets\LabRatIcon.png" />
