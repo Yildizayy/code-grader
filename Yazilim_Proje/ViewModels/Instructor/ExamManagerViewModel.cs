@@ -26,8 +26,41 @@ public class SelectableQuestion : ObservableObject
     public double Points
     {
         get => _points;
-        set => Set(ref _points, value);
+        set
+        {
+            if (Set(ref _points, value))
+                OnPropertyChanged(nameof(PointsText));
+        }
     }
+
+    public string TypeLabel => QuestionTypeToTurkishConverter.ToTurkish(Question.Type);
+
+    public string TypeBadgeBackground => Question.Type switch
+    {
+        QuestionType.Classic => "#FEF3C7",
+        QuestionType.Coding => "#DCFCE7",
+        _ => "#DBEAFE"
+    };
+
+    public string TypeBadgeForeground => Question.Type switch
+    {
+        QuestionType.Classic => "#B45309",
+        QuestionType.Coding => "#15803D",
+        _ => "#1D4ED8"
+    };
+
+    public string ShortTitle
+    {
+        get
+        {
+            string raw = (Question.Text ?? "").Replace("\r\n", " ").Replace("\n", " ").Trim();
+            while (raw.Contains("  ", StringComparison.Ordinal))
+                raw = raw.Replace("  ", " ", StringComparison.Ordinal);
+            return raw.Length > 85 ? raw[..82] + "..." : raw;
+        }
+    }
+
+    public string PointsText => $"{Points:0.#} Puan";
 
     public SelectableQuestion(Question q, bool isSelected = false, double points = 10)
     {
@@ -48,6 +81,7 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
     public ObservableCollection<Exam> Exams { get; } = new();
     public ObservableCollection<SelectableQuestion> Choices { get; } = new();
     public ObservableCollection<SelectableQuestion> FilteredChoices { get; } = new();
+    public ObservableCollection<SelectableQuestion> SelectedChoices { get; } = new();
     public ObservableCollection<ConnectedStudentInfo> ConnectedStudents { get; } = new();
     public string[] QuestionFilterTypes { get; } = { AllTypesLabel, "Kodlama", "Klasik", "Çoktan Seçmeli" };
 
@@ -277,8 +311,63 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
     public string WeightsTotalSummary => $"Toplam: %{WeightsTotalPercent:0.#}";
 
     public int SelectedQuestionCount => Choices.Count(c => c.IsSelected);
+    public bool HasSelectedQuestions => SelectedQuestionCount > 0;
+    public bool HasNoSelectedQuestions => SelectedQuestionCount == 0;
     public double TotalSelectedPoints => Math.Round(Choices.Where(c => c.IsSelected).Sum(c => c.Points), 1);
     public string SelectedCountSummary => $"Seçilen: {SelectedQuestionCount}/{Choices.Count} ({TotalSelectedPoints:0.#} Puan)";
+
+    public string OpenQuestionPickerButtonText => SelectedQuestionCount > 0
+        ? $"🔍 Soru Seç / Düzenle ({SelectedQuestionCount} Soru)"
+        : "🔍 Soru Seç / Düzenle";
+
+    public int SelectedMcCount => Choices.Count(c => c.IsSelected && c.Question.Type == QuestionType.MultipleChoice);
+    public int SelectedCodingCount => Choices.Count(c => c.IsSelected && c.Question.Type == QuestionType.Coding);
+    public int SelectedClassicCount => Choices.Count(c => c.IsSelected && c.Question.Type == QuestionType.Classic);
+    public bool HasSelectedMc => SelectedMcCount > 0;
+    public bool HasSelectedCoding => SelectedCodingCount > 0;
+    public bool HasSelectedClassic => SelectedClassicCount > 0;
+
+    public string TotalPointsBadgeText
+    {
+        get
+        {
+            if (SelectedQuestionCount == 0) return "Toplam: 0 / 100 Puan";
+            if (Math.Abs(TotalSelectedPoints - 100.0) < 0.05) return "✓ Toplam: 100 / 100 Puan";
+            return TotalSelectedPoints < 100.0
+                ? $"⚠ Toplam: {TotalSelectedPoints:0.#} / 100 Puan (Eksik)"
+                : $"⚠ Toplam: {TotalSelectedPoints:0.#} / 100 Puan (Fazla)";
+        }
+    }
+
+    public string TotalPointsBadgeBackground
+    {
+        get
+        {
+            if (SelectedQuestionCount == 0) return "#E2E8F0";
+            if (Math.Abs(TotalSelectedPoints - 100.0) < 0.05) return "#DCFCE7";
+            return TotalSelectedPoints < 100.0 ? "#FEF3C7" : "#FEE2E2";
+        }
+    }
+
+    public string TotalPointsBadgeBorder
+    {
+        get
+        {
+            if (SelectedQuestionCount == 0) return "#CBD5E1";
+            if (Math.Abs(TotalSelectedPoints - 100.0) < 0.05) return "#86EFAC";
+            return TotalSelectedPoints < 100.0 ? "#FCD34D" : "#FCA5A5";
+        }
+    }
+
+    public string TotalPointsBadgeForeground
+    {
+        get
+        {
+            if (SelectedQuestionCount == 0) return "#475569";
+            if (Math.Abs(TotalSelectedPoints - 100.0) < 0.05) return "#15803D";
+            return TotalSelectedPoints < 100.0 ? "#B45309" : "#B91C1C";
+        }
+    }
 
     private string _status = "";
     public string Status { get => _status; set => Set(ref _status, value); }
@@ -294,11 +383,14 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
     public ICommand StartExamCommand { get; }
     public ICommand EndExamCommand { get; }
     public ICommand AddExtraTimeCommand { get; }
+    public ICommand OpenQuestionPickerCommand { get; }
+    public ICommand RemoveSelectedQuestionCommand { get; }
     public ICommand SelectAllQuestionsCommand { get; }
     public ICommand DeselectAllQuestionsCommand { get; }
     public ICommand DistributeEqualPointsCommand { get; }
     public ICommand ToggleStudentsPanelCommand { get; }
 
+    private bool _isBulkUpdatingSelection;
     private bool _disposed;
 
     public ExamManagerViewModel()
@@ -317,6 +409,8 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
         StartExamCommand = new RelayCommand(async () => await StartExamAsync());
         EndExamCommand = new RelayCommand(async () => await EndExamAsync());
         AddExtraTimeCommand = new RelayCommand(async p => await AddExtraTimeAsync(p as Exam));
+        OpenQuestionPickerCommand = new RelayCommand(OpenQuestionPicker);
+        RemoveSelectedQuestionCommand = new RelayCommand(p => RemoveSelectedQuestion(p as SelectableQuestion));
         SelectAllQuestionsCommand = new RelayCommand(() => ToggleAllQuestions(true));
         DeselectAllQuestionsCommand = new RelayCommand(() => ToggleAllQuestions(false));
         DistributeEqualPointsCommand = new RelayCommand(DistributeEqualPoints);
@@ -432,27 +526,108 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void ReloadQuestions()
+    private void ReloadQuestions(bool preserveSelection = false)
     {
-        Choices.Clear();
-        foreach (var q in AppServices.Questions.GetAll())
+        var previousSelection = preserveSelection
+            ? Choices.ToDictionary(c => c.Question.Id, c => (c.IsSelected, c.Points))
+            : new Dictionary<int, (bool IsSelected, double Points)>();
+
+        _isBulkUpdatingSelection = true;
+        try
         {
-            var selectable = new SelectableQuestion(q);
-            selectable.PropertyChanged += (_, e) =>
+            Choices.Clear();
+            foreach (var q in AppServices.Questions.GetAll())
             {
-                if (e.PropertyName is nameof(SelectableQuestion.IsSelected) or nameof(SelectableQuestion.Points))
+                bool isSelected = previousSelection.TryGetValue(q.Id, out var prev) && prev.IsSelected;
+                double points = previousSelection.TryGetValue(q.Id, out prev) ? prev.Points : 10;
+
+                var selectable = new SelectableQuestion(q, isSelected, points);
+                selectable.PropertyChanged += (_, e) =>
                 {
-                    OnPropertyChanged(nameof(SelectedQuestionCount));
-                    OnPropertyChanged(nameof(TotalSelectedPoints));
-                    OnPropertyChanged(nameof(SelectedCountSummary));
-                }
-            };
-            Choices.Add(selectable);
+                    if (!_isBulkUpdatingSelection &&
+                        e.PropertyName is nameof(SelectableQuestion.IsSelected) or nameof(SelectableQuestion.Points))
+                    {
+                        RefreshSelectionSummary(rebuildSelectedList: e.PropertyName == nameof(SelectableQuestion.IsSelected));
+                    }
+                };
+                Choices.Add(selectable);
+            }
         }
+        finally
+        {
+            _isBulkUpdatingSelection = false;
+        }
+
         ApplyQuestionFilter();
+        RefreshSelectionSummary(rebuildSelectedList: true);
+    }
+
+    private void RefreshSelectionSummary(bool rebuildSelectedList)
+    {
+        if (rebuildSelectedList)
+        {
+            SelectedChoices.Clear();
+            foreach (var c in Choices.Where(x => x.IsSelected))
+                SelectedChoices.Add(c);
+        }
+
         OnPropertyChanged(nameof(SelectedQuestionCount));
+        OnPropertyChanged(nameof(HasSelectedQuestions));
+        OnPropertyChanged(nameof(HasNoSelectedQuestions));
         OnPropertyChanged(nameof(TotalSelectedPoints));
         OnPropertyChanged(nameof(SelectedCountSummary));
+        OnPropertyChanged(nameof(OpenQuestionPickerButtonText));
+        OnPropertyChanged(nameof(SelectedMcCount));
+        OnPropertyChanged(nameof(SelectedCodingCount));
+        OnPropertyChanged(nameof(SelectedClassicCount));
+        OnPropertyChanged(nameof(HasSelectedMc));
+        OnPropertyChanged(nameof(HasSelectedCoding));
+        OnPropertyChanged(nameof(HasSelectedClassic));
+        OnPropertyChanged(nameof(TotalPointsBadgeText));
+        OnPropertyChanged(nameof(TotalPointsBadgeBackground));
+        OnPropertyChanged(nameof(TotalPointsBadgeBorder));
+        OnPropertyChanged(nameof(TotalPointsBadgeForeground));
+    }
+
+    private void OpenQuestionPicker()
+    {
+        // Soru bankasında yeni eklenmiş sorular varsa mevcut seçimleri koruyarak güncelle
+        ReloadQuestions(preserveSelection: true);
+
+        var pickerVm = new QuestionPickerViewModel(Choices);
+        var dialog = new QuestionPickerDialog(pickerVm);
+        if (Application.Current?.MainWindow != null)
+            dialog.Owner = Application.Current.MainWindow;
+
+        if (dialog.ShowDialog() != true)
+            return;
+
+        var pickedById = pickerVm.AllItems.ToDictionary(i => i.Question.Id);
+        _isBulkUpdatingSelection = true;
+        try
+        {
+            foreach (var choice in Choices)
+            {
+                if (pickedById.TryGetValue(choice.Question.Id, out var picked))
+                {
+                    choice.IsSelected = picked.IsSelected;
+                    choice.Points = picked.Points;
+                }
+            }
+        }
+        finally
+        {
+            _isBulkUpdatingSelection = false;
+        }
+
+        RefreshSelectionSummary(rebuildSelectedList: true);
+        SetStatus($"Soru seçimi güncellendi: {SelectedQuestionCount} soru, toplam {TotalSelectedPoints:0.#} puan.", false);
+    }
+
+    private void RemoveSelectedQuestion(SelectableQuestion? item)
+    {
+        if (item == null) return;
+        item.IsSelected = false;
     }
 
     private void ApplyQuestionFilter()
@@ -563,15 +738,24 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
         WeightSpacePercent = Math.Round((Selected.Weights?.SpaceComplexity ?? 0.10) * 100, 1);
 
         var questionIdSet = new HashSet<int>(Selected.QuestionIds);
-        foreach (var choice in Choices)
+        _isBulkUpdatingSelection = true;
+        try
         {
-            choice.IsSelected = questionIdSet.Contains(choice.Question.Id);
-            choice.Points = (Selected.QuestionPoints != null &&
-                             Selected.QuestionPoints.TryGetValue(choice.Question.Id, out var pts) &&
-                             pts > 0)
-                ? pts
-                : 10;
+            foreach (var choice in Choices)
+            {
+                choice.IsSelected = questionIdSet.Contains(choice.Question.Id);
+                choice.Points = (Selected.QuestionPoints != null &&
+                                 Selected.QuestionPoints.TryGetValue(choice.Question.Id, out var pts) &&
+                                 pts > 0)
+                    ? pts
+                    : 10;
+            }
         }
+        finally
+        {
+            _isBulkUpdatingSelection = false;
+        }
+        RefreshSelectionSummary(rebuildSelectedList: true);
 
         SetStatus($"Sınav #{_editingExamId} ('{Selected.Title}') düzenleme moduna alındı.", false);
     }
@@ -597,11 +781,20 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
         WeightTestsPercent = 70;
         WeightTimePercent = 20;
         WeightSpacePercent = 10;
-        foreach (var c in Choices)
+        _isBulkUpdatingSelection = true;
+        try
         {
-            c.IsSelected = false;
-            c.Points = 10;
+            foreach (var c in Choices)
+            {
+                c.IsSelected = false;
+                c.Points = 10;
+            }
         }
+        finally
+        {
+            _isBulkUpdatingSelection = false;
+        }
+        RefreshSelectionSummary(rebuildSelectedList: true);
     }
 
     private void SaveExam()
