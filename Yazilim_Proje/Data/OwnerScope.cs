@@ -11,9 +11,12 @@ namespace ProgLab.Data;
 /// </summary>
 internal static class OwnerScope
 {
-    /// <summary>Oturum açmış eğitmenin Id'si; eğitmen oturumu yoksa null.</summary>
+    /// <summary>Oturum açmış eğitmenin Id'si; eğitmen oturumu yoksa veya yönetici girdiyse (her şeyi görür) null.</summary>
     public static int? InstructorId
-        => AppServices.CurrentUser is { Role: UserRole.Instructor } user ? user.Id : null;
+        => AppServices.CurrentUser is { Role: UserRole.Instructor, IsAdmin: false } user ? user.Id : null;
+
+    /// <summary>Log ekranı için kapsam: eğitmen kendi loglarını görür, yönetici hepsini (null).</summary>
+    public static int? LogOwnerId => AppServices.IsAdmin ? null : InstructorId;
 
     /// <summary>
     /// Veritabanı ekranı için tablo filtresi: eğitmen, diğer eğitmenlerin soru, sınav ve gönderim satırlarını görmez.
@@ -21,7 +24,7 @@ internal static class OwnerScope
     /// </summary>
     public static string TableFilter(string table)
     {
-        if (InstructorId is not { } me) return "";
+        if (AppServices.IsAdmin || InstructorId is not { } me) return "";
 
         string questions = $"SELECT Id FROM Questions WHERE CreatedBy = {me}";
         string exams = $"SELECT Id FROM Exams WHERE CreatedBy = {me}";
@@ -30,10 +33,10 @@ internal static class OwnerScope
         {
             "Questions" or "Exams" => $" WHERE CreatedBy = {me}",
             "QuestionOptions" or "TestCases" => $" WHERE QuestionId IN ({questions})",
-            "ExamQuestions" or "Submissions" => $" WHERE ExamId IN ({exams})",
+            "ExamQuestions" or "Submissions" or "ExamAttendance" => $" WHERE ExamId IN ({exams})",
             "Answers" => $" WHERE SubmissionId IN ({submissions})",
             "CodeResults" => $" WHERE AnswerId IN (SELECT Id FROM Answers WHERE SubmissionId IN ({submissions}))",
-            "Logs" => $" WHERE (UserId = {me} OR UserId IS NULL)",
+            "Logs" => $" WHERE UserId = {me}",
             _ => ""
         };
     }

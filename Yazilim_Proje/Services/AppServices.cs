@@ -13,6 +13,11 @@ public static class AppServices
     public const int DefaultPort = 5000;
     public const int DiscoveryPort = LanServerDiscovery.DefaultDiscoveryPort;
     public const string InstructorAccessKey = "PROGLAB2026";
+    /// <summary>Bu kodla kayıt olan eğitmen yönetici olur (Veritabanı ekranı ve tüm loglar).</summary>
+    public const string AdminAccessKey = "ADMIN2026";
+
+    /// <summary>Oturumdaki kullanıcı yönetici mi?</summary>
+    public static bool IsAdmin => CurrentUser is { Role: UserRole.Instructor, IsAdmin: true };
 
     public static IAuthService Auth { get; } = new SqliteAuthService();
     public static IQuestionRepository Questions { get; } = new SqliteQuestionRepository();

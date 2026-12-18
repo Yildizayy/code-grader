@@ -117,7 +117,8 @@
             <Setter Property="Foreground" Value="#0F172A"/>
             <Setter Property="CaretBrush" Value="#00897B"/>
             <Setter Property="FontSize" Value="13.5"/>
-            <Setter Property="Padding" Value="10,2"/>
+            <Setter Property="Padding" Value="10,2,40,2"/>
+            <Setter Property="core:PasswordReveal.IsEnabled" Value="True"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="SnapsToDevicePixels" Value="True"/>
@@ -132,8 +133,44 @@
                                     CornerRadius="12"
                                     BorderBrush="#B8C4D4"
                                     BorderThickness="1.2,1.2,0,0">
-                                <ScrollViewer x:Name="PART_ContentHost"
-                                              Focusable="False"/>
+                                <Grid>
+                                    <ScrollViewer x:Name="PART_ContentHost"
+                                                  Focusable="False"/>
+                                    <!-- "Şifreyi göster" açıkken şifre bu kutuda açık metin olarak görünür (bkz. Core/PasswordReveal) -->
+                                    <TextBox x:Name="PART_Plain"
+                                             Visibility="Collapsed"
+                                             Background="Transparent"
+                                             BorderThickness="0"
+                                             Foreground="{TemplateBinding Foreground}"
+                                             CaretBrush="{TemplateBinding CaretBrush}"
+                                             FontSize="{TemplateBinding FontSize}"
+                                             Padding="{TemplateBinding Padding}"
+                                             VerticalContentAlignment="Center"/>
+                                    <ToggleButton x:Name="PART_Reveal"
+                                                  HorizontalAlignment="Right"
+                                                  Width="34"
+                                                  Margin="0,0,4,0"
+                                                  Focusable="False"
+                                                  Cursor="Hand"
+                                                  ToolTip="Şifreyi göster">
+                                        <ToggleButton.Template>
+                                            <ControlTemplate TargetType="ToggleButton">
+                                                <Border Background="Transparent">
+                                                    <TextBlock x:Name="Eye" Text="👁" FontSize="15" Foreground="#94A3B8"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Eye" Property="Foreground" Value="#475569"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsChecked" Value="True">
+                                                        <Setter TargetName="Eye" Property="Foreground" Value="#00897B"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </ToggleButton.Template>
+                                    </ToggleButton>
+                                </Grid>
                             </Border>
                         </Border>
                         <ControlTemplate.Triggers>

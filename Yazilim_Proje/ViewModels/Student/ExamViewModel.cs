@@ -825,6 +825,7 @@ public class ExamViewModel : ObservableObject, IDisposable
             StudentName = user.FullName,
             StudentNumber = user.StudentNumber,
             StudentUsername = user.Username,
+            IsAutoSubmitted = auto,
             SubmittedAt = now,
             Answers = answers // Puan burada hesaplanmaz: doğru cevaplar yalnızca eğitmen bilgisayarındadır
         };

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 using ProgLab.Core;
+using ProgLab.Data;
 using ProgLab.Models;
 using ProgLab.Network;
 using ProgLab.Services;
@@ -174,11 +175,41 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
             if (Set(ref _selected, value))
             {
                 OnPropertyChanged(nameof(HasSelectedExam));
+                RefreshAttendance();
             }
         }
     }
 
     public bool HasSelectedExam => Selected != null;
+
+    /// <summary>Seçili sınavın yoklaması: sınav sırasında bağlanan öğrenciler ve teslim durumları.</summary>
+    public ObservableCollection<AttendanceRow> Attendance { get; } = new();
+    public bool HasAttendance => Attendance.Count > 0;
+
+    private string _attendanceHeader = "";
+    public string AttendanceHeader { get => _attendanceHeader; private set => Set(ref _attendanceHeader, value); }
+
+    private void RefreshAttendance()
+    {
+        Attendance.Clear();
+        if (Selected is { } exam)
+        {
+            bool ended = !AppServices.TcpServer.IsExamRunning(exam.Id);
+            foreach (var a in SqliteAttendanceRepository.GetByExam(exam.Id)
+                         .OrderBy(a => a.HasSubmitted).ThenBy(a => a.FullName, StringComparer.CurrentCulture))
+                Attendance.Add(new AttendanceRow(a, ended));
+
+            int submitted = Attendance.Count(r => r.Source.HasSubmitted);
+            AttendanceHeader = Attendance.Count == 0
+                ? $"'{exam.Title}' sınavı sırasında henüz bağlanan öğrenci yok."
+                : $"'{exam.Title}': {Attendance.Count} öğrenci bağlandı, {submitted} teslim etti.";
+        }
+        else
+        {
+            AttendanceHeader = "Katılımı görmek için soldan bir sınav seçin.";
+        }
+        OnPropertyChanged(nameof(HasAttendance));
+    }
 
     private bool _isEditMode;
     public bool IsEditMode
@@ -323,7 +354,12 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
         Application.Current?.Dispatcher?.InvokeAsync(RefreshConnectedStudents);
 
     private void OnConnectedStudentsChanged() =>
-        Application.Current?.Dispatcher?.InvokeAsync(RefreshConnectedStudents);
+        Application.Current?.Dispatcher?.InvokeAsync(() =>
+        {
+            RefreshConnectedStudents();
+            RefreshAttendance();
+            RefreshAttendanceSummaries();
+        });
 
     private void OnSubmissionReceived(Submission _) =>
         Application.Current?.Dispatcher?.InvokeAsync(() => Reload());
@@ -453,9 +489,22 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
             e.SubmittedStudentCount = submissionCounts.TryGetValue(e.Id, out int count) ? count : 0;
             Exams.Add(e);
         }
+        RefreshAttendanceSummaries();
 
         if (targetId.HasValue)
             Selected = Exams.FirstOrDefault(x => x.Id == targetId.Value);
+        RefreshAttendance();
+    }
+
+    /// <summary>Sınav kartlarındaki "Sınavda / Göndermedi" sayıları.</summary>
+    private void RefreshAttendanceSummaries()
+    {
+        foreach (var e in Exams)
+        {
+            bool ended = !AppServices.TcpServer.IsExamRunning(e.Id);
+            var open = SqliteAttendanceRepository.GetByExam(e.Id).Where(a => a.Status is ExamAttendance.InExam or ExamAttendance.Disconnected).ToList();
+            e.AttendanceSummary = open.Count == 0 ? "" : ended ? $"Göndermedi: {open.Count}" : $"Sınavda: {open.Count}";
+        }
     }
 
     private void ToggleAllQuestions(bool select)

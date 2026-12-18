@@ -313,7 +313,7 @@
                                 <Border Background="#E0F2FE" BorderBrush="#BAE6FD" BorderThickness="1" CornerRadius="12" Padding="12,10" Margin="0,0,0,10">
                                     <StackPanel>
                                         <TextBlock Text="🔑 Eğitmen Doğrulama / Yetki Kodu" FontSize="12" FontWeight="Bold" Foreground="#0369A1"/>
-                                        <TextBlock Text="Yetkisiz eğitmen kaydını önlemek için bölüm/kurum yetki anahtarını girin." FontSize="11" Foreground="#475569" TextWrapping="Wrap" Margin="0,2,0,6"/>
+                                        <TextBlock Text="Yetkisiz eğitmen kaydını önlemek için bölüm/kurum yetki anahtarını girin. Yönetici kodu girilirse hesap yönetici olur." FontSize="11" Foreground="#475569" TextWrapping="Wrap" Margin="0,2,0,6"/>
                                         <PasswordBox x:Name="RegInstructorCodeBox"
                                                      Style="{StaticResource NeuPasswordBoxStyle}"
                                                      Height="36"

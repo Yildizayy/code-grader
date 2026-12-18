@@ -15,6 +15,9 @@ public class User
     public string StudentNumber { get; set; } = "";
     public string Email { get; set; } = "";
     public UserRole Role { get; set; }
+
+    /// <summary>Yönetici eğitmen: eğitmen ekranlarına ek olarak Veritabanı ekranını ve tüm logları görür.</summary>
+    public bool IsAdmin { get; set; }
 }
 
 public enum QuestionType { MultipleChoice, Classic, Coding }
@@ -122,7 +125,23 @@ public class Exam : INotifyPropertyChanged
         }
     }
 
-    public string SubmittedStudentCountText => $"Giren Öğrenci: {SubmittedStudentCount}";
+    private string _attendanceSummary = "";
+    /// <summary>Yoklama özeti, ör. "Sınavda 3 · Göndermedi 1"; boşsa kartta yalnızca teslim sayısı görünür.</summary>
+    public string AttendanceSummary
+    {
+        get => _attendanceSummary;
+        set
+        {
+            if (_attendanceSummary == value) return;
+            _attendanceSummary = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AttendanceSummary)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SubmittedStudentCountText)));
+        }
+    }
+
+    public string SubmittedStudentCountText => string.IsNullOrEmpty(AttendanceSummary)
+        ? $"Teslim: {SubmittedStudentCount}"
+        : $"Teslim: {SubmittedStudentCount} · {AttendanceSummary}";
 
     public string StartModeText => IsInstructorStarted ? "Hoca Başlatır" : "Öğrenciler Başlatır";
     public string PublishStatusText => !IsPublished ? "Yayınlanmadı" : (IsStarted ? "Yayında (Başlatıldı)" : "Yayında");
@@ -254,6 +273,8 @@ public class Submission : INotifyPropertyChanged
     public int StudentId { get; set; }
     public string StudentName { get; set; } = "";
     public string StudentNumber { get; set; } = "";
+    /// <summary>Süre bitince veya eğitmen sınavı bitirince otomatik gönderildiyse true.</summary>
+    public bool IsAutoSubmitted { get; set; }
     /// <summary>Öğrencinin kullanıcı adı: bilgisayarlar arasında kimlik eşleştirmede kullanılır (StudentId yalnızca yereldir).</summary>
     public string StudentUsername { get; set; } = "";
     public DateTime SubmittedAt { get; set; } = DateTime.Now;
@@ -312,9 +333,49 @@ public class ScoreWeights
     public double SpaceComplexity { get; set; } = 0.10;
 }
 
+/// <summary>Bir öğrencinin bir sınavdaki katılım (yoklama) kaydı.</summary>
+public class ExamAttendance
+{
+    public const string InExam = "Sınavda";
+    public const string Disconnected = "Koptu";
+    public const string Submitted = "Teslim";
+    public const string AutoSubmitted = "Otomatik";
+    public const string Late = "Geç";
+
+    public int ExamId { get; set; }
+    public string StudentKey { get; set; } = "";
+    public string FullName { get; set; } = "";
+    public string StudentNumber { get; set; } = "";
+    public string Username { get; set; } = "";
+    public DateTime FirstSeenAt { get; set; }
+    public DateTime LastSeenAt { get; set; }
+    public int DisconnectCount { get; set; }
+    public string Status { get; set; } = InExam;
+    public DateTime? SubmittedAt { get; set; }
+
+    /// <summary>Sınav bitmiş ve gönderim yoksa öğrenci "göndermedi" sayılır.</summary>
+    public bool HasSubmitted => Status is Submitted or AutoSubmitted;
+
+    /// <summary>Ekranda gösterilecek durum; sınav bittiyse "Sınavda"/"Koptu" yerine "Göndermedi".</summary>
+    public string StatusText(bool examEnded) => Status switch
+    {
+        Submitted => "✅ Teslim etti",
+        AutoSubmitted => "⏱ Otomatik teslim",
+        Late => "⛔ Geç kaldı (reddedildi)",
+        _ when examEnded => "⚠️ Göndermedi",
+        Disconnected => "⚠️ Bağlantısı koptu",
+        _ => "⏳ Sınavda"
+    };
+
+    public bool NotSubmitted(bool examEnded) => examEnded && Status is InExam or Disconnected;
+}
+
 public class LogEntry
 {
     public int Id { get; set; }
+    /// <summary>Logu yazan oturumun kullanıcısı; kimliksiz kayıtlarda (ör. başarısız giriş) null.</summary>
+    public int? UserId { get; set; }
+    public string UserLabel { get; set; } = "";
     public DateTime Time { get; set; } = DateTime.Now;
     public string Action { get; set; } = "";
     public string Detail { get; set; } = "";

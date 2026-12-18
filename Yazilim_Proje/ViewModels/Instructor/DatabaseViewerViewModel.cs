@@ -44,6 +44,18 @@ public class DatabaseViewerViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>Seçili tablonun sütunları (Türkçe adlarıyla); ilk seçenek "Tüm sütunlar".</summary>
+    public ObservableCollection<ColumnChoice> Columns { get; } = new();
+    public string[] Operators { get; } = TableFilterCondition.Operators;
+    public string[] Joins { get; } = { "VE", "VEYA" };
+
+    public TableFilterCondition Condition1 { get; }
+    public TableFilterCondition Condition2 { get; }
+
+    private string _join = "VE";
+    /// <summary>İki koşul birlikte mi (VE) yoksa biri yeterli mi (VEYA)?</summary>
+    public string Join { get => _join; set { if (Set(ref _join, value)) ApplyFilter(); } }
+
     public DataView? TableDataView
     {
         get => _tableDataView;
@@ -99,14 +111,16 @@ public class DatabaseViewerViewModel : ObservableObject, IDisposable
 
     public DatabaseViewerViewModel()
     {
-        if (AppServices.CurrentUser != null && AppServices.CurrentUser.Role != UserRole.Instructor)
+        if (AppServices.CurrentUser != null && !AppServices.IsAdmin)
         {
             AppServices.Logs.Log($"Yetkisiz erişim engellendi: '{AppServices.CurrentUser.Username}' Veritabanı Görüntüleyiciye erişmeye çalıştı!");
-            throw new UnauthorizedAccessException("Veritabanı Görüntüleyici ekranına yalnızca eğitmenler erişebilir.");
+            throw new UnauthorizedAccessException("Veritabanı ekranına yalnızca yönetici erişebilir.");
         }
 
+        Condition1 = new TableFilterCondition(ApplyFilter);
+        Condition2 = new TableFilterCondition(ApplyFilter);
         RefreshCommand = new RelayCommand(ReloadAll);
-        ClearFilterCommand = new RelayCommand(() => SearchText = "");
+        ClearFilterCommand = new RelayCommand(ClearFilters);
         ExportTableCsvCommand = new RelayCommand(ExportCurrentTableCsv);
         BackupDatabaseCommand = new RelayCommand(BackupDatabase);
         OpenDatabaseFolderCommand = new RelayCommand(OpenDatabaseFolder);
@@ -170,6 +184,7 @@ public class DatabaseViewerViewModel : ObservableObject, IDisposable
         try
         {
             _rawTable = SqliteDatabaseBrowserService.LoadTable(SelectedTable.Name);
+            RebuildColumns();
             ApplyFilter();
             string tableLabel = string.IsNullOrWhiteSpace(SelectedTable.TurkishName) ? SelectedTable.Name : SelectedTable.TurkishName;
             SetStatus($"'{tableLabel}' tablosu yüklendi ({DateTime.Now:HH:mm:ss}).", false);
@@ -192,7 +207,8 @@ public class DatabaseViewerViewModel : ObservableObject, IDisposable
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(SearchText))
+        var conditions = new[] { Condition1, Condition2 }.Where(c => c.IsActive).ToList();
+        if (string.IsNullOrWhiteSpace(SearchText) && conditions.Count == 0)
         {
             TableDataView = _rawTable.DefaultView;
             OnPropertyChanged(nameof(CountSummary));
@@ -204,23 +220,45 @@ public class DatabaseViewerViewModel : ObservableObject, IDisposable
 
         foreach (DataRow row in _rawTable.Rows)
         {
-            bool match = false;
-            for (int i = 0; i < _rawTable.Columns.Count; i++)
-            {
-                string cell = row[i]?.ToString() ?? "";
-                if (cell.Contains(search, StringComparison.OrdinalIgnoreCase))
-                {
-                    match = true;
-                    break;
-                }
-            }
+            bool searchOk = search == "" || row.ItemArray.Any(c => (c?.ToString() ?? "").Contains(search, StringComparison.OrdinalIgnoreCase));
+            bool conditionsOk = conditions.Count == 0 ||
+                (Join == "VEYA" ? conditions.Any(c => c.Matches(row)) : conditions.All(c => c.Matches(row)));
 
-            if (match)
+            if (searchOk && conditionsOk)
                 filtered.ImportRow(row);
         }
 
         TableDataView = filtered.DefaultView;
         OnPropertyChanged(nameof(CountSummary));
+    }
+
+    private void RebuildColumns()
+    {
+        string? c1 = Condition1.Column?.Name, c2 = Condition2.Column?.Name;
+        Columns.Clear();
+        Columns.Add(new ColumnChoice(ColumnChoice.AllColumns, "Tüm sütunlar"));
+        foreach (DataColumn col in _rawTable!.Columns)
+            Columns.Add(new ColumnChoice(col.ColumnName, SqliteDatabaseBrowserService.GetTurkishColumnHeader(col.ColumnName)));
+
+        // Tablo değişince aynı adlı sütun varsa seçim korunur, yoksa "Tüm sütunlar"a döner
+        Condition1.Column = Columns.FirstOrDefault(c => c.Name == c1) ?? Columns[0];
+        Condition2.Column = Columns.FirstOrDefault(c => c.Name == c2) ?? Columns[0];
+    }
+
+    private void ClearFilters()
+    {
+        _searchText = "";
+        OnPropertyChanged(nameof(SearchText));
+        Condition1.Reset();
+        Condition2.Reset();
+        if (Columns.Count > 0)
+        {
+            Condition1.Column = Columns[0];
+            Condition2.Column = Columns[0];
+        }
+        _join = "VE";
+        OnPropertyChanged(nameof(Join));
+        ApplyFilter();
     }
 
     private void ExportCurrentTableCsv()

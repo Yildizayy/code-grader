@@ -21,6 +21,7 @@ internal static class SeedData
         AddUser(conn, tx, "ogrenci2", "123", "Ayşe Yılmaz",   1, "230002", "ayse.yilmaz@proglab.local");
         AddUser(conn, tx, "ogrenci3", "123", "Mehmet Demir",  1, "230003", "mehmet.demir@proglab.local");
         AddUser(conn, tx, "hoca2",    "123", "Örnek Eğitmen 2", 0, null, "hoca2@proglab.local"); // kendi boş soru bankasıyla başlar
+        AddUser(conn, tx, "admin",    "123", "Sistem Yöneticisi", 0, null, "admin@proglab.local", isAdmin: true);
 
         long q1 = AddQuestion(conn, tx, 0, "Genel", "C dilinde int türü genellikle kaç bayttır?", "", "", "");
         AddOptions(conn, tx, q1, 2, "1", "2", "4", "16");
@@ -46,11 +47,11 @@ internal static class SeedData
     }
 
     private static void AddUser(SqliteConnection c, SqliteTransaction t, string username, string password,
-                                string fullName, int role, string? studentNumber, string? email)
+                                string fullName, int role, string? studentNumber, string? email, bool isAdmin = false)
     {
         var (hash, salt) = PasswordHasher.Hash(password);
-        Exec(c, t, "INSERT INTO Users (Username, PasswordHash, Salt, FullName, Role, ClassName, Email) VALUES ($u, $h, $s, $f, $r, $c, $e)",
-             ("$u", username), ("$h", hash), ("$s", salt), ("$f", fullName), ("$r", role), ("$c", studentNumber), ("$e", email));
+        Exec(c, t, "INSERT INTO Users (Username, PasswordHash, Salt, FullName, Role, ClassName, Email, IsAdmin) VALUES ($u, $h, $s, $f, $r, $c, $e, $a)",
+             ("$u", username), ("$h", hash), ("$s", salt), ("$f", fullName), ("$r", role), ("$c", studentNumber), ("$e", email), ("$a", isAdmin ? 1 : 0));
     }
 
     private static long AddQuestion(SqliteConnection c, SqliteTransaction t, int type, string category, string text,
