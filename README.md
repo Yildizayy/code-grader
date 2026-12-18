@@ -28,7 +28,7 @@ dotnet publish Yazilim_Proje/ProgLab.csproj -p:PublishProfile=LabRat-Exe
 
 **Varsayılan Demo Hesaplar:**
 - **Eğitmenler:** `hoca` / `123`, `hoca2` / `123` (her eğitmen yalnızca kendi sorularını, sınavlarını ve sonuçlarını görür)
-- **Yönetici:** `admin` / `123` ("Eğitmen Girişi" sekmesinden girer). Sınav yürütmez; menüsünde yalnızca **Sistem Logları** (tüm kullanıcılar; kullanıcı, rol, tarih/saat aralığı, sınav ve tür filtreleri) ve **Veritabanı** (tüm tablolar; iki koşullu sütun filtresi, CSV ve yedek) bulunur.
+- **Yönetici:** `admin` / `123` ("Eğitmen Girişi" sekmesinden girer). Sınav yürütmez; menüsünde yalnızca **Sistem Logları** (tüm kullanıcılar; kullanıcı, rol, tarih/saat aralığı, sınav ve tür filtreleri) ve **Veritabanı** (tüm tablolar; iki koşullu sütun filtresi, CSV ve yedek) ile **Soru Yönetimi** (tüm eğitmenlerin soruları, havuzdakiler dahil; testi olmayan kodlama ve cevap anahtarı olmayan klasik soruları tek tıkla seçip silme; sınavda kullanılan sorular da silinir, önce otomatik yedek alınır) bulunur.
 - **Öğrenciler:** `ogrenci` / `123`, `ogrenci2` / `123`, `ogrenci3` / `123`
 - Ayrıca giriş ekranından yeni öğrenci/eğitmen kaydı ve şifre sıfırlama işlemleri yapılabilir.
 - **Yetki kodları:** Eğitmen kaydında `PROGLAB2026` girilirse eğitmen, `ADMIN2026` girilirse yönetici hesabı açılır. Yönetici şifresi yalnızca `ADMIN2026` veya kayıtlı e-postayla sıfırlanabilir.

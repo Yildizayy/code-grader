@@ -105,6 +105,7 @@ public class MainViewModel : ObservableObject
             // Yönetici sınav yürütmez: sunucu başlatılmaz, yalnızca tüm sistemin logları ve veritabanı incelenir
             AddMenu("Sistem Logları", () => new LogsViewModel());
             AddMenu("Veritabanı", () => new DatabaseViewerViewModel());
+            AddMenu("Soru Yönetimi", () => new AdminQuestionsViewModel());
         }
         else if (user.Role == UserRole.Instructor)
         {
@@ -179,7 +180,7 @@ public class MainViewModel : ObservableObject
                 return false;
             if (vm is DatabaseViewerViewModel && !User.IsAdmin)
                 return false;
-            if (User.IsAdmin && vm is not (LogsViewModel or DatabaseViewerViewModel))
+            if (User.IsAdmin && vm is not (LogsViewModel or DatabaseViewerViewModel or AdminQuestionsViewModel))
                 return false;
         }
         return true;
