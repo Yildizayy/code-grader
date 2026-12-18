@@ -26,13 +26,17 @@ internal sealed class ClientConnection
     private const int SendTimeoutMs = 5000;
 
     private readonly SemaphoreSlim _writeLock = new(1, 1);
+    private readonly CancellationTokenSource _connCts = new();
     private long _lastSeenTick = Environment.TickCount64;
     private long _outboundSequence;
+    private int _closed;
 
     public TcpClient Client { get; }
     public SslStream Stream { get; }
     public StreamWriter Writer { get; }
     public string Endpoint { get; }
+    public bool IsClosed => Volatile.Read(ref _closed) != 0;
+    public CancellationToken ConnectionToken => _connCts.Token;
 
     public int StudentId { get; set; }
     public string FullName { get; set; } = "";
@@ -71,35 +75,75 @@ internal sealed class ClientConnection
     /// <summary>
     /// Eşzamanlı çoklu gönderimlerde sıra numarasının tel sırasıyla birebir örtüşmesi için
     /// <see cref="_outboundSequence"/> artışı, HMAC imzası ve yazma işlemi aynı <see cref="_writeLock"/> içinde yapılır.
+    /// Bağlantı zaten kapatıldıysa <see cref="ObjectDisposedException"/> üretmeden <c>false</c> döner.
     /// </summary>
-    public async Task SendMessageAsync(
+    public async Task<bool> SendMessageAsync(
         NetworkMessageType type,
         string payload,
         string? hmacKey = null,
         string? sessionToken = null,
         CancellationToken cancellationToken = default)
     {
-        using var timeoutCts = new CancellationTokenSource(SendTimeoutMs);
-        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
+        if (IsClosed || !Client.Connected)
+            return false;
 
-        await _writeLock.WaitAsync(linkedCts.Token).ConfigureAwait(false);
+        using var timeoutCts = new CancellationTokenSource(SendTimeoutMs);
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _connCts.Token, timeoutCts.Token);
+
+        bool lockAcquired = false;
         try
         {
+            await _writeLock.WaitAsync(linkedCts.Token).ConfigureAwait(false);
+            lockAcquired = true;
+
+            if (IsClosed || !Client.Connected || !Stream.CanWrite)
+                return false;
+
             long seq = ++_outboundSequence;
             string jsonLine = NetworkProtocol.SerializeLine(type, payload, hmacKey, sessionToken, seq);
             await Writer.WriteLineAsync(jsonLine.AsMemory(), linkedCts.Token).ConfigureAwait(false);
             await Writer.FlushAsync(linkedCts.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException) when (IsClosed)
+        {
+            return false;
         }
         finally
         {
-            _writeLock.Release();
+            if (lockAcquired)
+                _writeLock.Release();
         }
     }
 
     public void Close()
     {
-        try { Stream.Dispose(); } catch { /* zaten kapalı */ }
-        try { Client.Close(); } catch { /* zaten kapalı */ }
+        if (Interlocked.Exchange(ref _closed, 1) != 0)
+            return;
+
+        try { _connCts.Cancel(); } catch { }
+
+        bool acquired = false;
+        try { acquired = _writeLock.Wait(300); } catch { }
+
+        try
+        {
+            try
+            {
+                if (Client.Connected)
+                    Client.Client.Shutdown(SocketShutdown.Send);
+            }
+            catch { /* zaten kapalı */ }
+            try { Stream.Dispose(); } catch { /* zaten kapalı */ }
+            try { Client.Close(); } catch { /* zaten kapalı */ }
+        }
+        finally
+        {
+            if (acquired)
+            {
+                try { _writeLock.Release(); } catch { }
+            }
+        }
     }
 }
 
@@ -388,20 +432,23 @@ public class TcpNetworkServer : INetworkServer, IDisposable
 
     private async Task HandleClientAsync(ClientConnection conn, CancellationToken ct)
     {
+        using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct, conn.ConnectionToken);
+        var readToken = readCts.Token;
+
         try
         {
             using var reader = new StreamReader(conn.Stream, Utf8NoBom, detectEncodingFromByteOrderMarks: false, StreamBufferSize, leaveOpen: true);
 
-            while (_isRunning && !ct.IsCancellationRequested && conn.Client.Connected)
+            while (_isRunning && !readToken.IsCancellationRequested && !conn.IsClosed && conn.Client.Connected)
             {
-                string? line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+                string? line = await reader.ReadLineAsync(readToken).ConfigureAwait(false);
                 if (line == null) break;       // Karşı taraf bağlantıyı kapattı
                 conn.Touch();
                 if (line.Length == 0) continue; // Boş satır bağlantıyı kapatmasın
 
                 try
                 {
-                    await ProcessMessageAsync(conn, line, ct).ConfigureAwait(false);
+                    await ProcessMessageAsync(conn, line, readToken).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not IOException and not ObjectDisposedException and not OperationCanceledException)
                 {
@@ -507,6 +554,8 @@ public class TcpNetworkServer : INetworkServer, IDisposable
 
         var account = SqliteAuthService.GetUserSyncDtoByUsername(username);
         bool isStepOneChallenge = string.IsNullOrEmpty(request!.PasswordHash);
+        UserSyncDto? authenticatedAccount = null;
+        string? issuedToken = null;
 
         if (account is { Role: UserRole.Student } && account.PasswordSalt != "")
         {
@@ -519,18 +568,12 @@ public class TcpNetworkServer : INetworkServer, IDisposable
             {
                 _failedLogins.TryRemove(attemptKey, out _);
 
-                string token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-                conn.IsAuthenticated = true;
-                conn.AuthenticatedUsername = account.Username;
-                conn.SessionToken = token;
-                conn.Username = account.Username;
-                if (string.IsNullOrWhiteSpace(conn.FullName)) conn.FullName = account.FullName;
-                if (string.IsNullOrWhiteSpace(conn.StudentNumber)) conn.StudentNumber = account.StudentNumber;
+                issuedToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+                authenticatedAccount = account;
 
                 response.Success = true;
                 response.User = account;
-                response.SessionToken = token;
-                AppServices.Logs.Log($"Öğrenci oturumu doğrulandı ve oturum anahtarı verildi: {account.Username} ({conn.IpAddress})");
+                response.SessionToken = issuedToken;
             }
             else
             {
@@ -547,8 +590,20 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         }
 
         // GirisYaniti istemci henüz SessionToken'ı almadan gittiği için SHA-256 ile imzalanır;
-        // bu yanıttan sonraki tüm mesajlar SessionToken tabanlı HMAC-SHA256 kullanır.
+        // IsAuthenticated bayrağı GirisYaniti gönderildikten sonra açılarak TimerSyncLoopAsync'in
+        // araya girip erken HMAC paketi yollaması önlenir.
         await SendPreAuthAsync(conn, NetworkMessageType.GirisYaniti, response).ConfigureAwait(false);
+
+        if (authenticatedAccount != null && !string.IsNullOrEmpty(issuedToken) && !conn.IsClosed)
+        {
+            conn.AuthenticatedUsername = authenticatedAccount.Username;
+            conn.SessionToken = issuedToken;
+            conn.Username = authenticatedAccount.Username;
+            if (string.IsNullOrWhiteSpace(conn.FullName)) conn.FullName = authenticatedAccount.FullName;
+            if (string.IsNullOrWhiteSpace(conn.StudentNumber)) conn.StudentNumber = authenticatedAccount.StudentNumber;
+            conn.IsAuthenticated = true;
+            AppServices.Logs.Log($"Öğrenci oturumu doğrulandı ve oturum anahtarı verildi: {authenticatedAccount.Username} ({conn.IpAddress})");
+        }
     }
 
     private int RecordFailedLogin(string attemptKey, DateTime nowUtc)
@@ -886,10 +941,6 @@ public class TcpNetworkServer : INetworkServer, IDisposable
                 conn.FullName = submission.StudentName;
             if (string.IsNullOrWhiteSpace(conn.StudentNumber) && !string.IsNullOrWhiteSpace(submission.StudentNumber))
                 conn.StudentNumber = submission.StudentNumber;
-            ConnectedStudentsChanged?.Invoke();
-
-            // Öğrenci cevaplarını, C kodlarını ve karmaşıklık analizlerini merkezi cevap toplama loguna ve sistem loglarına yaz
-            SqliteLogService.LogCollectedSubmission(submission, exam, questions, conn.Endpoint);
         }
         catch (Exception ex)
         {
@@ -898,6 +949,8 @@ public class TcpNetworkServer : INetworkServer, IDisposable
             return;
         }
 
+        // Veritabanına kayıt tamamlandığı anda öğrenciye CevapAlindi makbuzunu gecikmeden gönder
+        // (dosya loglama veya UI bildirimleri ACK süresini uzatmasın)
         var receipt = new SubmissionReceiptDto
         {
             ExamId = submission.ExamId,
@@ -908,6 +961,17 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         };
 
         await SendAsync(conn, NetworkMessageType.CevapAlindi, JsonSerializer.Serialize(receipt, NetworkProtocol.JsonOptions)).ConfigureAwait(false);
+
+        try
+        {
+            ConnectedStudentsChanged?.Invoke();
+            // Öğrenci cevaplarını, C kodlarını ve karmaşıklık analizlerini merkezi cevap toplama loguna ve sistem loglarına yaz
+            SqliteLogService.LogCollectedSubmission(submission, exam, questions, conn.Endpoint);
+        }
+        catch (Exception ex)
+        {
+            AppServices.Logs.Log($"Gönderim sonrası log/bildirim uyarısı: {ex.Message}");
+        }
     }
 
     private bool TryGetSubmissionRejectionReason(int examId, DateTime nowUtc, out string reason)
@@ -1186,12 +1250,22 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         ClientConnection conn,
         params (NetworkMessageType Type, string Payload)[] messages)
     {
+        if (conn.IsClosed)
+        {
+            RemoveClient(conn);
+            return;
+        }
+
         try
         {
             string? token = conn.IsAuthenticated ? conn.SessionToken : null;
             foreach (var (type, payload) in messages)
             {
-                await conn.SendMessageAsync(type, payload, token, token).ConfigureAwait(false);
+                if (!await conn.SendMessageAsync(type, payload, token, token).ConfigureAwait(false))
+                {
+                    RemoveClient(conn);
+                    return;
+                }
             }
         }
         catch
@@ -1205,11 +1279,20 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         NetworkMessageType firstType, string firstPayload,
         NetworkMessageType secondType, string secondPayload)
     {
+        if (conn.IsClosed)
+        {
+            RemoveClient(conn);
+            return;
+        }
+
         try
         {
             string? token = conn.IsAuthenticated ? conn.SessionToken : null;
-            await conn.SendMessageAsync(firstType, firstPayload, token, token).ConfigureAwait(false);
-            await conn.SendMessageAsync(secondType, secondPayload, token, token).ConfigureAwait(false);
+            if (!await conn.SendMessageAsync(firstType, firstPayload, token, token).ConfigureAwait(false) ||
+                !await conn.SendMessageAsync(secondType, secondPayload, token, token).ConfigureAwait(false))
+            {
+                RemoveClient(conn);
+            }
         }
         catch
         {
@@ -1442,7 +1525,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
     {
         lock (_lock)
         {
-            return _clients.ToList();
+            return _clients.Where(c => !c.IsClosed).ToList();
         }
     }
 
@@ -1453,9 +1536,18 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         string? hmacKey,
         string? sessionToken)
     {
+        if (conn.IsClosed)
+        {
+            RemoveClient(conn);
+            return;
+        }
+
         try
         {
-            await conn.SendMessageAsync(type, payload, hmacKey, sessionToken).ConfigureAwait(false);
+            if (!await conn.SendMessageAsync(type, payload, hmacKey, sessionToken).ConfigureAwait(false))
+            {
+                RemoveClient(conn);
+            }
         }
         catch
         {

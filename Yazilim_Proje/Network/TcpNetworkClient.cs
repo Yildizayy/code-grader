@@ -17,11 +17,12 @@ public class TcpNetworkClient : INetworkClient, IDisposable
     private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
     private const int StreamBufferSize = 64 * 1024;
     private const int ConnectTimeoutMs = 4000;
+    private const int HandshakeAndAuthTimeoutMs = 8000;
     private const int ReconnectDelayMs = 2000;
     private const int PingIntervalMs = 5000;
     private const int ServerTimeoutMs = 20000; // Sunucudan bu kadar süre ses gelmezse kopmuş say
-    private const int DefaultAckTimeoutMs = 3500;
-    private const int FlushAckTimeoutMs = 5000;
+    private const int DefaultAckTimeoutMs = 8000;
+    private const int FlushAckTimeoutMs = 8000;
 
     private static readonly string ClientId = Guid.NewGuid().ToString("N");
 
@@ -57,6 +58,7 @@ public class TcpNetworkClient : INetworkClient, IDisposable
     private readonly ConcurrentDictionary<int, (TimeSyncDto Sync, long ReceivedTickMs)> _latestTimeSyncs = new();
 
     private CancellationTokenSource? _cts;
+    private CancellationTokenSource? _connCts;
     private string _ip = "";
     private int _port = AppServices.DefaultPort;
     private string _serverDisplayName = "";
@@ -171,11 +173,17 @@ public class TcpNetworkClient : INetworkClient, IDisposable
     /// </summary>
     public async Task<bool> ConnectAutomaticallyAsync(CancellationToken cancellationToken = default)
     {
-        if (_isConnected)
+        bool requiresAuth = AppServices.CurrentUser is { Role: UserRole.Student };
+        if (_isConnected && (!requiresAuth || IsSessionAuthenticated))
         {
             await SendStudentIdentityAsync().ConfigureAwait(false);
             await TryFlushPendingSafeAsync().ConfigureAwait(false);
             return true;
+        }
+
+        if (_isConnected && requiresAuth && !IsSessionAuthenticated)
+        {
+            CloseCurrentConnection();
         }
 
         bool connected = await DiscoverAndConnectOnceAsync(cancellationToken).ConfigureAwait(false);
@@ -367,10 +375,16 @@ public class TcpNetworkClient : INetworkClient, IDisposable
         SslStream? sslStream = null;
         try
         {
-            using var timeoutCts = new CancellationTokenSource(ConnectTimeoutMs);
-            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
-            await client.ConnectAsync(_ip, _port, linkedCts.Token).ConfigureAwait(false);
+            using (var connectTimeoutCts = new CancellationTokenSource(ConnectTimeoutMs))
+            using (var connectLinkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, connectTimeoutCts.Token))
+            {
+                await client.ConnectAsync(_ip, _port, connectLinkedCts.Token).ConfigureAwait(false);
+            }
+
             client.NoDelay = true;
+
+            using var authTimeoutCts = new CancellationTokenSource(HandshakeAndAuthTimeoutMs);
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, authTimeoutCts.Token);
             sslStream = await AuthenticateSslClientAsync(client, linkedCts.Token).ConfigureAwait(false);
 
             var writer = new StreamWriter(sslStream, Utf8NoBom, StreamBufferSize, leaveOpen: true)
@@ -425,6 +439,7 @@ public class TcpNetworkClient : INetworkClient, IDisposable
             _sslStream = sslStream;
             _writer = writer;
             _reader = reader;
+            _connCts = new CancellationTokenSource();
             _sessionToken = sessionToken;
             _authenticatedUsername = authenticatedUsername;
             _outboundSequence = outboundSeq;
@@ -605,7 +620,7 @@ public class TcpNetworkClient : INetworkClient, IDisposable
         try
         {
             using var tempClient = new TcpClient();
-            using var timeoutCts = new CancellationTokenSource(2500);
+            using var timeoutCts = new CancellationTokenSource(5000);
             await tempClient.ConnectAsync(server.Host, server.Port, timeoutCts.Token).ConfigureAwait(false);
             tempClient.NoDelay = true;
 
@@ -617,6 +632,7 @@ public class TcpNetworkClient : INetworkClient, IDisposable
             string line = NetworkProtocol.SerializeLine(NetworkMessageType.KullaniciSenkronize, dto);
             await writer.WriteLineAsync(line.AsMemory(), timeoutCts.Token).ConfigureAwait(false);
             await writer.FlushAsync(timeoutCts.Token).ConfigureAwait(false);
+            await TryShutdownGracefullyAsync(sslStream, tempClient, drainPeer: true).ConfigureAwait(false);
             return true;
         }
         catch
@@ -663,7 +679,7 @@ public class TcpNetworkClient : INetworkClient, IDisposable
         try
         {
             using var tempClient = new TcpClient();
-            using var cts = new CancellationTokenSource(5000);
+            using var cts = new CancellationTokenSource(HandshakeAndAuthTimeoutMs);
             await tempClient.ConnectAsync(server.Host, server.Port, cts.Token).ConfigureAwait(false);
             tempClient.NoDelay = true;
 
@@ -705,9 +721,13 @@ public class TcpNetworkClient : INetworkClient, IDisposable
 
             var challenge = await Ask("").ConfigureAwait(false);
             if (string.IsNullOrEmpty(challenge?.Salt))
+            {
+                await TryShutdownGracefullyAsync(sslStream, tempClient, drainPeer: true).ConfigureAwait(false);
                 return false;
+            }
 
             var result = await Ask(PasswordHasher.HashWithSalt(password, challenge.Salt)).ConfigureAwait(false);
+            await TryShutdownGracefullyAsync(sslStream, tempClient, drainPeer: true).ConfigureAwait(false);
             return result is { Success: true, User: not null } && SqliteAuthService.UpsertSyncedUser(result.User);
         }
         catch
@@ -716,8 +736,50 @@ public class TcpNetworkClient : INetworkClient, IDisposable
         }
     }
 
+    private static async Task TryShutdownGracefullyAsync(SslStream? sslStream, TcpClient? client, bool drainPeer = false)
+    {
+        if (sslStream != null)
+        {
+            try
+            {
+                if (sslStream.CanWrite && (client?.Connected ?? false))
+                {
+                    using var cts = new CancellationTokenSource(300);
+                    await sslStream.ShutdownAsync().WaitAsync(cts.Token).ConfigureAwait(false);
+                }
+            }
+            catch { }
+        }
+
+        if (client != null)
+        {
+            try
+            {
+                if (client.Connected)
+                    client.Client.Shutdown(SocketShutdown.Send);
+            }
+            catch { }
+        }
+
+        // Geçici bağlantılarda (eşzamanlı okuyucu yokken) karşı tarafın close_notify/FIN paketini kısa süre bekle;
+        // okunmamış veri varken closesocket() çağrılırsa Windows TCP RST gönderip sunucuda IOException üretir.
+        if (drainPeer && sslStream != null && sslStream.CanRead && (client?.Connected ?? false))
+        {
+            try
+            {
+                using var drainCts = new CancellationTokenSource(150);
+                byte[] drainBuf = new byte[256];
+                while (await sslStream.ReadAsync(drainBuf, drainCts.Token).ConfigureAwait(false) > 0)
+                {
+                }
+            }
+            catch { }
+        }
+    }
+
     private void CloseCurrentConnection()
     {
+        var oldConnCts = Interlocked.Exchange(ref _connCts, null);
         var oldClient = Interlocked.Exchange(ref _client, null);
         var oldSsl = Interlocked.Exchange(ref _sslStream, null);
         var oldReader = Interlocked.Exchange(ref _reader, null);
@@ -727,16 +789,44 @@ public class TcpNetworkClient : INetworkClient, IDisposable
         _outboundSequence = 0;
         _lastReceivedSequence = 0;
 
+        try { oldConnCts?.Cancel(); } catch { }
+
         foreach (var kv in _ackWaiters)
         {
             if (_ackWaiters.TryRemove(kv.Key, out var waiter))
                 waiter.TrySetResult(new SubmissionAckResult(false, false, "Bağlantı kapandı.", null));
         }
 
-        try { oldReader?.Dispose(); } catch { }
-        try { oldSsl?.Dispose(); } catch { }
-        try { oldClient?.Close(); } catch { }
-        try { oldClient?.Dispose(); } catch { }
+        if (oldSsl == null && oldClient == null && oldReader == null)
+            return;
+
+        // Sunucu tarafında TCP RST / "bağlantı zorla kapatıldı" hatası oluşmaması için
+        // kısa ve UI thread'ini kilitlemeyen zarif TLS close_notify + FIN kapanışı uygula
+        try
+        {
+            Task.Run(async () =>
+            {
+                bool acquired = false;
+                try { acquired = await _writeLock.WaitAsync(200).ConfigureAwait(false); } catch { }
+                try
+                {
+                    await TryShutdownGracefullyAsync(oldSsl, oldClient).ConfigureAwait(false);
+                }
+                finally
+                {
+                    if (acquired)
+                    {
+                        try { _writeLock.Release(); } catch { }
+                    }
+
+                    try { oldReader?.Dispose(); } catch { }
+                    try { oldSsl?.Dispose(); } catch { }
+                    try { oldClient?.Close(); } catch { }
+                    try { oldClient?.Dispose(); } catch { }
+                }
+            }).Wait(400);
+        }
+        catch { }
     }
 
     private void SetConnectionState(ClientConnectionState state, bool connected)
@@ -778,9 +868,13 @@ public class TcpNetworkClient : INetworkClient, IDisposable
                     {
                         await ListenServerAsync(activeClient, activeReader, ct).ConfigureAwait(false);
                     }
-                    catch (OperationCanceledException)
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
                     {
                         return;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        // Mevcut bağlantı yenilenmek üzere kapatıldı; yeniden bağlanma döngüsü sürer
                     }
                     catch
                     {
@@ -815,16 +909,18 @@ public class TcpNetworkClient : INetworkClient, IDisposable
 
     private async Task ListenServerAsync(TcpClient client, StreamReader reader, CancellationToken ct)
     {
-        using var connCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        _ = PingLoopAsync(client, connCts.Token);
+        var activeConnToken = _connCts?.Token ?? CancellationToken.None;
+        using var connCts = CancellationTokenSource.CreateLinkedTokenSource(ct, activeConnToken);
+        var listenToken = connCts.Token;
+        _ = PingLoopAsync(client, listenToken);
         // Dinleme döngüsü aktifken kuyruktaki gönderimleri arka planda (gerçek ACK bekleyerek) ilet
-        _ = Task.Run(TryFlushPendingSafeAsync, connCts.Token);
+        _ = Task.Run(TryFlushPendingSafeAsync, listenToken);
 
         try
         {
-            while (!ct.IsCancellationRequested)
+            while (!listenToken.IsCancellationRequested)
             {
-                string? line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+                string? line = await reader.ReadLineAsync(listenToken).ConfigureAwait(false);
                 if (line == null) break; // Sunucu bağlantıyı kapattı
 
                 Volatile.Write(ref _lastReceivedTick, Environment.TickCount64);
@@ -1008,18 +1104,22 @@ public class TcpNetworkClient : INetworkClient, IDisposable
 
     private async Task SendAsync(NetworkMessage msg, Action<string>? beforeWriteWithChecksum = null)
     {
-        var writer = _writer;
-        if (writer == null || !_isConnected)
+        if (_writer == null || !_isConnected)
             throw new IOException("Sunucu bağlantısı yok.");
-
-        string? token = string.IsNullOrEmpty(_sessionToken) ? null : _sessionToken;
-        if (string.IsNullOrEmpty(msg.SessionToken) && token != null)
-            msg.SessionToken = token;
 
         using var timeoutCts = new CancellationTokenSource(5000);
         await _writeLock.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
         try
         {
+            var writer = _writer;
+            var ssl = _sslStream;
+            if (writer == null || ssl == null || !_isConnected || !ssl.CanWrite)
+                throw new IOException("Sunucu bağlantısı yok.");
+
+            string? token = string.IsNullOrEmpty(_sessionToken) ? null : _sessionToken;
+            if (string.IsNullOrEmpty(msg.SessionToken) && token != null)
+                msg.SessionToken = token;
+
             // Sıra numarası, zaman damgası ve HMAC imzası tel sırasıyla birebir örtüşmesi için _writeLock içinde üretilir
             long seq = ++_outboundSequence;
             long ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();

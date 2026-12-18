@@ -256,8 +256,9 @@ public class StudentHomeViewModel : ObservableObject, IDisposable
         }
 
         // TCP dinleme olayı arka plan thread'inden geldiği için ObservableCollection güncellemesi Dispatcher'a taşınır
-        System.Windows.Application.Current?.Dispatcher?.Invoke(() =>
+        System.Windows.Application.Current?.Dispatcher?.InvokeAsync(() =>
         {
+            if (_disposed) return;
             UpsertPublishedExam(exam);
             SyncExamCollections();
             SelectedExam ??= exam;
