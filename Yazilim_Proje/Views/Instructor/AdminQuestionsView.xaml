@@ -6,7 +6,7 @@
     <DockPanel>
         <StackPanel DockPanel.Dock="Top" Margin="2,0,0,14">
             <TextBlock Text="Soru Yönetimi" FontSize="22" FontWeight="Bold" Foreground="#0F172A"/>
-            <TextBlock Text="Bütün eğitmenlerin soruları (ortak havuzdakiler dahil). Puanlanamayan soruları — testi olmayan kodlama, cevap anahtarı olmayan klasik — bulup silebilirsiniz. Sınavlarda kullanılan sorular da silinir; silmeden önce yedek alınır."
+            <TextBlock Text="Bütün eğitmenlerin soruları (ortak havuzdakiler dahil). Puanlanamayan soruları — cevap anahtarı olmayan klasik, doğru şıkkı olmayan çoktan seçmeli, testi olmayan kodlama — bulup silebilirsiniz. Sınavlarda kullanılan sorular da silinir; silmeden önce yedek alınır."
                        Foreground="#64748B" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"/>
         </StackPanel>
 
@@ -26,9 +26,10 @@
                         <TextBlock Text="🔍 Ara:" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12.5" FontWeight="SemiBold" Foreground="#334155"/>
                         <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource NeuTextBoxStyle}"
                                  Width="240" Height="34" Margin="0,4,16,4" FontSize="12.5" ToolTip="Soru metni, kategori, sınav adı veya soru numarası"/>
-                        <CheckBox IsChecked="{Binding OnlyIncomplete}" VerticalAlignment="Center" Margin="0,4,0,4"
-                                  FontSize="12.5" FontWeight="SemiBold" Foreground="#B91C1C"
-                                  Content="Yalnızca eksik sorular"/>
+                        <TextBlock Text="⚠️ Eksiklik:" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12.5" FontWeight="SemiBold" Foreground="#B91C1C"/>
+                        <ComboBox ItemsSource="{Binding Problems}" SelectedItem="{Binding SelectedProblem}" Style="{StaticResource NeuComboBoxStyle}"
+                                  Height="34" Width="270" Margin="0,4,0,4"
+                                  ToolTip="Puanlanamayan soruları eksiklik türüne göre süzer; sonra 'Görünenleri Seç' ile hepsini işaretleyebilirsiniz"/>
                     </WrapPanel>
                     <DockPanel Margin="0,8,0,0">
                         <Button DockPanel.Dock="Right" Content="🗑 Seçilenleri Sil" Command="{Binding DeleteSelectedCommand}"
@@ -37,7 +38,7 @@
                         <StackPanel Orientation="Horizontal">
                             <Button Content="⚠️ Eksikleri Seç" Command="{Binding SelectIncompleteCommand}" Style="{StaticResource TealButtonStyle}"
                                     Padding="14,7" FontSize="12" Margin="0,0,8,0"
-                                    ToolTip="Testi olmayan kodlama ve cevap anahtarı olmayan klasik soruların hepsini işaretler"/>
+                                    ToolTip="Puanlanamayan soruların hepsini işaretler (anahtarı olmayan klasik, doğru şıkkı olmayan çoktan seçmeli, testi olmayan kodlama)"/>
                             <Button Content="Görünenleri Seç" Command="{Binding SelectVisibleCommand}" Style="{StaticResource NeuButtonStyle}"
                                     Padding="12,7" FontSize="12" Margin="0,0,8,0"/>
                             <Button Content="Seçimi Temizle" Command="{Binding ClearSelectionCommand}" Style="{StaticResource NeuButtonStyle}"

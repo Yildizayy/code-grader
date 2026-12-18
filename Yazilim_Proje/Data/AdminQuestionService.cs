@@ -23,16 +23,32 @@ public sealed class AdminQuestionRow : Core.ObservableObject
     public string SharedText => IsShared ? "🌐 Havuzda" : "🔒 Özel";
     public int TestCount { get; init; }
     public bool HasAnswerKey { get; init; }
+    /// <summary>Çoktan seçmelide doğru olarak işaretlenmiş şık sayısı.</summary>
+    public int CorrectOptionCount { get; init; }
     public int ExamCount { get; init; }
     public string ExamTitles { get; init; } = "";
     public int AnswerCount { get; init; }
 
-    /// <summary>Puanlanamayan soru: testi olmayan kodlama veya cevap anahtarı olmayan klasik.</summary>
-    public bool IsIncomplete => (Type == QuestionType.Coding && TestCount == 0) || (Type == QuestionType.Classic && !HasAnswerKey);
+    public const string MissingTests = "Testi olmayan kodlama";
+    public const string MissingKey = "Cevap anahtarı olmayan klasik";
+    public const string MissingCorrectOption = "Doğru şıkkı olmayan çoktan seçmeli";
+
+    /// <summary>Puanlanamayan sorunun eksiği; eksik yoksa boş.</summary>
+    public string Problem => Type switch
+    {
+        QuestionType.Coding when TestCount == 0 => MissingTests,
+        QuestionType.Classic when !HasAnswerKey => MissingKey,
+        QuestionType.MultipleChoice when CorrectOptionCount == 0 => MissingCorrectOption,
+        _ => ""
+    };
+
+    /// <summary>Puanlanamayan soru: testi olmayan kodlama, cevap anahtarı olmayan klasik veya doğru şıkkı olmayan çoktan seçmeli.</summary>
+    public bool IsIncomplete => Problem != "";
     public string ProblemText => Type switch
     {
         QuestionType.Coding when TestCount == 0 => "⚠️ Test yok",
         QuestionType.Classic when !HasAnswerKey => "⚠️ Cevap anahtarı yok",
+        QuestionType.MultipleChoice when CorrectOptionCount == 0 => "⚠️ Doğru şık yok",
         QuestionType.Coding => $"{TestCount} test",
         _ => "—"
     };
@@ -63,7 +79,8 @@ public static class AdminQuestionService
                 "(SELECT COUNT(*) FROM TestCases t WHERE t.QuestionId = q.Id), length(trim(q.AnswerKey)) > 0, " +
                 "(SELECT COUNT(*) FROM ExamQuestions eq WHERE eq.QuestionId = q.Id), " +
                 "(SELECT group_concat(e.Title, ', ') FROM ExamQuestions eq JOIN Exams e ON e.Id = eq.ExamId WHERE eq.QuestionId = q.Id), " +
-                "(SELECT COUNT(*) FROM Answers a WHERE a.QuestionId = q.Id) " +
+                "(SELECT COUNT(*) FROM Answers a WHERE a.QuestionId = q.Id), " +
+                "(SELECT COUNT(*) FROM QuestionOptions o WHERE o.QuestionId = q.Id AND o.IsCorrect = 1) " +
                 "FROM Questions q LEFT JOIN Users u ON u.Id = q.CreatedBy ORDER BY q.Id");
             using var r = cmd.ExecuteReader();
             var list = new List<AdminQuestionRow>();
@@ -81,7 +98,8 @@ public static class AdminQuestionService
                     HasAnswerKey = r.GetInt32(7) == 1,
                     ExamCount = r.GetInt32(8),
                     ExamTitles = r.IsDBNull(9) ? "" : r.GetString(9),
-                    AnswerCount = r.GetInt32(10)
+                    AnswerCount = r.GetInt32(10),
+                    CorrectOptionCount = r.GetInt32(11)
                 });
             }
             return list;

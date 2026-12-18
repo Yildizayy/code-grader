@@ -30,9 +30,19 @@ public class AdminQuestionsViewModel : ObservableObject
     private string _selectedOwner = AllOwners;
     public string SelectedOwner { get => _selectedOwner; set { if (Set(ref _selectedOwner, value)) ApplyFilter(); } }
 
-    private bool _onlyIncomplete;
-    /// <summary>Yalnızca puanlanamayan sorular: testi olmayan kodlama, anahtarı olmayan klasik.</summary>
-    public bool OnlyIncomplete { get => _onlyIncomplete; set { if (Set(ref _onlyIncomplete, value)) ApplyFilter(); } }
+    public const string AllProblems = "Tümü";
+    public const string AnyProblem = "Tüm eksik sorular";
+    public const string NoProblem = "Eksiği olmayanlar";
+    /// <summary>Eksiklik filtresi: puanlanamayan soruları türüne göre ayırır.</summary>
+    public string[] Problems { get; } =
+    {
+        AllProblems, AnyProblem,
+        AdminQuestionRow.MissingKey, AdminQuestionRow.MissingCorrectOption, AdminQuestionRow.MissingTests,
+        NoProblem
+    };
+
+    private string _selectedProblem = AllProblems;
+    public string SelectedProblem { get => _selectedProblem; set { if (Set(ref _selectedProblem, value)) ApplyFilter(); } }
 
     private string _searchText = "";
     public string SearchText { get => _searchText; set { if (Set(ref _searchText, value)) ApplyFilter(); } }
@@ -105,7 +115,13 @@ public class AdminQuestionsViewModel : ObservableObject
         IEnumerable<AdminQuestionRow> q = _all;
         if (SelectedType != AllTypes) q = q.Where(r => r.TypeLabel == SelectedType);
         if (SelectedOwner != AllOwners) q = q.Where(r => r.Owner == SelectedOwner);
-        if (OnlyIncomplete) q = q.Where(r => r.IsIncomplete);
+        q = SelectedProblem switch
+        {
+            AllProblems => q,
+            AnyProblem => q.Where(r => r.IsIncomplete),
+            NoProblem => q.Where(r => !r.IsIncomplete),
+            _ => q.Where(r => r.Problem == SelectedProblem)
+        };
         if (!string.IsNullOrWhiteSpace(SearchText))
         {
             string s = SearchText.Trim();
@@ -131,7 +147,7 @@ public class AdminQuestionsViewModel : ObservableObject
         var selected = _all.Where(r => r.IsChecked).ToList();
         if (selected.Count == 0)
         {
-            Status = "Önce silinecek soruları işaretleyin (ör. \"Eksikleri Seç\").";
+            Status = "Önce silinecek soruları işaretleyin (ör. \"Eksikleri Seç\" veya eksiklik filtresi + \"Görünenleri Seç\").";
             return;
         }
 
