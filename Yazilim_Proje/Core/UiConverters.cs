@@ -109,6 +109,7 @@ public sealed class IsActiveNavConverter : IMultiValueConverter
             CodeComparisonViewModel => title == "Kod Karşılaştırma",
             LogsViewModel => title == "Sistem Logları",
             DatabaseViewerViewModel => title == "Veritabanı",
+            AdminQuestionsViewModel => title == "Soru Yönetimi",
             StudentHomeViewModel => title == "Sınavlarım",
             ExamViewModel => title == "Sınavlarım",
             _ => false
@@ -142,6 +143,7 @@ public sealed class NavIconGeometryConverter : IValueConverter
             "Kod Karşılaştırma" => CompareIcon,
             "Sistem Logları" => LogsIcon,
             "Veritabanı" => DatabaseIcon,
+            "Soru Yönetimi" => QuestionBankIcon,
             "Sınavlarım" => StudentExamsIcon,
             _ => ExamIcon
         };

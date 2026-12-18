@@ -1,0 +1,120 @@
+<UserControl x:Class="ProgLab.Views.Instructor.AdminQuestionsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="Transparent"
+             FontFamily="Segoe UI">
+    <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Margin="2,0,0,14">
+            <TextBlock Text="Soru Yönetimi" FontSize="22" FontWeight="Bold" Foreground="#0F172A"/>
+            <TextBlock Text="Bütün eğitmenlerin soruları (ortak havuzdakiler dahil). Puanlanamayan soruları — testi olmayan kodlama, cevap anahtarı olmayan klasik — bulup silebilirsiniz. Sınavlarda kullanılan sorular da silinir; silmeden önce yedek alınır."
+                       Foreground="#64748B" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"/>
+        </StackPanel>
+
+        <!-- Filtreler ve işlemler -->
+        <Grid DockPanel.Dock="Top" Margin="2,0,2,14">
+            <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowDark}"/>
+            <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowLight}"/>
+            <Border Background="#EAEFF5" BorderBrush="#F8FAFC" BorderThickness="1,1,0,0" CornerRadius="16" Padding="14,10">
+                <StackPanel>
+                    <WrapPanel>
+                        <TextBlock Text="🧩 Tür:" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12.5" FontWeight="SemiBold" Foreground="#334155"/>
+                        <ComboBox ItemsSource="{Binding Types}" SelectedItem="{Binding SelectedType}" Style="{StaticResource NeuComboBoxStyle}"
+                                  Height="34" Width="160" Margin="0,4,16,4"/>
+                        <TextBlock Text="👤 Ekleyen:" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12.5" FontWeight="SemiBold" Foreground="#334155"/>
+                        <ComboBox ItemsSource="{Binding Owners}" SelectedItem="{Binding SelectedOwner}" Style="{StaticResource NeuComboBoxStyle}"
+                                  Height="34" Width="190" Margin="0,4,16,4"/>
+                        <TextBlock Text="🔍 Ara:" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12.5" FontWeight="SemiBold" Foreground="#334155"/>
+                        <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource NeuTextBoxStyle}"
+                                 Width="240" Height="34" Margin="0,4,16,4" FontSize="12.5" ToolTip="Soru metni, kategori, sınav adı veya soru numarası"/>
+                        <CheckBox IsChecked="{Binding OnlyIncomplete}" VerticalAlignment="Center" Margin="0,4,0,4"
+                                  FontSize="12.5" FontWeight="SemiBold" Foreground="#B91C1C"
+                                  Content="Yalnızca eksik sorular"/>
+                    </WrapPanel>
+                    <DockPanel Margin="0,8,0,0">
+                        <Button DockPanel.Dock="Right" Content="🗑 Seçilenleri Sil" Command="{Binding DeleteSelectedCommand}"
+                                Style="{StaticResource NeuButtonStyle}" Foreground="#B91C1C" FontWeight="Bold" Padding="16,7" FontSize="12.5"
+                                ToolTip="İşaretli soruları, sınavlardaki yerleri ve verilmiş cevaplarıyla birlikte siler (önce yedek alınır)"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="⚠️ Eksikleri Seç" Command="{Binding SelectIncompleteCommand}" Style="{StaticResource TealButtonStyle}"
+                                    Padding="14,7" FontSize="12" Margin="0,0,8,0"
+                                    ToolTip="Testi olmayan kodlama ve cevap anahtarı olmayan klasik soruların hepsini işaretler"/>
+                            <Button Content="Görünenleri Seç" Command="{Binding SelectVisibleCommand}" Style="{StaticResource NeuButtonStyle}"
+                                    Padding="12,7" FontSize="12" Margin="0,0,8,0"/>
+                            <Button Content="Seçimi Temizle" Command="{Binding ClearSelectionCommand}" Style="{StaticResource NeuButtonStyle}"
+                                    Padding="12,7" FontSize="12" Margin="0,0,8,0"/>
+                            <Button Content="Yenile" Command="{Binding RefreshCommand}" Style="{StaticResource NeuButtonStyle}"
+                                    Padding="12,7" FontSize="12"/>
+                        </StackPanel>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Durum çubuğu -->
+        <Border DockPanel.Dock="Bottom" Background="#EAEFF5" BorderBrush="#F8FAFC" BorderThickness="1,1,0,0" CornerRadius="12" Padding="14,9" Margin="2,10,2,2">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding Summary}" FontWeight="Bold" FontSize="12.5" Foreground="#0F766E"/>
+                <TextBlock Text="{Binding Status}" Foreground="#334155" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding Status}"/>
+            </DockPanel>
+        </Border>
+
+        <!-- Soru tablosu -->
+        <Grid Margin="2,0,2,0">
+            <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowDark}"/>
+            <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowLight}"/>
+            <Border Background="#EAEFF5" BorderBrush="#F8FAFC" BorderThickness="1,1,0,0" CornerRadius="16" Padding="8">
+                <DataGrid ItemsSource="{Binding Rows}" Style="{StaticResource NeuDataGridStyle}" AutoGenerateColumns="False"
+                          CanUserAddRows="False" CanUserDeleteRows="False" SelectionMode="Single">
+                    <DataGrid.Columns>
+                        <DataGridTemplateColumn Header="Sil" Width="46">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="50" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="Tür" Binding="{Binding TypeLabel}" Width="115" IsReadOnly="True"/>
+                        <DataGridTemplateColumn Header="Durum" Width="160" SortMemberPath="IsIncomplete">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding ProblemText}" FontWeight="SemiBold" VerticalAlignment="Center">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="#475569"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsIncomplete}" Value="True">
+                                                        <Setter Property="Foreground" Value="#B91C1C"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="Soru" Binding="{Binding Text}" Width="*" IsReadOnly="True">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                    <Setter Property="ToolTip" Value="{Binding Text}"/>
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
+                        <DataGridTextColumn Header="Kategori" Binding="{Binding Category}" Width="110" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="Ekleyen" Binding="{Binding Owner}" Width="140" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="Havuz" Binding="{Binding SharedText}" Width="100" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="Kullanım" Binding="{Binding UsageText}" Width="150" IsReadOnly="True">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="ToolTip" Value="{Binding ExamTitles}"/>
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Border>
+        </Grid>
+    </DockPanel>
+</UserControl>
