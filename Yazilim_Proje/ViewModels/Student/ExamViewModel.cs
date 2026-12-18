@@ -546,6 +546,7 @@ public class ExamViewModel : ObservableObject, IDisposable
         {
             if (Set(ref _isSubmitting, value))
             {
+                OnPropertyChanged(nameof(IsInProgress));
                 OnPropertyChanged(nameof(CanEditAnswers));
                 OnPropertyChanged(nameof(SubmitButtonText));
                 OnPropertyChanged(nameof(SubmitStatusText));
@@ -576,7 +577,7 @@ public class ExamViewModel : ObservableObject, IDisposable
         _exam = exam;
         _onFinished = onFinished;
 
-        SubmitCommand = new RelayCommand(async _ => await SubmitAsync(auto: false), _ => !IsSubmitting);
+        SubmitCommand = new RelayCommand(async _ => await SubmitAsync(auto: false), _ => !IsSubmitting && !_submitted);
         NextCommand = new RelayCommand(() =>
         {
             if (SelectedIndex < Items.Count - 1) SelectedIndex++;
@@ -989,6 +990,11 @@ public class ExamViewModel : ObservableObject, IDisposable
                                 $"• Cevaplanan Soru: {answeredCount}\n" +
                                 $"• Boş Bırakılan Soru: {emptyCount}\n\n" +
                                 $"{networkInfo}";
+
+        // Gönderim tamamlandı: özet penceresi gösterilmeden önce sınav kilidini kaldır
+        IsAutoEvaluating = false;
+        SubmittingStatusMessage = "";
+        IsSubmitting = false;
 
         MessageBox.Show(
             summaryMessage,
