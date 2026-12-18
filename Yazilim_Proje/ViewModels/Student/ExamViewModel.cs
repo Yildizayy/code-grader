@@ -918,7 +918,7 @@ public class ExamViewModel : ObservableObject, IDisposable
         {
             if (!AppServices.TcpClient.IsConnected || !AppServices.TcpClient.IsSessionAuthenticated)
             {
-                using var reconnectCts = new CancellationTokenSource(2500);
+                using var reconnectCts = new CancellationTokenSource(6500);
                 try
                 {
                     await AppServices.TcpClient.ConnectAutomaticallyAsync(reconnectCts.Token);
@@ -927,8 +927,8 @@ public class ExamViewModel : ObservableObject, IDisposable
             }
 
             // Sunucudan eşleşen ExamId + VerifiedChecksum içeren CevapAlindi makbuzu gelmeden
-            // "kayıpsız iletildi" denmez; 3.5 sn içinde ACK gelmezse kuyruğa alınır.
-            var (ackStatus, ackReason, _) = await AppServices.TcpClient.SubmitWithAckAsync(submission, ackTimeoutMs: 3500);
+            // "kayıpsız iletildi" denmez; 8 sn içinde ACK gelmezse kalıcı kuyruğa alınır.
+            var (ackStatus, ackReason, _) = await AppServices.TcpClient.SubmitWithAckAsync(submission, ackTimeoutMs: 8000);
             deliveryStatus = ackStatus switch
             {
                 SubmissionAckStatus.Accepted => SubmissionDeliveryStatus.Accepted,
