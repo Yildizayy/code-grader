@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS Users (
     Salt          TEXT    NOT NULL,
     FullName      TEXT    NOT NULL,
     Role          INTEGER NOT NULL CHECK (Role IN (0, 1)),
+    IsAdmin       INTEGER NOT NULL DEFAULT 0, -- 1 = yönetici eğitmen (Veritabanı ekranı ve tüm loglar)
     ClassName     TEXT    NULL,           -- ÖĞRENCİ NUMARASI (sütun adı eski sürümden kaldı; eğitmen için boş)
     Email         TEXT    NULL            -- öğrenci e-posta adresi
 );
@@ -163,6 +164,26 @@ CREATE TABLE IF NOT EXISTS Logs (
     Action TEXT    NOT NULL,
     Detail TEXT    NOT NULL DEFAULT '',
     FOREIGN KEY (UserId) REFERENCES Users(Id) ON DELETE SET NULL
+);
+
+-- ------------------------------------------------------------
+-- ExamAttendance: sınav sırasında sunucuya bağlanan öğrencilerin yoklaması.
+-- Öğrenci başka bilgisayardan geldiği için kullanıcı Id'si yerine StudentKey (kullanıcı adı) tutulur.
+-- Status: Sınavda | Koptu | Teslim | Otomatik | Geç
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS ExamAttendance (
+    ExamId          INTEGER NOT NULL,
+    StudentKey      TEXT    NOT NULL,
+    FullName        TEXT    NOT NULL DEFAULT '',
+    StudentNumber   TEXT    NOT NULL DEFAULT '',
+    Username        TEXT    NOT NULL DEFAULT '',
+    FirstSeenAt     TEXT    NOT NULL,
+    LastSeenAt      TEXT    NOT NULL,
+    DisconnectCount INTEGER NOT NULL DEFAULT 0,
+    Status          TEXT    NOT NULL,
+    SubmittedAt     TEXT    NULL,
+    PRIMARY KEY (ExamId, StudentKey),
+    FOREIGN KEY (ExamId) REFERENCES Exams(Id) ON DELETE CASCADE
 );
 
 -- ------------------------------------------------------------

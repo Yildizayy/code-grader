@@ -9,7 +9,7 @@ namespace ProgLab.Services;
 public interface IAuthService
 {
     User? Login(string username, string password);
-    (bool Success, string Message) Register(string username, string password, string fullName, UserRole role = UserRole.Student, string? className = null, string? email = null);
+    (bool Success, string Message) Register(string username, string password, string fullName, UserRole role = UserRole.Student, string? className = null, string? email = null, bool isAdmin = false);
     (bool Success, string Message) ResetPassword(string username, string verificationValue, string newPassword);
 }
 
@@ -55,6 +55,7 @@ public interface INetworkServer
     Task StartAsync(int port);
     Task BroadcastExamAsync(Exam exam);
     Task EndExamAsync(int examId, string? reason = null);
+    Task ExtendExamTimeAsync(Exam exam, int extraMinutes);
     event Action<Submission>? SubmissionReceived;
 }
 

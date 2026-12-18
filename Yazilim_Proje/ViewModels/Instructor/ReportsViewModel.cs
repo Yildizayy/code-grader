@@ -109,6 +109,11 @@ public class ReportsViewModel : ObservableObject, IDisposable
     private string _passRateDetail = "";
     public string PassRateDetail { get => _passRateDetail; private set => Set(ref _passRateDetail, value); }
 
+    private string _submissionTileDetail = "öğrenci";
+    /// <summary>Gönderim kutucuğunun alt satırı: bağlanıp göndermeyen varsa sayısı.</summary>
+    public string SubmissionTileDetail { get => _submissionTileDetail; private set => Set(ref _submissionTileDetail, value); }
+    private int _notSubmittedCount;
+
     public bool HasSubmissions => SubmissionCount > 0;
     public bool HasNoSubmissions => SelectedExam != null && SubmissionCount == 0;
     public bool HasNoExams => Exams.Count == 0;
@@ -175,6 +180,9 @@ public class ReportsViewModel : ObservableObject, IDisposable
             : AppServices.Submissions.GetByExam(exam.Id).OrderBy(s => s.StudentName, StringComparer.CurrentCulture).ToList();
 
         SubmissionCount = submissions.Count;
+        _notSubmittedCount = exam == null ? 0 : Data.SqliteAttendanceRepository.GetByExam(exam.Id)
+            .Count(a => a.NotSubmitted(!AppServices.TcpServer.IsExamRunning(exam.Id)));
+        SubmissionTileDetail = _notSubmittedCount == 0 ? "öğrenci" : $"öğrenci · {_notSubmittedCount} bağlanıp göndermedi";
         OnPropertyChanged(nameof(HasSubmissions));
         OnPropertyChanged(nameof(HasNoSubmissions));
 
@@ -358,6 +366,7 @@ public class ReportsViewModel : ObservableObject, IDisposable
             Row("Sınav", SelectedExam.Title);
             Row("Oluşturulma", DateTime.Now.ToString("dd.MM.yyyy HH:mm"));
             Row("Gönderim Sayısı", SubmissionCount);
+            Row("Bağlanıp Göndermeyen", _notSubmittedCount);
             Row("Sınıf Ortalaması", AverageText);
             Row("Medyan", MedianText);
             Row("En Yüksek / En Düşük", RangeText);

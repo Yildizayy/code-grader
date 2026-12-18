@@ -31,7 +31,8 @@ public static class SqliteDatabaseBrowserService
         ["ExamQuestions"] = "Sınav Soruları",
         ["QuestionOptions"] = "Soru Seçenekleri",
         ["TestCases"] = "Test Senaryoları",
-        ["Logs"] = "Sistem Logları"
+        ["Logs"] = "Sistem Logları",
+        ["ExamAttendance"] = "Sınav Katılımı"
     };
 
     private static readonly Dictionary<string, string> ColumnDisplayNames = new(StringComparer.OrdinalIgnoreCase)
@@ -44,6 +45,7 @@ public static class SqliteDatabaseBrowserService
         ["Role"] = "Rol",
         ["ClassName"] = "Öğrenci No",
         ["Email"] = "E-posta",
+        ["IsAdmin"] = "Yönetici",
         ["Type"] = "Soru Türü",
         ["Category"] = "Kategori",
         ["Text"] = "Soru Metni",
@@ -90,6 +92,12 @@ public static class SqliteDatabaseBrowserService
         ["SpaceComplexity"] = "Bellek Karmaşıklığı",
         ["PeakMemory"] = "Tepe Bellek",
         ["RunTimeMs"] = "Çalışma Süresi (ms)",
+        ["StudentKey"] = "Öğrenci Anahtarı",
+        ["StudentNumber"] = "Öğrenci No",
+        ["FirstSeenAt"] = "İlk Bağlantı",
+        ["LastSeenAt"] = "Son Görülme",
+        ["DisconnectCount"] = "Kopma Sayısı",
+        ["Status"] = "Durum",
         ["CompilerOutput"] = "Derleyici Çıktısı",
         ["Time"] = "Tarih / Saat",
         ["UserId"] = "Kullanıcı ID",
@@ -101,7 +109,7 @@ public static class SqliteDatabaseBrowserService
     {
         "ProvideStarterCode", "IsCorrect", "IsPublished", "IsStarted",
         "IsInstructorStarted", "AutoSubmitOnTimeout", "AutoEvaluateOnSubmit",
-        "IsEvaluated", "Compiled"
+        "IsEvaluated", "Compiled", "IsAdmin"
     };
 
     public static string GetTurkishTableName(string tableName)
@@ -151,7 +159,11 @@ public static class SqliteDatabaseBrowserService
             string safeName = matched.Replace("\"", "\"\"");
             var table = new DataTable(matched);
 
-            using var cmd = Sql.Cmd(conn, null, $"SELECT * FROM \"{safeName}\"{OwnerScope.TableFilter(matched)}");
+            // Şifre özeti ve tuz hiçbir ekranda gösterilmez: zayıf şifreler bunlardan tahmin edilebilir
+            string columns = matched == "Users"
+                ? string.Join(", ", ReadColumnNames(conn, matched).Where(c => c is not ("PasswordHash" or "Salt")).Select(c => $"\"{c}\""))
+                : "*";
+            using var cmd = Sql.Cmd(conn, null, $"SELECT {columns} FROM \"{safeName}\"{OwnerScope.TableFilter(matched)}");
             using var reader = cmd.ExecuteReader();
 
             var columnNames = new string[reader.FieldCount];
@@ -220,6 +232,15 @@ public static class SqliteDatabaseBrowserService
     /// <summary>
     /// WAL modundaki aktif veritabanının tutarlı bir kopyasını hedef yola alır.
     /// </summary>
+    private static List<string> ReadColumnNames(SqliteConnection conn, string table)
+    {
+        var names = new List<string>();
+        using var cmd = Sql.Cmd(conn, null, $"SELECT name FROM pragma_table_info('{table.Replace("'", "''")}')");
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) names.Add(r.GetString(0));
+        return names;
+    }
+
     public static void BackupDatabase(string destinationPath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(destinationPath);

@@ -653,9 +653,11 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         }
 
         RefreshSubmittedFlag(conn);
+        foreach (int examId in RunningExamIds())
+            SqliteAttendanceRepository.MarkPresent(examId, conn.Username, conn.FullName, conn.StudentNumber);
 
         string noLabel = string.IsNullOrWhiteSpace(conn.StudentNumber) ? "-" : conn.StudentNumber;
-        AppServices.Logs.Log($"Doğrulanmış öğrenci ağa katıldı: {conn.FullName} ({conn.AuthenticatedUsername}, Öğrenci No: {noLabel})");
+        AppServices.Logs.Log($"Doğrulanmış öğrenci ağa katıldı: {conn.FullName} ({conn.AuthenticatedUsername}, Öğrenci No: {noLabel}){RunningExamsTag()}");
         ClientCountChanged?.Invoke(ClientCount);
         ConnectedStudentsChanged?.Invoke();
 
@@ -741,6 +743,9 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         {
             string lateStudent = string.IsNullOrWhiteSpace(submission.StudentName) ? conn.FullName : submission.StudentName;
             AppServices.Logs.Log($"Geç sınav gönderimi reddedildi (Sunucu Süre Kontrolü): [Öğrenci: {lateStudent}] [Sınav #{submission.ExamId}] -> {rejectionReason}");
+            if (IsExamOver(submission.ExamId, nowUtc)) // başlamamış sınava erken gönderim "geç kaldı" sayılmaz
+                SqliteAttendanceRepository.MarkLate(submission.ExamId, submission.StudentUsername, lateStudent,
+                    string.IsNullOrWhiteSpace(submission.StudentNumber) ? conn.StudentNumber : submission.StudentNumber);
             await SendAsync(conn, NetworkMessageType.CevapReddedildi, rejectionReason).ConfigureAwait(false);
             return;
         }
@@ -875,6 +880,8 @@ public class TcpNetworkServer : INetworkServer, IDisposable
             SubmissionReceived?.Invoke(submission);
 
             conn.HasSubmitted = true;
+            SqliteAttendanceRepository.MarkSubmitted(submission.ExamId, submission.StudentUsername, submission.StudentName,
+                submission.StudentNumber, submission.IsAutoSubmitted);
             if (string.IsNullOrWhiteSpace(conn.FullName) && !string.IsNullOrWhiteSpace(submission.StudentName))
                 conn.FullName = submission.StudentName;
             if (string.IsNullOrWhiteSpace(conn.StudentNumber) && !string.IsNullOrWhiteSpace(submission.StudentNumber))
@@ -906,6 +913,17 @@ public class TcpNetworkServer : INetworkServer, IDisposable
     private bool TryGetSubmissionRejectionReason(int examId, DateTime nowUtc, out string reason)
     {
         reason = "";
+
+        // Başlama saati gelmemiş (veya hocanın henüz başlatmadığı) sınava gönderim kabul edilmez
+        try
+        {
+            if (AppServices.Exams.GetById(examId) is { IsPublished: true } plannedExam && !HasBegun(plannedExam, DateTime.Now))
+            {
+                reason = "Sınav henüz başlamadığı için gönderiminiz sunucu tarafından reddedildi.";
+                return true;
+            }
+        }
+        catch { /* sınav okunamazsa aşağıdaki süre kontrolleri uygulanır */ }
 
         if (_activeExams.TryGetValue(examId, out var session))
         {
@@ -993,10 +1011,13 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         string syncPayload = JsonSerializer.Serialize(BuildTimeSyncDto(session, nowUtc), NetworkProtocol.JsonOptions);
 
         var snapshot = GetClientSnapshot().Where(c => c.IsAuthenticated).ToList();
+        bool takeAttendance = !alreadyExpired && RunningExamIds().Contains(exam.Id);
         foreach (var c in snapshot)
         {
             c.InitialExamsSent = true;
             RefreshSubmittedFlag(c);
+            if (takeAttendance && (c.Username != "" || c.FullName != ""))
+                SqliteAttendanceRepository.MarkPresent(exam.Id, c.Username, c.FullName, c.StudentNumber);
         }
         ConnectedStudentsChanged?.Invoke();
         var sw = Stopwatch.StartNew();
@@ -1065,6 +1086,118 @@ public class TcpNetworkServer : INetworkServer, IDisposable
                 NetworkMessageType.SinavBitir, endPayload))).ConfigureAwait(false);
 
         AppServices.Logs.Log($"Sınav sonlandırma komutu yayınlandı: [ID: {examId}] '{session.Title}' ({snapshot.Count} bağlı öğrenciye iletildi).");
+        LogMissingSubmissionsLater(examId, session.Title);
+    }
+
+    /// <summary>
+    /// Eğitmen aktif (veya yeni dolmuş) bir sınava ek süre eklediğinde sunucu tarafındaki bitiş
+    /// zamanını uzatır ve bağlı tüm öğrencilerin sayaçlarına ek süreyi anında eş zamanlı yayınlar.
+    /// </summary>
+    public async Task ExtendExamTimeAsync(Exam exam, int extraMinutes)
+    {
+        if (extraMinutes <= 0)
+            return;
+
+        HydrateExamQuestionsForBroadcast(exam);
+
+        var nowUtc = DateTime.UtcNow;
+        var calculatedRemaining = exam.CalculateRemainingTime(DateTime.Now);
+
+        var session = _activeExams.AddOrUpdate(
+            exam.Id,
+            id =>
+            {
+                TimeSpan effectiveRemaining = calculatedRemaining > TimeSpan.Zero
+                    ? calculatedRemaining
+                    : TimeSpan.FromMinutes(extraMinutes);
+
+                return new ActiveExamSession
+                {
+                    ExamId = id,
+                    Title = exam.Title,
+                    StartUtc = nowUtc,
+                    EndUtc = nowUtc.Add(effectiveRemaining),
+                    IsEnded = false,
+                    EndedByInstructor = false,
+                    AutoSubmitOnTimeout = exam.AutoSubmitOnTimeout,
+                    EndedAtUtc = null,
+                    ExpirationBroadcasted = false
+                };
+            },
+            (_, existing) =>
+            {
+                DateTime baseEndUtc = (!existing.IsEnded && existing.EndUtc > nowUtc)
+                    ? existing.EndUtc
+                    : nowUtc;
+
+                DateTime newEndUtc = baseEndUtc.AddMinutes(extraMinutes);
+
+                // Eğer veritabanındaki planlanan bitiş saati daha ileri ise en güncelini koru
+                DateTime examEndUtc = calculatedRemaining > TimeSpan.Zero
+                    ? nowUtc.Add(calculatedRemaining)
+                    : newEndUtc;
+                if (examEndUtc > newEndUtc && (examEndUtc - newEndUtc).TotalSeconds <= 60)
+                    newEndUtc = examEndUtc;
+
+                existing.Title = exam.Title;
+                existing.EndUtc = newEndUtc;
+                existing.IsEnded = false;
+                existing.EndedByInstructor = false;
+                existing.AutoSubmitOnTimeout = exam.AutoSubmitOnTimeout;
+                existing.EndedAtUtc = null;
+                existing.ExpirationBroadcasted = false;
+                return existing;
+            });
+
+        int remainingSeconds = Math.Max(1, (int)Math.Ceiling((session.EndUtc - nowUtc).TotalSeconds));
+        string notice = $"Eğitmen sınava +{extraMinutes} dakika ek süre ekledi.";
+
+        var extraDto = new ExtraTimeDto
+        {
+            ExamId = exam.Id,
+            AddedMinutes = extraMinutes,
+            NewRemainingSeconds = remainingSeconds,
+            ServerUtcMs = new DateTimeOffset(nowUtc).ToUnixTimeMilliseconds(),
+            NewExamEndUtcMs = new DateTimeOffset(session.EndUtc).ToUnixTimeMilliseconds(),
+            NewExamDate = exam.ExamDate ?? DateTime.Today.ToString("yyyy-MM-dd"),
+            NewEndTime = exam.EndTime,
+            NewDurationMinutes = exam.DurationMinutes,
+            Message = notice
+        };
+
+        string examPayload = JsonSerializer.Serialize(CopyForStudents(exam), NetworkProtocol.JsonOptions);
+        string syncPayload = JsonSerializer.Serialize(BuildTimeSyncDto(session, nowUtc, notice), NetworkProtocol.JsonOptions);
+        string extraPayload = JsonSerializer.Serialize(extraDto, NetworkProtocol.JsonOptions);
+
+        var snapshot = GetClientSnapshot().Where(c => c.IsAuthenticated).ToList();
+        ConnectedStudentsChanged?.Invoke();
+        await Task.WhenAll(snapshot.Select(c =>
+            BroadcastMessagesToSingleClientAsync(
+                c,
+                (NetworkMessageType.SinavGonder, examPayload),
+                (NetworkMessageType.SureSenkronize, syncPayload),
+                (NetworkMessageType.EkSureEklendi, extraPayload)))).ConfigureAwait(false);
+
+        AppServices.Logs.Log(
+            $"Sınava ek süre verildi: [ID: {exam.Id}] '{exam.Title}' (+{extraMinutes} dk, yeni bitiş: {exam.EndTime}, {snapshot.Count} bağlı öğrenciye iletildi).");
+    }
+
+    private async Task BroadcastMessagesToSingleClientAsync(
+        ClientConnection conn,
+        params (NetworkMessageType Type, string Payload)[] messages)
+    {
+        try
+        {
+            string? token = conn.IsAuthenticated ? conn.SessionToken : null;
+            foreach (var (type, payload) in messages)
+            {
+                await conn.SendMessageAsync(type, payload, token, token).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            RemoveClient(conn);
+        }
     }
 
     private async Task BroadcastPayloadsToSingleClientAsync(
@@ -1210,6 +1343,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
                         }
 
                         AppServices.Logs.Log($"Sınav süresi sunucu tarafından sonlandırıldı: [ID: {session.ExamId}] '{session.Title}' ({snapshot.Count} öğrenciye bildirildi).");
+                        LogMissingSubmissionsLater(session.ExamId, session.Title);
                         ExamAutoEnded?.Invoke(session.ExamId, expireReason);
                     }
                     else if (!session.IsEnded && snapshot.Count > 0)
@@ -1221,6 +1355,66 @@ public class TcpNetworkServer : INetworkServer, IDisposable
             }
         }
         catch (OperationCanceledException) { }
+    }
+
+    /// <summary>
+    /// Şu an gerçekten süren sınavlar (yoklama bunlar için tutulur): sunucu oturumu bitmemiş, sınav başlama
+    /// saatine gelinmiş ve "Hoca Başlatır" modundaysa hoca başlatmış olmalı. Yarına planlanmış yayındaki bir
+    /// sınav bugün bağlanan öğrencileri yoklamaya yazmaz.
+    /// </summary>
+    private List<int> RunningExamIds()
+    {
+        var now = DateTime.Now;
+        var running = new List<int>();
+        foreach (var session in _activeExams.Values.Where(s => !s.IsEnded))
+        {
+            try
+            {
+                if (AppServices.Exams.GetById(session.ExamId) is { IsPublished: true } exam && !exam.IsExpiredAt(now) && HasBegun(exam, now))
+                    running.Add(session.ExamId);
+            }
+            catch { /* veritabanı okunamazsa yoklama atlanır */ }
+        }
+        return running;
+    }
+
+    private static bool HasBegun(Exam exam, DateTime now)
+    {
+        if (exam.IsInstructorStarted)
+            return exam.IsStarted;
+        if (!TimeSpan.TryParse(exam.StartTime, out var start))
+            return true;
+        DateTime day = DateTime.TryParse(exam.ExamDate, out var d) ? d.Date : now.Date;
+        return now >= day.Add(start);
+    }
+
+    /// <summary>Sınav sürüyorsa bağlantı loglarının sonuna eklenen sınav etiketi: " [Sınav #5]".</summary>
+    private string RunningExamsTag()
+    {
+        var ids = RunningExamIds();
+        return ids.Count == 0 ? "" : " " + string.Join(" ", ids.Select(id => $"[Sınav #{id}]"));
+    }
+
+    private bool IsExamOver(int examId, DateTime nowUtc)
+        => _activeExams.TryGetValue(examId, out var s) ? s.IsEnded || nowUtc > s.EndUtc : AppServices.Exams.GetById(examId)?.IsExpired == true;
+
+    /// <summary>Sınavın sunucu oturumu sürüyor mu? (Katılım ekranında "Sınavda" / "Göndermedi" ayrımı için)</summary>
+    public bool IsExamRunning(int examId) => _activeExams.TryGetValue(examId, out var s) && !s.IsEnded;
+
+    /// <summary>Sınav bittiğinde gelmekte olan otomatik teslimleri bekler, sonra göndermeyenleri loga yazar.</summary>
+    private static void LogMissingSubmissionsLater(int examId, string title)
+    {
+        int? userId = AppServices.CurrentUser?.Id;
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(AutoSubmitGracePeriod + TimeSpan.FromSeconds(3)).ConfigureAwait(false);
+            var missing = SqliteAttendanceRepository.GetByExam(examId).Where(a => a.NotSubmitted(examEnded: true)).ToList();
+            string detail = missing.Count == 0
+                ? $"[ID: {examId}] '{title}' -> Bağlanan öğrencilerin hepsi teslim etti."
+                : $"[ID: {examId}] '{title}' -> {missing.Count} öğrenci: " +
+                  string.Join(", ", missing.Select(a => $"{a.FullName} ({(a.StudentNumber == "" ? "-" : a.StudentNumber)})"));
+            (AppServices.Logs as SqliteLogService)?.LogDirect("Sınavı göndermeyen öğrenciler", detail, userId);
+        });
     }
 
     private static TimeSyncDto BuildTimeSyncDto(ActiveExamSession session, DateTime nowUtc, string? reason = null)
@@ -1299,7 +1493,9 @@ public class TcpNetworkServer : INetworkServer, IDisposable
             string studentDesc = string.IsNullOrWhiteSpace(conn.FullName)
                 ? conn.Endpoint
                 : $"{conn.FullName} (No: {(string.IsNullOrWhiteSpace(conn.StudentNumber) ? "-" : conn.StudentNumber)})";
-            AppServices.Logs.Log($"Öğrenci bağlantısı koptu: {studentDesc}");
+            foreach (int examId in RunningExamIds())
+                SqliteAttendanceRepository.MarkDisconnected(examId, conn.Username, conn.FullName, conn.StudentNumber);
+            AppServices.Logs.Log($"Öğrenci bağlantısı koptu: {studentDesc}{(string.IsNullOrWhiteSpace(conn.FullName) ? "" : RunningExamsTag())}");
             ClientCountChanged?.Invoke(count);
             ConnectedStudentsChanged?.Invoke();
         }

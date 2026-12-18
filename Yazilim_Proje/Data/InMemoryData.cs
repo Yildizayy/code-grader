@@ -28,11 +28,11 @@ public class InMemoryAuthService : IAuthService
         return _users.FirstOrDefault(u => u.Username == username && u.PasswordHash == hash);
     }
 
-    public (bool Success, string Message) Register(string username, string password, string fullName, UserRole role = UserRole.Student, string? className = null, string? email = null)
+    public (bool Success, string Message) Register(string username, string password, string fullName, UserRole role = UserRole.Student, string? className = null, string? email = null, bool isAdmin = false)
     {
         if (_users.Any(u => u.Username == username))
             return (false, "Kullanıcı adı kullanımda.");
-        _users.Add(new User { Id = _users.Count + 1, Username = username, PasswordHash = Hasher.Sha256(password), FullName = fullName, Email = email ?? "", Role = role });
+        _users.Add(new User { Id = _users.Count + 1, Username = username, PasswordHash = Hasher.Sha256(password), FullName = fullName, Email = email ?? "", Role = role, IsAdmin = isAdmin });
         return (true, "Kayıt başarılı.");
     }
 
@@ -56,7 +56,7 @@ public class InMemoryAuthService : IAuthService
 
         if (user.Role == UserRole.Instructor)
         {
-            bool matchesAccessKey = string.Equals(cleanVerify, AppServices.InstructorAccessKey, StringComparison.Ordinal);
+            bool matchesAccessKey = string.Equals(cleanVerify, user.IsAdmin ? AppServices.AdminAccessKey : AppServices.InstructorAccessKey, StringComparison.Ordinal);
             bool matchesEmail = !string.IsNullOrEmpty(storedEmail) &&
                                 string.Equals(cleanVerify, storedEmail, StringComparison.OrdinalIgnoreCase);
 

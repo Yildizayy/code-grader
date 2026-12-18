@@ -22,7 +22,8 @@ public enum NetworkMessageType
     KodSonucuGonder,     // 8: İstemci -> Sunucu (C kodu derleme/test ve karmaşıklık ara/sonuç bildirimi)
     KullaniciSenkronize, // 9: İstemci -> Sunucu (Yeni kayıt olan / giriş yapan kullanıcı profilini sunucu Users tablosuna aktarır)
     GirisIstegi,         // 10: İstemci -> Sunucu (Bu bilgisayarda hesabı olmayan öğrencinin girişi, Payload = LoginRequestDto JSON)
-    GirisYaniti          // 11: Sunucu -> İstemci (Payload = LoginResponseDto JSON)
+    GirisYaniti,         // 11: Sunucu -> İstemci (Payload = LoginResponseDto JSON)
+    EkSureEklendi        // 12: Sunucu -> İstemci (Eğitmen aktif sınava ek süre verdi, Payload = ExtraTimeDto JSON)
 }
 
 public enum ClientConnectionState
@@ -332,6 +333,19 @@ public class ExamEndDto
     public string Reason { get; set; } = "";
     public long ServerUtcMs { get; set; }
     public bool EndedByInstructor { get; set; }
+}
+
+public class ExtraTimeDto
+{
+    public int ExamId { get; set; }
+    public int AddedMinutes { get; set; }
+    public int NewRemainingSeconds { get; set; }
+    public long ServerUtcMs { get; set; }
+    public long NewExamEndUtcMs { get; set; }
+    public string NewExamDate { get; set; } = "";
+    public string NewEndTime { get; set; } = "";
+    public int NewDurationMinutes { get; set; }
+    public string Message { get; set; } = "";
 }
 
 public class SubmissionReceiptDto

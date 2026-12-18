@@ -21,7 +21,8 @@ public class MainViewModel : ObservableObject
     private ObservableObject? _current;
 
     public User User { get; }
-    public string Header => $"{User.FullName} ({(User.Role == UserRole.Instructor ? "Eğitmen" : "Öğrenci")})";
+    public string RoleLabel => User.Role == UserRole.Student ? "Öğrenci" : User.IsAdmin ? "Yönetici" : "Eğitmen";
+    public string Header => $"{User.FullName} ({RoleLabel})";
     public ObservableCollection<NavItem> Menu { get; } = new();
     public ObservableObject? Current { get => _current; set => Set(ref _current, value); }
     public ICommand LogoutCommand { get; }
@@ -41,7 +42,7 @@ public class MainViewModel : ObservableObject
                 AppServices.TcpClient.ClearPendingSubmissions();
                 AppServices.TcpClient.Disconnect();
             }
-            else if (User.Role == UserRole.Instructor)
+            else if (User.Role == UserRole.Instructor && !User.IsAdmin)
             {
                 AppServices.TcpServer.Stop();
             }
@@ -51,10 +52,29 @@ public class MainViewModel : ObservableObject
             logout();
         });
 
-        if (user.Role == UserRole.Instructor)
+        if (user.Role == UserRole.Instructor && user.IsAdmin)
+        {
+            // Yönetici sınav yürütmez: sunucu başlatılmaz, yalnızca tüm sistemin logları ve veritabanı incelenir
+            AddMenu("Sistem Logları", () => new LogsViewModel());
+            AddMenu("Veritabanı", () => new DatabaseViewerViewModel());
+        }
+        else if (user.Role == UserRole.Instructor)
         {
             // Eğitmen oturum açtığında TCP sunucusu ve UDP otomatik keşif yayını başlatılır
-            _ = AppServices.Server.StartAsync(AppServices.DefaultPort);
+            try
+            {
+                _ = AppServices.Server.StartAsync(AppServices.DefaultPort);
+            }
+            catch (System.Net.Sockets.SocketException ex)
+            {
+                // Port başka bir programda (ör. aynı bilgisayarda açık ikinci bir LabRat) kullanımdaysa uygulama çökmesin
+                AppServices.Logs.Log($"Eğitmen sunucusu başlatılamadı (Port {AppServices.DefaultPort}): {ex.Message}");
+                MessageBox.Show(
+                    $"Sınav sunucusu başlatılamadı: {AppServices.DefaultPort} portu başka bir program tarafından kullanılıyor.\n\n" +
+                    "Bu bilgisayarda açık başka bir LabRat varsa kapatıp yeniden giriş yapın. O zamana kadar öğrenciler bu bilgisayara bağlanamaz; " +
+                    "diğer ekranlar normal çalışır.",
+                    "Sunucu Başlatılamadı", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
             _ = Task.Run(AppServices.Verifier.EnqueueUnfinished);
 
             AddMenu("Soru Bankası", () => new QuestionBankViewModel());
@@ -63,7 +83,6 @@ public class MainViewModel : ObservableObject
             AddMenu("Raporlar", () => new ReportsViewModel());
             AddMenu("Kod Karşılaştırma", () => new CodeComparisonViewModel());
             AddMenu("Sistem Logları", () => new LogsViewModel());
-            AddMenu("Veritabanı", () => new DatabaseViewerViewModel());
         }
         else
         {
@@ -109,6 +128,10 @@ public class MainViewModel : ObservableObject
         else if (User.Role == UserRole.Instructor)
         {
             if (vm is StudentHomeViewModel or ExamViewModel)
+                return false;
+            if (vm is DatabaseViewerViewModel && !User.IsAdmin)
+                return false;
+            if (User.IsAdmin && vm is not (LogsViewModel or DatabaseViewerViewModel))
                 return false;
         }
         return true;

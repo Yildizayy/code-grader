@@ -71,8 +71,8 @@
                                  Height="34"
                                  Margin="0,0,8,0"
                                  FontSize="12.5"
-                                 ToolTip="Seçili tablodaki tüm sütunlarda ara..."/>
-                        <Button Content="Temizle"
+                                 ToolTip="Seçili tablodaki tüm sütunlarda hızlı arama (aşağıdaki koşullarla birlikte uygulanır)"/>
+                        <Button Content="Filtreleri Temizle"
                                 Command="{Binding ClearFilterCommand}"
                                 Style="{StaticResource NeuButtonStyle}"
                                 Padding="12,6"
@@ -80,6 +80,40 @@
                                 Margin="0,0,10,0"/>
                     </WrapPanel>
                 </DockPanel>
+            </Border>
+        </Grid>
+
+        <!-- Ayrıntılı süzme: iki koşul (Sütun · İşlem · Değer), VE / VEYA ile birleştirilir -->
+        <Grid DockPanel.Dock="Top" Margin="2,0,2,14">
+            <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowDark}"/>
+            <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowLight}"/>
+            <Border Background="#EAEFF5" BorderBrush="#F8FAFC" BorderThickness="1,1,0,0" CornerRadius="16" Padding="14,10">
+                <StackPanel>
+                    <WrapPanel>
+                        <TextBlock Text="🧮 Koşul 1:" VerticalAlignment="Center" Width="74" FontSize="12.5" FontWeight="SemiBold" Foreground="#334155"/>
+                        <ComboBox ItemsSource="{Binding Columns}" SelectedItem="{Binding Condition1.Column}" DisplayMemberPath="Label"
+                                  Style="{StaticResource NeuComboBoxStyle}" Height="34" Width="200" Margin="0,4,8,4"/>
+                        <ComboBox ItemsSource="{Binding Operators}" SelectedItem="{Binding Condition1.Operator}"
+                                  Style="{StaticResource NeuComboBoxStyle}" Height="34" Width="170" Margin="0,4,8,4"/>
+                        <TextBox Text="{Binding Condition1.Value, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding Condition1.NeedsValue}"
+                                 Style="{StaticResource NeuTextBoxStyle}" Width="200" Height="34" Margin="0,4,16,4" FontSize="12.5"
+                                 ToolTip="Sayı (50), tarih (18.12.2026 veya 18.12.2026 14:30) ya da metin"/>
+                        <ComboBox ItemsSource="{Binding Joins}" SelectedItem="{Binding Join}"
+                                  Style="{StaticResource NeuComboBoxStyle}" Height="34" Width="90" Margin="0,4,16,4"
+                                  ToolTip="VE: iki koşul da sağlanmalı · VEYA: biri yeterli"/>
+                    </WrapPanel>
+                    <WrapPanel>
+                        <TextBlock Text="🧮 Koşul 2:" VerticalAlignment="Center" Width="74" FontSize="12.5" FontWeight="SemiBold" Foreground="#334155"/>
+                        <ComboBox ItemsSource="{Binding Columns}" SelectedItem="{Binding Condition2.Column}" DisplayMemberPath="Label"
+                                  Style="{StaticResource NeuComboBoxStyle}" Height="34" Width="200" Margin="0,4,8,4"/>
+                        <ComboBox ItemsSource="{Binding Operators}" SelectedItem="{Binding Condition2.Operator}"
+                                  Style="{StaticResource NeuComboBoxStyle}" Height="34" Width="170" Margin="0,4,8,4"/>
+                        <TextBox Text="{Binding Condition2.Value, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding Condition2.NeedsValue}"
+                                 Style="{StaticResource NeuTextBoxStyle}" Width="200" Height="34" Margin="0,4,16,4" FontSize="12.5"/>
+                        <TextBlock Text="Örn: Toplam Puan ≥ 50 · Gönderim Tarihi ≥ 18.12.2026 · Rol Eşittir Öğrenci · Kod Dolu"
+                                   VerticalAlignment="Center" Foreground="#64748B" FontSize="11.5"/>
+                    </WrapPanel>
+                </StackPanel>
             </Border>
         </Grid>
 

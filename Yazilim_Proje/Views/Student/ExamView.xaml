@@ -68,77 +68,94 @@
         </Grid.RowDefinitions>
 
         <!-- Sınav başlığı, öğrenci adı ve geri sayım sayacı -->
-        <Grid Grid.Row="0" Margin="2,0,2,16">
-            <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowDark}"/>
-            <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowLight}"/>
+        <StackPanel Grid.Row="0" Margin="2,0,2,16">
+            <Grid>
+                <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowDark}"/>
+                <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowLight}"/>
 
-            <Border Background="#EAEFF5"
-                    BorderBrush="#F8FAFC"
-                    BorderThickness="1,1,0,0"
-                    CornerRadius="16"
-                    Padding="20,12">
-                <Grid>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <StackPanel VerticalAlignment="Center" Margin="0,0,24,0">
-                            <TextBlock Text="Aktif Sınav" Foreground="#00897B" FontSize="11" FontWeight="SemiBold"/>
-                            <TextBlock Text="{Binding Title, Mode=OneWay, FallbackValue='Sınav'}" Foreground="#0F172A" FontSize="16" FontWeight="Bold"/>
+                <Border Background="#EAEFF5"
+                        BorderBrush="#F8FAFC"
+                        BorderThickness="1,1,0,0"
+                        CornerRadius="16"
+                        Padding="20,12">
+                    <Grid>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,24,0">
+                                <TextBlock Text="Aktif Sınav" Foreground="#00897B" FontSize="11" FontWeight="SemiBold"/>
+                                <TextBlock Text="{Binding Title, Mode=OneWay, FallbackValue='Sınav'}" Foreground="#0F172A" FontSize="16" FontWeight="Bold"/>
+                            </StackPanel>
+
+                            <Border CornerRadius="10"
+                                    Background="{StaticResource InsetBackgroundBrush}"
+                                    BorderBrush="#F8FAFC"
+                                    BorderThickness="0,0,1,1"
+                                    VerticalAlignment="Center">
+                                <Border CornerRadius="10" BorderBrush="#B8C4D4" BorderThickness="1,1,0,0" Padding="12,6">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Öğrenci: " Foreground="#64748B" FontSize="12.5" FontWeight="SemiBold"/>
+                                        <TextBlock Text="{Binding StudentName, Mode=OneWay, FallbackValue='Öğrenci'}" Foreground="#0F172A" FontSize="12.5" FontWeight="Bold"/>
+                                    </StackPanel>
+                                </Border>
+                            </Border>
                         </StackPanel>
 
-                        <Border CornerRadius="10"
-                                Background="{StaticResource InsetBackgroundBrush}"
-                                BorderBrush="#F8FAFC"
-                                BorderThickness="0,0,1,1"
-                                VerticalAlignment="Center">
-                            <Border CornerRadius="10" BorderBrush="#B8C4D4" BorderThickness="1,1,0,0" Padding="12,6">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="Öğrenci: " Foreground="#64748B" FontSize="12.5" FontWeight="SemiBold"/>
-                                    <TextBlock Text="{Binding StudentName, Mode=OneWay, FallbackValue='Öğrenci'}" Foreground="#0F172A" FontSize="12.5" FontWeight="Bold"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <Border Background="#F4F7FA"
+                                    BorderBrush="#CBD5E1"
+                                    BorderThickness="1"
+                                    CornerRadius="12"
+                                    Padding="12,7"
+                                    Margin="0,0,10,0"
+                                    VerticalAlignment="Center"
+                                    ToolTip="Eğitmen sunucusu ile anlık ağ bağlantısı ve süre senkronizasyonu durumu">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Ellipse Width="8" Height="8"
+                                             Fill="{Binding ConnectionBadgeColor}"
+                                             VerticalAlignment="Center"
+                                             Margin="0,0,7,0"/>
+                                    <TextBlock Text="{Binding ConnectionBadgeText, Mode=OneWay, FallbackValue='Sunucu Bağlı'}"
+                                               Foreground="{Binding ConnectionBadgeColor}"
+                                               FontSize="12"
+                                               FontWeight="Bold"
+                                               VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Border>
-                        </Border>
-                    </StackPanel>
 
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <Border Background="#F4F7FA"
-                                BorderBrush="#CBD5E1"
-                                BorderThickness="1"
-                                CornerRadius="12"
-                                Padding="12,7"
-                                Margin="0,0,10,0"
-                                VerticalAlignment="Center"
-                                ToolTip="Eğitmen sunucusu ile anlık ağ bağlantısı ve süre senkronizasyonu durumu">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Ellipse Width="8" Height="8"
-                                         Fill="{Binding ConnectionBadgeColor}"
-                                         VerticalAlignment="Center"
-                                         Margin="0,0,7,0"/>
-                                <TextBlock Text="{Binding ConnectionBadgeText, Mode=OneWay, FallbackValue='Sunucu Bağlı'}"
-                                           Foreground="{Binding ConnectionBadgeColor}"
-                                           FontSize="12"
-                                           FontWeight="Bold"
-                                           VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </Border>
+                            <Border VerticalAlignment="Center"
+                                    Background="#FEE2E2"
+                                    BorderBrush="#FCA5A5"
+                                    BorderThickness="1"
+                                    CornerRadius="12"
+                                    Padding="16,8">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="⏳ " Foreground="#DC2626" FontSize="14" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding RemainingText, Mode=OneWay, FallbackValue='Kalan süre: 45:00'}"
+                                               Foreground="#DC2626"
+                                               FontSize="15"
+                                               FontWeight="Bold"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </Grid>
 
-                        <Border VerticalAlignment="Center"
-                                Background="#FEE2E2"
-                                BorderBrush="#FCA5A5"
-                                BorderThickness="1"
-                                CornerRadius="12"
-                                Padding="16,8">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="⏳ " Foreground="#DC2626" FontSize="14" VerticalAlignment="Center"/>
-                                <TextBlock Text="{Binding RemainingText, Mode=OneWay, FallbackValue='Kalan süre: 45:00'}"
-                                           Foreground="#DC2626"
-                                           FontSize="15"
-                                           FontWeight="Bold"
-                                           VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </Border>
-                    </StackPanel>
-                </Grid>
+            <!-- Eğitmen ek süre verdiğinde öğrenciye anında gösterilen bilgi bandı -->
+            <Border Background="#DCFCE7"
+                    BorderBrush="#86EFAC"
+                    BorderThickness="1"
+                    CornerRadius="12"
+                    Padding="14,9"
+                    Margin="0,10,0,0"
+                    Visibility="{Binding HasExtraTimeNotice, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
+                <TextBlock Text="{Binding ExtraTimeNotice, Mode=OneWay}"
+                           Foreground="#166534"
+                           FontSize="13"
+                           FontWeight="Bold"
+                           TextWrapping="Wrap"/>
             </Border>
-        </Grid>
+        </StackPanel>
 
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>

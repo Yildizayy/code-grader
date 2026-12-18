@@ -330,7 +330,8 @@ public class LoginViewModel : ObservableObject
                 return;
             }
 
-            if (!string.Equals(RegInstructorCode.Trim(), InstructorAccessKey, StringComparison.Ordinal))
+            if (!string.Equals(RegInstructorCode.Trim(), InstructorAccessKey, StringComparison.Ordinal) &&
+                !string.Equals(RegInstructorCode.Trim(), AppServices.AdminAccessKey, StringComparison.Ordinal))
             {
                 Error = "Eğitmen Yetki Kodu hatalı! Yetkisiz eğitmen kaydı engellendi.";
                 AppServices.Logs.Log($"Yetkisiz eğitmen kayıt denemesi engellendi: '{RegUsername.Trim()}' (Hatalı yetki kodu)");
@@ -358,6 +359,8 @@ public class LoginViewModel : ObservableObject
 
         string fullName = $"{RegFirstName.Trim()} {RegLastName.Trim()}";
         UserRole targetRole = SelectedRole;
+        bool isAdmin = IsInstructorSelected &&
+                       string.Equals(RegInstructorCode.Trim(), AppServices.AdminAccessKey, StringComparison.Ordinal);
         string? classOrDept = IsStudentSelected ? RegClassName : null;
 
         var (success, message) = AppServices.Auth.Register(
@@ -366,7 +369,8 @@ public class LoginViewModel : ObservableObject
             fullName,
             targetRole,
             classOrDept,
-            RegEmail);
+            RegEmail,
+            isAdmin);
 
         if (!success)
         {
@@ -387,13 +391,13 @@ public class LoginViewModel : ObservableObject
 
         Username = savedUsername;
         IsRegisterMode = false;
-        Info = targetRole == UserRole.Instructor
-            ? "Eğitmen kaydı başarıyla oluşturuldu. Eğitmen olarak giriş yapabilirsiniz."
-            : message;
+        Info = targetRole != UserRole.Instructor ? message
+            : isAdmin ? "Yönetici kaydı oluşturuldu. 'Eğitmen Girişi' sekmesinden giriş yapabilirsiniz."
+            : "Eğitmen kaydı başarıyla oluşturuldu. Eğitmen olarak giriş yapabilirsiniz.";
 
         if (targetRole == UserRole.Instructor)
         {
-            AppServices.Logs.Log($"Yeni eğitmen kaydoldu: {savedUsername} ({fullName}, {RegEmail})");
+            AppServices.Logs.Log($"Yeni {(isAdmin ? "yönetici" : "eğitmen")} kaydoldu: {savedUsername} ({fullName}, {RegEmail})");
         }
         else
         {

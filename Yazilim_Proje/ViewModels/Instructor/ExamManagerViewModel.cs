@@ -3,9 +3,11 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 using ProgLab.Core;
+using ProgLab.Data;
 using ProgLab.Models;
 using ProgLab.Network;
 using ProgLab.Services;
+using ProgLab.Views.Instructor;
 
 namespace ProgLab.ViewModels.Instructor;
 
@@ -174,11 +176,41 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
             if (Set(ref _selected, value))
             {
                 OnPropertyChanged(nameof(HasSelectedExam));
+                RefreshAttendance();
             }
         }
     }
 
     public bool HasSelectedExam => Selected != null;
+
+    /// <summary>Seçili sınavın yoklaması: sınav sırasında bağlanan öğrenciler ve teslim durumları.</summary>
+    public ObservableCollection<AttendanceRow> Attendance { get; } = new();
+    public bool HasAttendance => Attendance.Count > 0;
+
+    private string _attendanceHeader = "";
+    public string AttendanceHeader { get => _attendanceHeader; private set => Set(ref _attendanceHeader, value); }
+
+    private void RefreshAttendance()
+    {
+        Attendance.Clear();
+        if (Selected is { } exam)
+        {
+            bool ended = !AppServices.TcpServer.IsExamRunning(exam.Id);
+            foreach (var a in SqliteAttendanceRepository.GetByExam(exam.Id)
+                         .OrderBy(a => a.HasSubmitted).ThenBy(a => a.FullName, StringComparer.CurrentCulture))
+                Attendance.Add(new AttendanceRow(a, ended));
+
+            int submitted = Attendance.Count(r => r.Source.HasSubmitted);
+            AttendanceHeader = Attendance.Count == 0
+                ? $"'{exam.Title}' sınavı sırasında henüz bağlanan öğrenci yok."
+                : $"'{exam.Title}': {Attendance.Count} öğrenci bağlandı, {submitted} teslim etti.";
+        }
+        else
+        {
+            AttendanceHeader = "Katılımı görmek için soldan bir sınav seçin.";
+        }
+        OnPropertyChanged(nameof(HasAttendance));
+    }
 
     private bool _isEditMode;
     public bool IsEditMode
@@ -261,6 +293,7 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
     public ICommand BroadcastCommand { get; }
     public ICommand StartExamCommand { get; }
     public ICommand EndExamCommand { get; }
+    public ICommand AddExtraTimeCommand { get; }
     public ICommand SelectAllQuestionsCommand { get; }
     public ICommand DeselectAllQuestionsCommand { get; }
     public ICommand DistributeEqualPointsCommand { get; }
@@ -283,6 +316,7 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
         BroadcastCommand = new RelayCommand(async () => await PublishExamAsync());
         StartExamCommand = new RelayCommand(async () => await StartExamAsync());
         EndExamCommand = new RelayCommand(async () => await EndExamAsync());
+        AddExtraTimeCommand = new RelayCommand(async p => await AddExtraTimeAsync(p as Exam));
         SelectAllQuestionsCommand = new RelayCommand(() => ToggleAllQuestions(true));
         DeselectAllQuestionsCommand = new RelayCommand(() => ToggleAllQuestions(false));
         DistributeEqualPointsCommand = new RelayCommand(DistributeEqualPoints);
@@ -323,7 +357,12 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
         Application.Current?.Dispatcher?.InvokeAsync(RefreshConnectedStudents);
 
     private void OnConnectedStudentsChanged() =>
-        Application.Current?.Dispatcher?.InvokeAsync(RefreshConnectedStudents);
+        Application.Current?.Dispatcher?.InvokeAsync(() =>
+        {
+            RefreshConnectedStudents();
+            RefreshAttendance();
+            RefreshAttendanceSummaries();
+        });
 
     private void OnSubmissionReceived(Submission _) =>
         Application.Current?.Dispatcher?.InvokeAsync(() => Reload());
@@ -453,9 +492,22 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
             e.SubmittedStudentCount = submissionCounts.TryGetValue(e.Id, out int count) ? count : 0;
             Exams.Add(e);
         }
+        RefreshAttendanceSummaries();
 
         if (targetId.HasValue)
             Selected = Exams.FirstOrDefault(x => x.Id == targetId.Value);
+        RefreshAttendance();
+    }
+
+    /// <summary>Sınav kartlarındaki "Sınavda / Göndermedi" sayıları.</summary>
+    private void RefreshAttendanceSummaries()
+    {
+        foreach (var e in Exams)
+        {
+            bool ended = !AppServices.TcpServer.IsExamRunning(e.Id);
+            var open = SqliteAttendanceRepository.GetByExam(e.Id).Where(a => a.Status is ExamAttendance.InExam or ExamAttendance.Disconnected).ToList();
+            e.AttendanceSummary = open.Count == 0 ? "" : ended ? $"Göndermedi: {open.Count}" : $"Sınavda: {open.Count}";
+        }
     }
 
     private void ToggleAllQuestions(bool select)
@@ -823,6 +875,76 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
         catch (Exception ex)
         {
             SetStatus($"Sınav sonlandırılırken hata: {ex.Message}", true);
+        }
+    }
+
+    private async Task AddExtraTimeAsync(Exam? parameterExam = null)
+    {
+        var exam = parameterExam ?? Selected;
+        if (exam == null)
+        {
+            SetStatus("Ek süre eklemek için önce bir sınav seçin.", true);
+            return;
+        }
+
+        Selected = exam;
+
+        var dialog = new ExtraTimeDialog(exam);
+        if (Application.Current?.MainWindow != null)
+            dialog.Owner = Application.Current.MainWindow;
+
+        if (dialog.ShowDialog() != true || dialog.AddedMinutes <= 0)
+            return;
+
+        int extraMinutes = dialog.AddedMinutes;
+
+        try
+        {
+            var now = DateTime.Now;
+            var (newExamDate, newEndTime, newDuration) = ExtraTimeDialog.CalculateExtendedSchedule(exam, extraMinutes, now);
+
+            exam.ExamDate = newExamDate;
+            exam.EndTime = newEndTime;
+            exam.DurationMinutes = newDuration;
+
+            if (string.IsNullOrWhiteSpace(exam.StartTime) ||
+                (TimeSpan.TryParse(exam.StartTime, out var st) &&
+                 TimeSpan.TryParse(exam.EndTime, out var et) &&
+                 et <= st))
+            {
+                exam.StartTime = now.ToString("HH:mm");
+            }
+
+            if (exam.IsPublished)
+            {
+                exam.IsStarted = true;
+            }
+
+            exam.Questions = exam.QuestionIds
+                .Select(id => AppServices.Questions.GetById(id))
+                .Where(q => q != null)
+                .Cast<Question>()
+                .ToList();
+
+            AppServices.Exams.Update(exam);
+
+            if (IsEditMode && _editingExamId == exam.Id)
+            {
+                NewEndTime = exam.EndTime;
+                NewDuration = exam.DurationMinutes;
+            }
+
+            // Yayında olan sınav için bağlı tüm öğrencilerin sayaçlarına ek süreyi anında eş zamanlı gönder
+            await AppServices.Server.StartAsync(AppServices.DefaultPort);
+            await AppServices.Server.ExtendExamTimeAsync(exam, extraMinutes);
+
+            Reload(exam.Id);
+            int connectedCount = AppServices.TcpServer.ClientCount;
+            SetStatus($"'{exam.Title}' sınavına +{extraMinutes} dk ek süre eklendi (Yeni bitiş: {exam.EndTime}, {connectedCount} bağlı öğrenciye iletildi).", false);
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Ek süre eklenirken hata: {ex.Message}", true);
         }
     }
 

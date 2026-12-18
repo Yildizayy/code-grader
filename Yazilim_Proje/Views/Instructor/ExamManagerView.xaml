@@ -94,6 +94,35 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="AmberActionButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#D97706"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Padding" Value="15,9"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="Shadow" CornerRadius="10" Background="#D97706" Effect="{StaticResource NeuShadowSubtle}"/>
+                            <Border x:Name="BtnBorder" CornerRadius="10" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="BtnBorder" Property="Background" Value="#B45309"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="BtnBorder" Property="Opacity" Value="0.45"/>
+                                <Setter TargetName="Shadow" Property="Opacity" Value="0.15"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
 
     <Grid>
@@ -170,6 +199,16 @@
                             Style="{StaticResource RedActionButtonStyle}"
                             Margin="0,0,10,4"
                             ToolTip="Seçili sınavı tüm bağlı öğrenciler için sonlandırır ve otomatik teslim yaptırır"/>
+                    <Button Command="{Binding AddExtraTimeCommand}"
+                            IsEnabled="{Binding HasSelectedExam}"
+                            Style="{StaticResource AmberActionButtonStyle}"
+                            Margin="0,0,10,4"
+                            ToolTip="Seçili sınava ek süre ekler ve bağlı tüm öğrencilerin ekranındaki geri sayım sayacını anında uzatır">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="⏱️ " FontSize="12"/>
+                            <TextBlock Text="Ek Süre Ekle" FontWeight="Bold"/>
+                        </StackPanel>
+                    </Button>
                     <Button Command="{Binding EditSelectedCommand}"
                             IsEnabled="{Binding HasSelectedExam}"
                             Style="{StaticResource NeuButtonStyle}"
@@ -216,7 +255,8 @@
                         BorderBrush="#B8C4D4"
                         BorderThickness="1.2,1.2,0,0"
                         Padding="8">
-                    <ListBox ItemsSource="{Binding Exams}"
+                    <ListBox x:Name="ExamListBox"
+                             ItemsSource="{Binding Exams}"
                              SelectedItem="{Binding Selected}"
                              ItemContainerStyle="{StaticResource ExamListItemStyle}"
                              BorderThickness="0"
@@ -224,7 +264,7 @@
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <Grid>
+                                <Grid Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ListBox}}">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
@@ -275,6 +315,25 @@
                                                        VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Border>
+                                    <Grid.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="⏱️ Ek Süre Ekle..."
+                                                      Command="{Binding PlacementTarget.Tag.AddExtraTimeCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                      CommandParameter="{Binding}"/>
+                                            <Separator/>
+                                            <MenuItem Header="📢 Sınavı Yayınla"
+                                                      Command="{Binding PlacementTarget.Tag.BroadcastCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                            <MenuItem Header="▶️ Başlat"
+                                                      Command="{Binding PlacementTarget.Tag.StartExamCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                            <MenuItem Header="⏹️ Sınavı Bitir"
+                                                      Command="{Binding PlacementTarget.Tag.EndExamCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                            <Separator/>
+                                            <MenuItem Header="✏️ Düzenle"
+                                                      Command="{Binding PlacementTarget.Tag.EditSelectedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                            <MenuItem Header="🗑️ Sil"
+                                                      Command="{Binding PlacementTarget.Tag.DeleteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                        </ContextMenu>
+                                    </Grid.ContextMenu>
                                 </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -596,6 +655,35 @@
                             </StackPanel>
                         </Border>
                     </Border>
+
+                    <!-- Seçili sınavın yoklaması: bağlanan öğrenciler ve teslim durumları -->
+                    <StackPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+                        <TextBlock Text="📋 Sınav Katılımı" FontSize="15" FontWeight="Bold" Foreground="#0F172A"/>
+                        <TextBlock Text="{Binding AttendanceHeader}" Foreground="#64748B" FontSize="11.5" TextWrapping="Wrap" Margin="0,4,0,8"/>
+                        <ScrollViewer MaxHeight="320" VerticalScrollBarVisibility="Auto"
+                                      Visibility="{Binding HasAttendance, Converter={StaticResource BoolToVis}}">
+                            <ItemsControl ItemsSource="{Binding Attendance}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border CornerRadius="12" Background="#F4F7FA" BorderBrush="#FFFFFF" BorderThickness="1" Padding="12,8" Margin="0,0,0,6">
+                                            <StackPanel>
+                                                <DockPanel>
+                                                    <Border DockPanel.Dock="Right" Background="{Binding StatusBackground}" CornerRadius="6" Padding="7,2" Margin="6,0,0,0" VerticalAlignment="Top">
+                                                        <TextBlock Text="{Binding StatusText}" Foreground="{Binding StatusForeground}" FontSize="10.5" FontWeight="Bold"/>
+                                                    </Border>
+                                                    <TextBlock FontWeight="Bold" FontSize="12.5" Foreground="#0F172A" TextWrapping="Wrap">
+                                                        <Run Text="{Binding DisplayName, Mode=OneWay}"/>
+                                                        <Run Text="{Binding DisplayNumber, Mode=OneWay, StringFormat=' ({0})'}" Foreground="#0F766E"/>
+                                                    </TextBlock>
+                                                </DockPanel>
+                                                <TextBlock Text="{Binding TimeText}" FontSize="10.5" Foreground="#64748B" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </StackPanel>
 
                     <ScrollViewer VerticalScrollBarVisibility="Auto"
                                   Visibility="{Binding HasConnectedStudents, Converter={StaticResource BoolToVis}}">

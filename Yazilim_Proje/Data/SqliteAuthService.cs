@@ -25,7 +25,7 @@ public class SqliteAuthService : IAuthService
         {
             using var conn = DbConnectionFactory.Open();
             using var cmd = Sql.Cmd(conn, null,
-                "SELECT Id, Username, PasswordHash, Salt, FullName, Role, ClassName, Email FROM Users WHERE Username = $u",
+                "SELECT Id, Username, PasswordHash, Salt, FullName, Role, ClassName, Email, IsAdmin FROM Users WHERE Username = $u",
                 ("$u", username.Trim()));
 
             using var reader = cmd.ExecuteReader();
@@ -52,7 +52,8 @@ public class SqliteAuthService : IAuthService
                 FullName = fullName,
                 StudentNumber = studentNo,
                 Email = email,
-                Role = (UserRole)roleVal
+                Role = (UserRole)roleVal,
+                IsAdmin = (UserRole)roleVal == UserRole.Instructor && reader.GetInt32(8) == 1
             };
         }
     }
@@ -60,7 +61,7 @@ public class SqliteAuthService : IAuthService
     /// <summary>
     /// Yeni kullanıcı kaydı oluşturur. Kullanıcı adı benzersiz olmalıdır.
     /// </summary>
-    public (bool Success, string Message) Register(string username, string password, string fullName, UserRole role = UserRole.Student, string? className = null, string? email = null)
+    public (bool Success, string Message) Register(string username, string password, string fullName, UserRole role = UserRole.Student, string? className = null, string? email = null, bool isAdmin = false)
     {
         if (string.IsNullOrWhiteSpace(username))
             return (false, "Kullanıcı adı boş bırakılamaz.");
@@ -90,10 +91,11 @@ public class SqliteAuthService : IAuthService
             try
             {
                 Sql.Exec(conn, null,
-                    "INSERT INTO Users (Username, PasswordHash, Salt, FullName, Role, ClassName, Email) " +
-                    "VALUES ($u, $h, $s, $f, $r, $c, $e)",
+                    "INSERT INTO Users (Username, PasswordHash, Salt, FullName, Role, ClassName, Email, IsAdmin) " +
+                    "VALUES ($u, $h, $s, $f, $r, $c, $e, $a)",
                     ("$u", username), ("$h", hash), ("$s", salt), ("$f", fullName),
-                    ("$r", (int)role), ("$c", className), ("$e", email));
+                    ("$r", (int)role), ("$c", className), ("$e", email),
+                    ("$a", isAdmin && role == UserRole.Instructor ? 1 : 0));
 
                 return (true, "Kayıt başarıyla oluşturuldu. Giriş yapabilirsiniz.");
             }
@@ -131,7 +133,7 @@ public class SqliteAuthService : IAuthService
             using var conn = DbConnectionFactory.Open();
 
             using var cmd = Sql.Cmd(conn, null,
-                "SELECT Id, Role, COALESCE(Email, '') FROM Users WHERE Username = $u OR ClassName = $u LIMIT 1",
+                "SELECT Id, Role, COALESCE(Email, ''), IsAdmin FROM Users WHERE Username = $u OR ClassName = $u LIMIT 1",
                 ("$u", username));
             using var reader = cmd.ExecuteReader();
 
@@ -141,16 +143,21 @@ public class SqliteAuthService : IAuthService
             int userId = reader.GetInt32(0);
             var role = (UserRole)reader.GetInt32(1);
             string storedEmail = reader.GetString(2).Trim();
+            bool isAdmin = reader.GetInt32(3) == 1;
             reader.Close();
 
             if (role == UserRole.Instructor)
             {
-                bool matchesAccessKey = string.Equals(cleanVerify, AppServices.InstructorAccessKey, StringComparison.Ordinal);
+                // Yönetici hesabı yalnızca yönetici koduyla sıfırlanır: eğitmen kodunu bilen biri yönetici olamaz
+                string accessKey = isAdmin ? AppServices.AdminAccessKey : AppServices.InstructorAccessKey;
+                bool matchesAccessKey = string.Equals(cleanVerify, accessKey, StringComparison.Ordinal);
                 bool matchesEmail = !string.IsNullOrEmpty(storedEmail) &&
                                     string.Equals(cleanVerify, storedEmail, StringComparison.OrdinalIgnoreCase);
 
                 if (!matchesAccessKey && !matchesEmail)
-                    return (false, "Eğitmen şifresini sıfırlamak için kayıtlı e-posta adresi veya geçerli Eğitmen Yetki Kodu gereklidir.");
+                    return (false, isAdmin
+                        ? "Yönetici şifresini sıfırlamak için kayıtlı e-posta adresi veya Yönetici Kodu gereklidir."
+                        : "Eğitmen şifresini sıfırlamak için kayıtlı e-posta adresi veya geçerli Eğitmen Yetki Kodu gereklidir.");
             }
             else
             {

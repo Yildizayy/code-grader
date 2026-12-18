@@ -104,6 +104,7 @@ public class TcpNetworkClient : INetworkClient, IDisposable
     public event Action<SubmissionReceiptDto?>? SubmissionReceiptReceived;
     public event Action<TimeSyncDto>? TimeSynced;
     public event Action<ExamEndDto>? ExamEnded;
+    public event Action<ExtraTimeDto>? ExtraTimeAdded;
     public event Action<int>? PendingCountChanged;
 
     public bool IsConnected => _isConnected;
@@ -898,6 +899,24 @@ public class TcpNetworkClient : INetworkClient, IDisposable
                     }, Environment.TickCount64);
 
                     ExamEnded?.Invoke(endDto);
+                }
+                break;
+
+            case NetworkMessageType.EkSureEklendi:
+                var extraDto = NetworkProtocol.DeserializePayload<ExtraTimeDto>(message.Payload);
+                if (extraDto != null)
+                {
+                    _latestTimeSyncs[extraDto.ExamId] = (new TimeSyncDto
+                    {
+                        ExamId = extraDto.ExamId,
+                        ServerUtcMs = extraDto.ServerUtcMs,
+                        ExamEndUtcMs = extraDto.NewExamEndUtcMs,
+                        RemainingSeconds = extraDto.NewRemainingSeconds,
+                        IsEnded = false,
+                        Reason = extraDto.Message
+                    }, Environment.TickCount64);
+
+                    ExtraTimeAdded?.Invoke(extraDto);
                 }
                 break;
 

@@ -55,6 +55,7 @@ public static class DbConnectionFactory
     private static void EnsureSchemaColumns(SqliteConnection conn)
     {
         EnsureColumnExists(conn, "Users", "Email", "TEXT NULL");
+        EnsureColumnExists(conn, "Users", "IsAdmin", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumnExists(conn, "Questions", "ProvideStarterCode", "INTEGER NOT NULL DEFAULT 1");
         EnsureColumnExists(conn, "Exams", "ExamDate", "TEXT NULL");
         EnsureColumnExists(conn, "Exams", "EndTime", "TEXT NULL");

@@ -28,8 +28,11 @@ dotnet publish Yazilim_Proje/ProgLab.csproj -p:PublishProfile=LabRat-Exe
 
 **Varsayılan Demo Hesaplar:**
 - **Eğitmenler:** `hoca` / `123`, `hoca2` / `123` (her eğitmen yalnızca kendi sorularını, sınavlarını ve sonuçlarını görür)
+- **Yönetici:** `admin` / `123` ("Eğitmen Girişi" sekmesinden girer). Sınav yürütmez; menüsünde yalnızca **Sistem Logları** (tüm kullanıcılar; kullanıcı, rol, tarih/saat aralığı, sınav ve tür filtreleri) ve **Veritabanı** (tüm tablolar; iki koşullu sütun filtresi, CSV ve yedek) bulunur.
 - **Öğrenciler:** `ogrenci` / `123`, `ogrenci2` / `123`, `ogrenci3` / `123`
 - Ayrıca giriş ekranından yeni öğrenci/eğitmen kaydı ve şifre sıfırlama işlemleri yapılabilir.
+- **Yetki kodları:** Eğitmen kaydında `PROGLAB2026` girilirse eğitmen, `ADMIN2026` girilirse yönetici hesabı açılır. Yönetici şifresi yalnızca `ADMIN2026` veya kayıtlı e-postayla sıfırlanabilir.
+- Veritabanı ekranı yalnızca yöneticiye açıktır; eğitmenler kendi sınavlarının sorularını, cevaplarını ve sonuçlarını **Sistem Logları → Sınav Verisini CSV Olarak Al** ile indirir. Şifre özetleri hiçbir ekranda gösterilmez.
 
 ---
 
@@ -54,6 +57,7 @@ dotnet publish Yazilim_Proje/ProgLab.csproj -p:PublishProfile=LabRat-Exe
 4. **Eğitmen Paneli (`ViewModels/Instructor/`):**
    - **Soru Bankası:** Çoktan seçmeli (dinamik 2-5 şık şablonlu), Klasik ve Kodlama sorusu ekleme, düzenleme, silme, kategori filtreleme ve canlı metin arama.
    - **Sınav Yönetimi:** Başlangıç/bitiş saati planlama, başlatma modu seçimi (*Eğitmen Başlatır* veya *Öğrenci Başlatır*), sınav yayınlama/başlatma ve bağlı öğrencileri canlı izleme.
+   - **Sınav Katılımı (Yoklama):** Sınav sürerken sunucuya bağlanan her öğrenci kaydedilir. Sınavlar ekranında "Teslim etti / Otomatik teslim / Sınavda / Bağlantısı koptu / Göndermedi / Geç kaldı" durumları görünür. Sınav bitince göndermeyenler loga yazılır; Raporlar ve sonuç CSV'sinde de yer alır.
    - **Sonuçlar ve Sınav Kağıdı İnceleme:** Ağdan gelen öğrenci cevaplarının anlık listelenmesi ve seçilen öğrencinin sınav kağıdının soru bazlı doğru/yanlış/benzerlik oranlarıyla detaylı görüntülenmesi.
    - **Log Kayıtları:** Tüm sistem, oturum, sınav ve ağ olaylarının canlı takibi ve dışa aktarımı.
 
