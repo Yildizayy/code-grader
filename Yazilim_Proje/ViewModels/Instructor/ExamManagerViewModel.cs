@@ -701,13 +701,32 @@ public class ExamManagerViewModel : ObservableObject, IDisposable
             return;
         }
 
-        double each = Math.Round(100.0 / selected.Count, 1);
-        for (int i = 0; i < selected.Count - 1; i++)
-            selected[i].Points = each;
+        int count = selected.Count;
+        _isBulkUpdatingSelection = true;
+        try
+        {
+            if (count <= 100)
+            {
+                int basePoints = 100 / count;
+                int remainder = 100 % count;
+                for (int i = 0; i < count; i++)
+                    selected[i].Points = basePoints + (i < remainder ? 1 : 0);
+            }
+            else
+            {
+                int baseTenths = 1000 / count;
+                int remTenths = 1000 % count;
+                for (int i = 0; i < count; i++)
+                    selected[i].Points = Math.Round((baseTenths + (i < remTenths ? 1 : 0)) / 10.0, 1);
+            }
+        }
+        finally
+        {
+            _isBulkUpdatingSelection = false;
+        }
 
-        double assignedSoFar = each * (selected.Count - 1);
-        selected[^1].Points = Math.Round(100.0 - assignedSoFar, 1);
-        SetStatus($"Seçili {selected.Count} soruya toplam 100 puan eşit dağıtıldı.", false);
+        RefreshSelectionSummary(rebuildSelectedList: false);
+        SetStatus($"Seçili {count} soruya toplam 100 puan eşit dağıtıldı.", false);
     }
 
     private void LoadSelectedForEdit()

@@ -34,6 +34,11 @@ public partial class QuestionPickerDialog : Window
         if (e.Key == Key.Escape)
         {
             e.Handled = true;
+            if (ViewModel.IsTypeScoringPopupOpen)
+            {
+                ViewModel.IsTypeScoringPopupOpen = false;
+                return;
+            }
             DialogResult = false;
         }
     }

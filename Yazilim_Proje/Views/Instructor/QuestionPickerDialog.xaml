@@ -231,7 +231,155 @@
                                         Margin="0,0,8,0"
                                         FontSize="12"
                                         Foreground="#1D4ED8"
-                                        ToolTip="Seçili sorulara toplam 100 puanı eşit dağıtır"/>
+                                        ToolTip="Seçili sorulara toplam 100 puanı eşit dağıtır (kalan puan ilk sorulara +1 eklenir)"/>
+
+                                <Button Content="📐 100'e Ölçekle"
+                                        Command="{Binding ScaleToHundredCommand}"
+                                        Style="{StaticResource NeuButtonStyle}"
+                                        Padding="12,6"
+                                        Margin="0,0,8,0"
+                                        FontSize="12"
+                                        Foreground="#0369A1"
+                                        ToolTip="Mevcut soru puanlarının oranlarını koruyarak toplamı tam 100'e ölçekler"/>
+
+                                <Grid Margin="0,0,8,0">
+                                    <ToggleButton x:Name="TypeScoringButton"
+                                                  Content="🏷️ Tür Bazlı Puanla ▾"
+                                                  IsChecked="{Binding IsTypeScoringPopupOpen, Mode=TwoWay}"
+                                                  Style="{StaticResource OnlySelectedToggleStyle}"
+                                                  Height="32"
+                                                  Padding="12,5"
+                                                  FontSize="12"
+                                                  ToolTip="Seçili sorulara türüne göre (Çoktan Seçmeli, Kodlama, Klasik) toplu puan ata"/>
+
+                                    <Popup PlacementTarget="{Binding ElementName=TypeScoringButton}"
+                                           Placement="Bottom"
+                                           VerticalOffset="6"
+                                           HorizontalOffset="-60"
+                                           StaysOpen="False"
+                                           AllowsTransparency="True"
+                                           PopupAnimation="Fade"
+                                           IsOpen="{Binding IsTypeScoringPopupOpen, Mode=TwoWay}">
+                                        <Border Background="#EAEFF5"
+                                                BorderBrush="#CBD5E1"
+                                                BorderThickness="1.2"
+                                                CornerRadius="14"
+                                                Padding="16,14"
+                                                Width="320">
+                                            <Border.Effect>
+                                                <DropShadowEffect Color="#0F172A" Opacity="0.18" BlurRadius="18" ShadowDepth="4"/>
+                                            </Border.Effect>
+                                            <StackPanel>
+                                                <TextBlock Text="🏷️ Tür Bazlı Toplu Puanla"
+                                                           FontSize="14"
+                                                           FontWeight="Bold"
+                                                           Foreground="#0F172A"/>
+                                                <TextBlock Text="Seçili soruların puanını türüne göre tek tıkla günceller."
+                                                           FontSize="11.5"
+                                                           Foreground="#64748B"
+                                                           TextWrapping="Wrap"
+                                                           Margin="0,2,0,12"/>
+
+                                                <!-- Çoktan Seçmeli -->
+                                                <Grid Margin="0,0,0,8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="78"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Border Background="#DBEAFE" CornerRadius="5" Padding="7,2" Margin="0,0,6,0">
+                                                            <TextBlock Text="Çoktan Seçmeli" Foreground="#1D4ED8" FontSize="11" FontWeight="Bold"/>
+                                                        </Border>
+                                                        <TextBlock Text="{Binding SelectedMcCount, StringFormat='({0})'}" FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                    <TextBox Grid.Column="1"
+                                                             Text="{Binding BulkMcPoints, UpdateSourceTrigger=PropertyChanged}"
+                                                             Style="{StaticResource NeuTextBoxStyle}"
+                                                             Height="32"
+                                                             Padding="4,2"
+                                                             Margin="0"
+                                                             HorizontalContentAlignment="Center"
+                                                             FontSize="12.5"
+                                                             FontWeight="Bold"/>
+                                                </Grid>
+
+                                                <!-- Kodlama -->
+                                                <Grid Margin="0,0,0,8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="78"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Border Background="#DCFCE7" CornerRadius="5" Padding="7,2" Margin="0,0,6,0">
+                                                            <TextBlock Text="Kodlama" Foreground="#15803D" FontSize="11" FontWeight="Bold"/>
+                                                        </Border>
+                                                        <TextBlock Text="{Binding SelectedCodingCount, StringFormat='({0})'}" FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                    <TextBox Grid.Column="1"
+                                                             Text="{Binding BulkCodingPoints, UpdateSourceTrigger=PropertyChanged}"
+                                                             Style="{StaticResource NeuTextBoxStyle}"
+                                                             Height="32"
+                                                             Padding="4,2"
+                                                             Margin="0"
+                                                             HorizontalContentAlignment="Center"
+                                                             FontSize="12.5"
+                                                             FontWeight="Bold"/>
+                                                </Grid>
+
+                                                <!-- Klasik -->
+                                                <Grid Margin="0,0,0,10">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="78"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Border Background="#FEF3C7" CornerRadius="5" Padding="7,2" Margin="0,0,6,0">
+                                                            <TextBlock Text="Klasik" Foreground="#B45309" FontSize="11" FontWeight="Bold"/>
+                                                        </Border>
+                                                        <TextBlock Text="{Binding SelectedClassicCount, StringFormat='({0})'}" FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                    <TextBox Grid.Column="1"
+                                                             Text="{Binding BulkClassicPoints, UpdateSourceTrigger=PropertyChanged}"
+                                                             Style="{StaticResource NeuTextBoxStyle}"
+                                                             Height="32"
+                                                             Padding="4,2"
+                                                             Margin="0"
+                                                             HorizontalContentAlignment="Center"
+                                                             FontSize="12.5"
+                                                             FontWeight="Bold"/>
+                                                </Grid>
+
+                                                <Border Background="#F8FAFC"
+                                                        BorderBrush="#E2E8F0"
+                                                        BorderThickness="1"
+                                                        CornerRadius="8"
+                                                        Padding="10,6"
+                                                        Margin="0,0,0,12">
+                                                    <TextBlock Text="{Binding BulkTypePreviewTotalText}"
+                                                               FontSize="11.5"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="#0F766E"
+                                                               TextWrapping="Wrap"/>
+                                                </Border>
+
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                    <Button Content="Kapat"
+                                                            Command="{Binding CloseTypeScoringPopupCommand}"
+                                                            Style="{StaticResource NeuButtonStyle}"
+                                                            Padding="12,6"
+                                                            FontSize="12"
+                                                            Margin="0,0,8,0"/>
+                                                    <Button Content="Uygula"
+                                                            Command="{Binding ApplyTypePointsCommand}"
+                                                            Style="{StaticResource TealButtonStyle}"
+                                                            Padding="16,6"
+                                                            FontSize="12"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+                                    </Popup>
+                                </Grid>
+
                                 <Button Content="☑ Filtrelenenleri Seç"
                                         Command="{Binding SelectFilteredCommand}"
                                         Style="{StaticResource NeuButtonStyle}"

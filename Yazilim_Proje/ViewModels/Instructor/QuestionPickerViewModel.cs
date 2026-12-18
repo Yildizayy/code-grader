@@ -140,7 +140,7 @@ public sealed class PickerQuestionItem : ObservableObject
                 {
                     Letter = $"{letter})",
                     Text = raw,
-                    IsCorrect = i == question.CorrectOptionIndex
+                    IsCorrect = question.CorrectOptionIndex >= 0 && i == question.CorrectOptionIndex
                 });
             }
         }
@@ -285,7 +285,66 @@ public sealed class QuestionPickerViewModel : ObservableObject
         }
     }
 
+    private bool _isTypeScoringPopupOpen;
+    public bool IsTypeScoringPopupOpen
+    {
+        get => _isTypeScoringPopupOpen;
+        set => Set(ref _isTypeScoringPopupOpen, value);
+    }
+
+    private double _bulkMcPoints = 10;
+    public double BulkMcPoints
+    {
+        get => _bulkMcPoints;
+        set
+        {
+            if (Set(ref _bulkMcPoints, value))
+                OnPropertyChanged(nameof(BulkTypePreviewTotalText));
+        }
+    }
+
+    private double _bulkCodingPoints = 25;
+    public double BulkCodingPoints
+    {
+        get => _bulkCodingPoints;
+        set
+        {
+            if (Set(ref _bulkCodingPoints, value))
+                OnPropertyChanged(nameof(BulkTypePreviewTotalText));
+        }
+    }
+
+    private double _bulkClassicPoints = 15;
+    public double BulkClassicPoints
+    {
+        get => _bulkClassicPoints;
+        set
+        {
+            if (Set(ref _bulkClassicPoints, value))
+                OnPropertyChanged(nameof(BulkTypePreviewTotalText));
+        }
+    }
+
+    public int SelectedMcCount => AllItems.Count(x => x.IsSelected && x.Question.Type == QuestionType.MultipleChoice);
+    public int SelectedCodingCount => AllItems.Count(x => x.IsSelected && x.Question.Type == QuestionType.Coding);
+    public int SelectedClassicCount => AllItems.Count(x => x.IsSelected && x.Question.Type == QuestionType.Classic);
+
+    public string BulkTypePreviewTotalText
+    {
+        get
+        {
+            double mc = Math.Max(0, BulkMcPoints);
+            double coding = Math.Max(0, BulkCodingPoints);
+            double classic = Math.Max(0, BulkClassicPoints);
+            double projected = Math.Round(SelectedMcCount * mc + SelectedCodingCount * coding + SelectedClassicCount * classic, 1);
+            return $"Seçili {SelectedCount} soruya uygulanınca toplam: {projected:0.#} Puan";
+        }
+    }
+
     public ICommand DistributeEqualPointsCommand { get; }
+    public ICommand ScaleToHundredCommand { get; }
+    public ICommand ApplyTypePointsCommand { get; }
+    public ICommand CloseTypeScoringPopupCommand { get; }
     public ICommand SelectFilteredCommand { get; }
     public ICommand ClearSelectionCommand { get; }
     public ICommand ClearSearchCommand { get; }
@@ -322,6 +381,9 @@ public sealed class QuestionPickerViewModel : ObservableObject
         }
 
         DistributeEqualPointsCommand = new RelayCommand(DistributeEqualPoints);
+        ScaleToHundredCommand = new RelayCommand(ScaleToHundred);
+        ApplyTypePointsCommand = new RelayCommand(ApplyTypeBasedPoints);
+        CloseTypeScoringPopupCommand = new RelayCommand(() => IsTypeScoringPopupOpen = false);
         SelectFilteredCommand = new RelayCommand(SelectFiltered);
         ClearSelectionCommand = new RelayCommand(ClearSelection);
         ClearSearchCommand = new RelayCommand(() => SearchText = "");
@@ -375,18 +437,118 @@ public sealed class QuestionPickerViewModel : ObservableObject
         OnPropertyChanged(nameof(HasNoFilteredItems));
     }
 
+    /// <summary>
+    /// Seçili soru sayısı kaç olursa olsun toplam puanı tam 100 yapar:
+    /// tam bölünmeyen durumlarda kalan puanı ilk sorulara 1'er puan ekleyerek dağıtır.
+    /// </summary>
     private void DistributeEqualPoints()
     {
         var selected = AllItems.Where(i => i.IsSelected).ToList();
         if (selected.Count == 0)
             return;
 
-        double each = Math.Round(100.0 / selected.Count, 1);
-        for (int i = 0; i < selected.Count - 1; i++)
-            selected[i].Points = each;
+        int count = selected.Count;
+        if (count <= 100)
+        {
+            int basePoints = 100 / count;
+            int remainder = 100 % count;
+            for (int i = 0; i < count; i++)
+                selected[i].Points = basePoints + (i < remainder ? 1 : 0);
+        }
+        else
+        {
+            // 100'den fazla soru seçildiyse her soruya >0 puan düşmesi için 0.1 hassasiyette dağıt
+            int baseTenths = 1000 / count;
+            int remTenths = 1000 % count;
+            for (int i = 0; i < count; i++)
+                selected[i].Points = Math.Round((baseTenths + (i < remTenths ? 1 : 0)) / 10.0, 1);
+        }
 
-        double assignedSoFar = each * (selected.Count - 1);
-        selected[^1].Points = Math.Round(100.0 - assignedSoFar, 1);
+        NotifySummaryProperties();
+    }
+
+    /// <summary>
+    /// Mevcut soru puanlarının oranlarını koruyarak toplamı tam 100 puana ölçekler (En Büyük Kalan yöntemi).
+    /// </summary>
+    private void ScaleToHundred()
+    {
+        var selected = AllItems.Where(i => i.IsSelected).ToList();
+        if (selected.Count == 0)
+            return;
+
+        double currentTotal = selected.Sum(i => Math.Max(0, i.Points));
+        if (currentTotal <= 0)
+        {
+            DistributeEqualPoints();
+            return;
+        }
+
+        int count = selected.Count;
+        int[] tenths = new int[count];
+        double[] remainders = new double[count];
+        int sumTenths = 0;
+
+        for (int i = 0; i < count; i++)
+        {
+            double rawTenths = (Math.Max(0, selected[i].Points) / currentTotal) * 1000.0;
+            int floored = (int)Math.Floor(rawTenths);
+            if (selected[i].Points > 0 && floored == 0)
+                floored = 1;
+
+            tenths[i] = floored;
+            remainders[i] = rawTenths - floored;
+            sumTenths += floored;
+        }
+
+        int diff = 1000 - sumTenths;
+        if (diff > 0)
+        {
+            var order = Enumerable.Range(0, count)
+                .OrderByDescending(i => remainders[i])
+                .ThenBy(i => i)
+                .ToList();
+            for (int k = 0; k < diff; k++)
+                tenths[order[k % count]]++;
+        }
+        else if (diff < 0)
+        {
+            int excess = -diff;
+            var order = Enumerable.Range(0, count)
+                .OrderByDescending(i => tenths[i])
+                .ThenBy(i => remainders[i])
+                .ToList();
+            for (int k = 0; k < excess; k++)
+            {
+                int idx = order[k % count];
+                if (tenths[idx] > 1)
+                    tenths[idx]--;
+            }
+        }
+
+        for (int i = 0; i < count; i++)
+            selected[i].Points = Math.Round(tenths[i] / 10.0, 1);
+
+        NotifySummaryProperties();
+    }
+
+    /// <summary>Seçili tüm soruların puanını soru türüne (Çoktan Seçmeli, Kodlama, Klasik) göre toplu günceller.</summary>
+    private void ApplyTypeBasedPoints()
+    {
+        foreach (var item in AllItems.Where(i => i.IsSelected))
+        {
+            double target = item.Question.Type switch
+            {
+                QuestionType.MultipleChoice => BulkMcPoints,
+                QuestionType.Coding => BulkCodingPoints,
+                QuestionType.Classic => BulkClassicPoints,
+                _ => item.Points
+            };
+
+            if (target > 0)
+                item.Points = Math.Round(target, 1);
+        }
+
+        IsTypeScoringPopupOpen = false;
         NotifySummaryProperties();
     }
 
@@ -412,11 +574,15 @@ public sealed class QuestionPickerViewModel : ObservableObject
     private void NotifySummaryProperties()
     {
         OnPropertyChanged(nameof(SelectedCount));
+        OnPropertyChanged(nameof(SelectedMcCount));
+        OnPropertyChanged(nameof(SelectedCodingCount));
+        OnPropertyChanged(nameof(SelectedClassicCount));
         OnPropertyChanged(nameof(TotalSelectedPoints));
         OnPropertyChanged(nameof(LiveCounterText));
         OnPropertyChanged(nameof(ConfirmButtonText));
         OnPropertyChanged(nameof(PointsStatusText));
         OnPropertyChanged(nameof(PointsStatusBackground));
         OnPropertyChanged(nameof(PointsStatusForeground));
+        OnPropertyChanged(nameof(BulkTypePreviewTotalText));
     }
 }
