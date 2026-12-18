@@ -504,41 +504,90 @@
                             </Border>
                         </Grid>
 
-                        <!-- 4. Soru seçimi -->
-                        <DockPanel Margin="2,0,0,8">
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                <Button Content="Eşit Puanla" Command="{Binding DistributeEqualPointsCommand}" Style="{StaticResource NeuButtonStyle}" Padding="10,5" Margin="0,0,6,0" FontSize="11.5" Foreground="#1D4ED8" ToolTip="Seçili sorulara toplam 100 puanı eşit dağıtır"/>
-                                <Button Content="Tümünü Seç" Command="{Binding SelectAllQuestionsCommand}" Style="{StaticResource NeuButtonStyle}" Padding="10,5" Margin="0,0,6,0" FontSize="11.5" ToolTip="Listede görünen tüm soruları seçer"/>
-                                <Button Content="Seçimi Temizle" Command="{Binding DeselectAllQuestionsCommand}" Style="{StaticResource NeuButtonStyle}" Padding="10,5" Margin="0" FontSize="11.5"/>
-                            </StackPanel>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="📝 Sınav Soruları" FontSize="13" FontWeight="Bold" Foreground="#0F172A"/>
-                                <TextBlock Text="{Binding SelectedCountSummary}" FontWeight="Bold" FontSize="11.5" Foreground="#0F766E" Margin="0,1,0,0"/>
-                            </StackPanel>
-                        </DockPanel>
+                        <!-- 4. Soru seçimi özet kartı -->
+                        <Border Background="#F1F5F9"
+                                BorderBrush="#FFFFFF"
+                                BorderThickness="1"
+                                CornerRadius="14"
+                                Padding="14,12">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,10">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="Eşit Puanla"
+                                                Command="{Binding DistributeEqualPointsCommand}"
+                                                Visibility="{Binding HasSelectedQuestions, Converter={StaticResource BoolToVis}}"
+                                                Style="{StaticResource NeuButtonStyle}"
+                                                Padding="10,7"
+                                                Margin="0,0,8,0"
+                                                FontSize="11.5"
+                                                Foreground="#1D4ED8"
+                                                ToolTip="Seçili sorulara toplam 100 puanı eşit dağıtır"/>
+                                        <Button Content="{Binding OpenQuestionPickerButtonText}"
+                                                Command="{Binding OpenQuestionPickerCommand}"
+                                                Style="{StaticResource TealButtonStyle}"
+                                                Padding="14,8"
+                                                FontSize="12.5"
+                                                ToolTip="Geniş soru seçici penceresini açarak soruları önizleyin ve seçin"/>
+                                    </StackPanel>
 
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="170"/>
-                                <ColumnDefinition Width="8"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <ComboBox Grid.Column="0"
-                                      ItemsSource="{Binding QuestionFilterTypes}"
-                                      SelectedItem="{Binding SelectedQuestionFilterType, Mode=TwoWay}"
-                                      Style="{StaticResource NeuComboBoxStyle}"
-                                      Height="34"
-                                      FontSize="12"
-                                      FontWeight="SemiBold"
-                                      ToolTip="Soru listesini türüne göre filtrele (seçili sorular korunur)"/>
-                            <TextBox Grid.Column="2"
-                                     Text="{Binding QuestionSearchText, UpdateSourceTrigger=PropertyChanged}"
-                                     Style="{StaticResource NeuTextBoxStyle}"
-                                     Height="34"
-                                     FontSize="12"
-                                     Margin="0"
-                                     ToolTip="Soru metni, kategori veya tür içinde ara..."/>
-                        </Grid>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="📝 Sınav Soruları" FontSize="13.5" FontWeight="Bold" Foreground="#0F172A"/>
+                                        <TextBlock Text="Geniş pencereden arayın, önizleyin ve puanlayın"
+                                                   FontSize="11"
+                                                   Foreground="#64748B"
+                                                   Margin="0,1,0,0"/>
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <!-- Toplam Puan & Tür Dağılımı Rozetleri -->
+                                <WrapPanel Orientation="Horizontal">
+                                    <Border Background="{Binding TotalPointsBadgeBackground}"
+                                            BorderBrush="{Binding TotalPointsBadgeBorder}"
+                                            BorderThickness="1"
+                                            CornerRadius="8"
+                                            Padding="10,4"
+                                            Margin="0,0,8,4">
+                                        <TextBlock Text="{Binding TotalPointsBadgeText}"
+                                                   Foreground="{Binding TotalPointsBadgeForeground}"
+                                                   FontSize="11.5"
+                                                   FontWeight="Bold"/>
+                                    </Border>
+
+                                    <Border Background="#DBEAFE"
+                                            CornerRadius="8"
+                                            Padding="9,4"
+                                            Margin="0,0,6,4"
+                                            Visibility="{Binding HasSelectedMc, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="{Binding SelectedMcCount, StringFormat='Çoktan Seçmeli: {0}'}"
+                                                   Foreground="#1D4ED8"
+                                                   FontSize="11"
+                                                   FontWeight="Bold"/>
+                                    </Border>
+
+                                    <Border Background="#DCFCE7"
+                                            CornerRadius="8"
+                                            Padding="9,4"
+                                            Margin="0,0,6,4"
+                                            Visibility="{Binding HasSelectedCoding, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="{Binding SelectedCodingCount, StringFormat='Kodlama: {0}'}"
+                                                   Foreground="#15803D"
+                                                   FontSize="11"
+                                                   FontWeight="Bold"/>
+                                    </Border>
+
+                                    <Border Background="#FEF3C7"
+                                            CornerRadius="8"
+                                            Padding="9,4"
+                                            Margin="0,0,6,4"
+                                            Visibility="{Binding HasSelectedClassic, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="{Binding SelectedClassicCount, StringFormat='Klasik: {0}'}"
+                                                   Foreground="#B45309"
+                                                   FontSize="11"
+                                                   FontWeight="Bold"/>
+                                    </Border>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
 
                     <Button DockPanel.Dock="Bottom"
@@ -548,6 +597,7 @@
                             Height="44"
                             Margin="0,12,0,0"/>
 
+                    <!-- Seçilen Soruların Kısa, Kaydırılabilir Özet Listesi -->
                     <Border CornerRadius="12"
                             Background="{StaticResource InsetBackgroundBrush}"
                             BorderBrush="#F8FAFC"
@@ -555,81 +605,121 @@
                         <Border CornerRadius="12"
                                 BorderBrush="#B8C4D4"
                                 BorderThickness="1,1,0,0"
-                                Padding="6">
-                            <ListBox ItemsSource="{Binding FilteredChoices}" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                                <ListBox.ItemContainerStyle>
-                                    <Style TargetType="ListBoxItem">
-                                        <Setter Property="Padding" Value="6,6"/>
-                                        <Setter Property="BorderThickness" Value="0,0,0,1"/>
-                                        <Setter Property="BorderBrush" Value="#CBD5E1"/>
-                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                                    </Style>
-                                </ListBox.ItemContainerStyle>
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="76"/>
-                                            </Grid.ColumnDefinitions>
+                                Padding="8">
+                            <Grid>
+                                <!-- Boş Durum -->
+                                <StackPanel HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            Margin="12"
+                                            Visibility="{Binding HasNoSelectedQuestions, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="📋" FontSize="24" HorizontalAlignment="Center" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Henüz soru seçilmedi"
+                                               FontSize="13"
+                                               FontWeight="Bold"
+                                               Foreground="#334155"
+                                               HorizontalAlignment="Center"/>
+                                    <TextBlock Text="Yukarıdaki 'Soru Seç / Düzenle' butonuyla geniş soru seçiciyi açarak soru ekleyebilirsiniz."
+                                               FontSize="11.5"
+                                               Foreground="#64748B"
+                                               TextWrapping="Wrap"
+                                               TextAlignment="Center"
+                                               Margin="0,3,0,0"/>
+                                </StackPanel>
 
-                                            <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" VerticalContentAlignment="Top" Margin="2">
-                                                <StackPanel Margin="6,0,6,0">
-                                                    <WrapPanel Orientation="Horizontal">
-                                                        <Border CornerRadius="4" Padding="6,2" Margin="0,0,6,2" VerticalAlignment="Center">
-                                                            <Border.Style>
-                                                                <Style TargetType="Border">
-                                                                    <Setter Property="Background" Value="#DBEAFE"/>
-                                                                    <Style.Triggers>
-                                                                        <DataTrigger Binding="{Binding Question.Type}" Value="Classic">
-                                                                            <Setter Property="Background" Value="#FEF3C7"/>
-                                                                        </DataTrigger>
-                                                                        <DataTrigger Binding="{Binding Question.Type}" Value="Coding">
-                                                                            <Setter Property="Background" Value="#DCFCE7"/>
-                                                                        </DataTrigger>
-                                                                    </Style.Triggers>
-                                                                </Style>
-                                                            </Border.Style>
-                                                            <TextBlock Text="{Binding Question.Type, Converter={StaticResource QuestionTypeToTurkishConverter}}" FontSize="10.5" FontWeight="Bold">
-                                                                <TextBlock.Style>
-                                                                    <Style TargetType="TextBlock">
-                                                                        <Setter Property="Foreground" Value="#1D4ED8"/>
-                                                                        <Style.Triggers>
-                                                                            <DataTrigger Binding="{Binding Question.Type}" Value="Classic">
-                                                                                <Setter Property="Foreground" Value="#B45309"/>
-                                                                            </DataTrigger>
-                                                                            <DataTrigger Binding="{Binding Question.Type}" Value="Coding">
-                                                                                <Setter Property="Foreground" Value="#15803D"/>
-                                                                            </DataTrigger>
-                                                                        </Style.Triggers>
-                                                                    </Style>
-                                                                </TextBlock.Style>
-                                                            </TextBlock>
-                                                        </Border>
-                                                        <Border Background="#EDE9FE" CornerRadius="4" Padding="6,2" Margin="0,0,4,2" VerticalAlignment="Center">
-                                                            <TextBlock Text="{Binding Question.Category, StringFormat='📂 {0}'}" Foreground="#6D28D9" FontSize="10.5" FontWeight="Bold"/>
-                                                        </Border>
-                                                    </WrapPanel>
-                                                    <TextBlock Text="{Binding Question.Text}" TextWrapping="Wrap" FontSize="12.5" Foreground="#1E293B" Margin="0,3,0,0"/>
-                                                </StackPanel>
-                                            </CheckBox>
+                                <!-- Seçili Sorular Listesi -->
+                                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                              Visibility="{Binding HasSelectedQuestions, Converter={StaticResource BoolToVis}}">
+                                    <ItemsControl ItemsSource="{Binding SelectedChoices}"
+                                                  Tag="{Binding}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="#F8FAFC"
+                                                        BorderBrush="#E2E8F0"
+                                                        BorderThickness="1"
+                                                        CornerRadius="10"
+                                                        Padding="10,7"
+                                                        Margin="0,0,0,6">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
 
-                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="4,0,0,0">
-                                                <TextBlock Text="Puan" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,0,0,2"/>
-                                                <TextBox Text="{Binding Points, UpdateSourceTrigger=PropertyChanged}"
-                                                         IsEnabled="{Binding IsSelected}"
-                                                         Style="{StaticResource NeuTextBoxStyle}"
-                                                         Height="28"
-                                                         Padding="4,2"
-                                                         Margin="0"
-                                                         HorizontalContentAlignment="Center"
-                                                         FontSize="11.5"
-                                                         ToolTip="Bu sorunun sınavdaki puan ağırlığı"/>
-                                            </StackPanel>
-                                        </Grid>
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
-                            </ListBox>
+                                                        <Border Grid.Column="0"
+                                                                Background="{Binding TypeBadgeBackground}"
+                                                                CornerRadius="5"
+                                                                Padding="6,2"
+                                                                Margin="0,0,8,0"
+                                                                VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding TypeLabel}"
+                                                                       Foreground="{Binding TypeBadgeForeground}"
+                                                                       FontSize="10.5"
+                                                                       FontWeight="Bold"/>
+                                                        </Border>
+
+                                                        <TextBlock Grid.Column="1"
+                                                                   Text="{Binding ShortTitle}"
+                                                                   FontSize="12.5"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="#1E293B"
+                                                                   TextTrimming="CharacterEllipsis"
+                                                                   VerticalAlignment="Center"
+                                                                   ToolTip="{Binding Question.Text}"/>
+
+                                                        <Border Grid.Column="2"
+                                                                Background="#E2E8F0"
+                                                                CornerRadius="6"
+                                                                Padding="7,2"
+                                                                Margin="8,0,6,0"
+                                                                VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding PointsText}"
+                                                                       FontSize="11"
+                                                                       FontWeight="Bold"
+                                                                       Foreground="#334155"/>
+                                                        </Border>
+
+                                                        <Button Grid.Column="3"
+                                                                Content="×"
+                                                                Command="{Binding DataContext.RemoveSelectedQuestionCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                                CommandParameter="{Binding}"
+                                                                Width="24"
+                                                                Height="24"
+                                                                Padding="0"
+                                                                FontSize="14"
+                                                                FontWeight="Bold"
+                                                                Foreground="#B91C1C"
+                                                                Background="#FEE2E2"
+                                                                BorderBrush="#FECACA"
+                                                                BorderThickness="1"
+                                                                Cursor="Hand"
+                                                                VerticalAlignment="Center"
+                                                                ToolTip="Bu soruyu sınavdan çıkar">
+                                                            <Button.Template>
+                                                                <ControlTemplate TargetType="Button">
+                                                                    <Border x:Name="RemoveBg"
+                                                                            Background="{TemplateBinding Background}"
+                                                                            BorderBrush="{TemplateBinding BorderBrush}"
+                                                                            BorderThickness="{TemplateBinding BorderThickness}"
+                                                                            CornerRadius="6">
+                                                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-1,0,0"/>
+                                                                    </Border>
+                                                                    <ControlTemplate.Triggers>
+                                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                                            <Setter TargetName="RemoveBg" Property="Background" Value="#FECACA"/>
+                                                                        </Trigger>
+                                                                    </ControlTemplate.Triggers>
+                                                                </ControlTemplate>
+                                                            </Button.Template>
+                                                        </Button>
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </Grid>
                         </Border>
                     </Border>
                 </DockPanel>
