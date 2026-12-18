@@ -53,7 +53,7 @@ public sealed class SubmissionVerifier
 
     public void Enqueue(Submission submission)
     {
-        if (submission.Answers.Any(a => !string.IsNullOrWhiteSpace(a.Code) || a.Evaluation != null))
+        if (submission.Answers.Any(a => !ScoringService.IsBlankCodingAnswer(null, a.Code) || a.Evaluation != null))
             _queue.Writer.TryWrite(submission.Id);
     }
 
@@ -96,12 +96,12 @@ public sealed class SubmissionVerifier
             if (question is not { Type: QuestionType.Coding })
                 continue;
 
-            // Boş kod + sahte Evaluation bypass'ını kapat: kod boşsa gelen Evaluation sıfırlanır ve 0 puan yazılır
-            if (string.IsNullOrWhiteSpace(answer.Code))
+            // Boş veya yalnızca başlangıç şablonu olan kodları derlemeye sokma: 0 puan ve "Boş Bırakıldı" olarak işaretle
+            if (ScoringService.IsBlankCodingAnswer(question, answer.Code))
             {
                 if (answer.Evaluation != null)
                 {
-                    var zeroEval = new EvaluationResult
+                    var blankEval = new EvaluationResult
                     {
                         Compiled = false,
                         PassedTests = 0,
@@ -109,10 +109,10 @@ public sealed class SubmissionVerifier
                         Complexity = new ComplexityResult { Time = "?", Space = "?" },
                         PeakMemory = null,
                         RunTimeMs = null,
-                        CompilerOutput = "Boş kod gönderildiği için değerlendirme sıfırlandı (0 puan)."
+                        CompilerOutput = "Boş Bırakıldı"
                     };
-                    answer.Evaluation = zeroEval;
-                    _submissions.UpdateCodeEvaluation(submissionId, question.Id, zeroEval);
+                    answer.Evaluation = blankEval;
+                    _submissions.UpdateCodeEvaluation(submissionId, question.Id, blankEval);
                     verified++;
                     changed++;
                 }

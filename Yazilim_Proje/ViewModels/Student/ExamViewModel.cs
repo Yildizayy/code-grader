@@ -35,7 +35,7 @@ public class OptionWrapper : ObservableObject
 /// </summary>
 public class QuestionAnswerViewModel : ObservableObject
 {
-    public const string DefaultStarterCode = "#include <stdio.h>\n\nint main() {\n    \n    return 0;\n}\n";
+    public const string DefaultStarterCode = Question.DefaultStarterCode;
 
     public Question Question { get; }
 
@@ -102,6 +102,9 @@ public class QuestionAnswerViewModel : ObservableObject
                 _isEvaluationDirty = true;
                 OnPropertyChanged(nameof(IsAnswered));
                 OnPropertyChanged(nameof(IsSkippedEmpty));
+                OnPropertyChanged(nameof(CompileStatusText));
+                OnPropertyChanged(nameof(CompileStatusBackground));
+                OnPropertyChanged(nameof(CompileStatusForeground));
             }
         }
     }
@@ -131,20 +134,11 @@ public class QuestionAnswerViewModel : ObservableObject
         get
         {
             if (IsMultipleChoice) return SelectedOptionIndex >= 0;
-            if (IsCoding)
-            {
-                if (string.IsNullOrWhiteSpace(Code))
-                    return false;
-
-                return !Question.ProvideStarterCode ||
-                       NormalizeCode(Code) != NormalizeCode(DefaultStarterCode);
-            }
+            if (IsCoding) return !ScoringService.IsBlankCodingAnswer(Question, Code);
             if (IsClassic) return !string.IsNullOrWhiteSpace(Text);
             return false;
         }
     }
-
-    private static string NormalizeCode(string s) => s.Replace("\r\n", "\n").Trim();
 
     public bool IsSkippedEmpty => IsVisited && !IsAnswered;
 
@@ -154,30 +148,38 @@ public class QuestionAnswerViewModel : ObservableObject
     public EvaluationResult? Evaluation { get; private set; }
     public ICommand RunCommand { get; }
 
+    private bool IsBlankCode => IsCoding && ScoringService.IsBlankCodingAnswer(Question, Code);
+
     // Kapsamlı değerlendirme raporu özet özellikleri
     public string CompileStatusText => IsRunning
         ? "⏳ Derleniyor..."
-        : Evaluation == null
-            ? "Henüz Çalıştırılmadı"
-            : Evaluation.Compiled
-                ? "✓ Derleme Başarılı"
-                : "✗ Derleme Hatası";
+        : IsBlankCode
+            ? "Boş Bırakıldı"
+            : Evaluation == null
+                ? "Henüz Çalıştırılmadı"
+                : Evaluation.Compiled
+                    ? "✓ Derleme Başarılı"
+                    : "✗ Derleme Hatası";
 
     public string CompileStatusBackground => IsRunning
         ? "#1E3A5F"
-        : Evaluation == null
-            ? "#1E293B"
-            : Evaluation.Compiled
-                ? "#14532D"
-                : "#7F1D1D";
+        : IsBlankCode
+            ? "#334155"
+            : Evaluation == null
+                ? "#1E293B"
+                : Evaluation.Compiled
+                    ? "#14532D"
+                    : "#7F1D1D";
 
     public string CompileStatusForeground => IsRunning
         ? "#38BDF8"
-        : Evaluation == null
-            ? "#94A3B8"
-            : Evaluation.Compiled
-                ? "#4ADE80"
-                : "#FCA5A5";
+        : IsBlankCode
+            ? "#CBD5E1"
+            : Evaluation == null
+                ? "#94A3B8"
+                : Evaluation.Compiled
+                    ? "#4ADE80"
+                    : "#FCA5A5";
 
     public string TestScoreText
     {
@@ -279,7 +281,7 @@ public class QuestionAnswerViewModel : ObservableObject
     /// </summary>
     public void ClearStaleEvaluationIfUnanswered()
     {
-        if (IsCoding && !IsAnswered && _isEvaluationDirty)
+        if (IsCoding && !IsAnswered)
         {
             Evaluation = null;
             _isEvaluationDirty = false;
@@ -316,11 +318,11 @@ public class QuestionAnswerViewModel : ObservableObject
 
     private async Task EvaluateCoreAsync(bool notifyServer)
     {
-        if (string.IsNullOrWhiteSpace(Code))
+        if (ScoringService.IsBlankCodingAnswer(Question, Code))
         {
             Evaluation = null;
             _isEvaluationDirty = false;
-            Output = "Lütfen önce çalıştırılacak C kodunu giriniz.";
+            Output = "Boş Bırakıldı: Çalıştırmak için başlangıç şablonu içine kodunuzu yazınız.";
             NotifyEvaluationPropertiesChanged();
             return;
         }
@@ -392,7 +394,7 @@ public class QuestionAnswerViewModel : ObservableObject
         SelectedOptionIndex = SelectedOptionIndex,
         Text = Text,
         Code = Code,
-        Evaluation = Evaluation
+        Evaluation = IsBlankCode ? null : Evaluation
     };
 }
 
