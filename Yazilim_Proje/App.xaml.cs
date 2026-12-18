@@ -1,4 +1,5 @@
 using System.Windows;
+using ProgLab.Core;
 using ProgLab.Services;
 using ProgLab.ViewModels;
 using ProgLab.Views;
@@ -15,6 +16,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        try { ExamKioskGuard.DisableAll(); } catch { }
         try { AppServices.TcpClient.Disconnect(); } catch { }
         try { AppServices.TcpServer.Stop(); } catch { }
         base.OnExit(e);

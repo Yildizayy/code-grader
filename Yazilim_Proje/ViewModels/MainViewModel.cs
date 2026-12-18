@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Input;
 using ProgLab.Core;
@@ -24,7 +25,38 @@ public class MainViewModel : ObservableObject
     public string RoleLabel => User.Role == UserRole.Student ? "Öğrenci" : User.IsAdmin ? "Yönetici" : "Eğitmen";
     public string Header => $"{User.FullName} ({RoleLabel})";
     public ObservableCollection<NavItem> Menu { get; } = new();
-    public ObservableObject? Current { get => _current; set => Set(ref _current, value); }
+    public ObservableObject? Current
+    {
+        get => _current;
+        set
+        {
+            if (ReferenceEquals(_current, value))
+                return;
+
+            if (_current is ExamViewModel oldExam)
+                oldExam.PropertyChanged -= OnExamPropertyChanged;
+
+            if (Set(ref _current, value))
+            {
+                if (_current is ExamViewModel newExam)
+                    newExam.PropertyChanged += OnExamPropertyChanged;
+
+                OnPropertyChanged(nameof(IsExamLockActive));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Yalnızca öğrenci aktif bir sınav çözerken true olur; eğitmen ve yönetici oturumlarında daima false'tur.
+    /// </summary>
+    public bool IsExamLockActive => User.Role == UserRole.Student && Current is ExamViewModel { IsInProgress: true };
+
+    private void OnExamPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ExamViewModel.IsInProgress))
+            OnPropertyChanged(nameof(IsExamLockActive));
+    }
+
     public ICommand LogoutCommand { get; }
 
     private bool _isSidebarCollapsed;
@@ -159,13 +191,39 @@ public class MainViewModel : ObservableObject
             if (!IsBlockedByExam()) Navigate(factory());
         }) });
 
+    private static MessageBoxResult ShowMessage(
+        string message,
+        string caption,
+        MessageBoxButton button,
+        MessageBoxImage icon,
+        MessageBoxResult defaultResult = MessageBoxResult.None)
+    {
+        Window? owner = null;
+        if (Application.Current != null)
+        {
+            foreach (Window w in Application.Current.Windows)
+            {
+                if (w.IsVisible && w.IsActive)
+                {
+                    owner = w;
+                    break;
+                }
+            }
+            owner ??= Application.Current.MainWindow is { IsVisible: true } main ? main : null;
+        }
+
+        return owner != null
+            ? MessageBox.Show(owner, message, caption, button, icon, defaultResult)
+            : MessageBox.Show(message, caption, button, icon, defaultResult);
+    }
+
     /// <summary>Teslim edilmemiş sınav varken ekrandan çıkmak cevapları siler; önce teslim istenir.</summary>
     private bool IsBlockedByExam()
     {
         if (Current is not ExamViewModel { IsInProgress: true })
             return false;
 
-        MessageBox.Show(
+        ShowMessage(
             "Sınavınız devam ediyor. Bu ekrandan ayrılırsanız cevaplarınız kaybolur.\n\n" +
             "Çıkmak için önce 'Sınavı Bitir ve Gönder' butonuyla sınavınızı teslim edin.",
             "Sınav Devam Ediyor", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -175,7 +233,7 @@ public class MainViewModel : ObservableObject
     private static bool ConfirmPendingLoss()
     {
         int pending = AppServices.TcpClient.PendingSubmissionCount;
-        return pending == 0 || MessageBox.Show(
+        return pending == 0 || ShowMessage(
             $"Eğitmen sunucusuna henüz iletilememiş {pending} sınav gönderiminiz var. Şimdi çıkarsanız eğitmene ULAŞMAZ.\n\nYine de çıkmak istiyor musunuz?",
             "Gönderim Bekliyor", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
     }
@@ -185,7 +243,7 @@ public class MainViewModel : ObservableObject
     {
         if (Current is ExamViewModel { IsInProgress: true })
         {
-            return MessageBox.Show(
+            return ShowMessage(
                 "Sınavınız devam ediyor ve henüz teslim edilmedi. Pencereyi kapatırsanız cevaplarınız KAYBOLUR.\n\nYine de kapatmak istiyor musunuz?",
                 "Sınav Devam Ediyor", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
         }
