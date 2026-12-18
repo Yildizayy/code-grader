@@ -770,7 +770,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
             // boş kod + sahte Evaluation bypass'ını kapatmak için başlangıçta temizlenir.
             ans.Evaluation = null;
 
-            if (!string.IsNullOrWhiteSpace(ans.Code))
+            if (!ScoringService.IsBlankCodingAnswer(null, ans.Code))
             {
                 codingAnswerCount++;
                 if (hadClientEvaluation)
@@ -810,7 +810,7 @@ public class TcpNetworkServer : INetworkServer, IDisposable
                         else if (dbQ.Type == QuestionType.Coding)
                         {
                             if (matchingAns != null &&
-                                !string.IsNullOrWhiteSpace(matchingAns.Code) &&
+                                !ScoringService.IsBlankCodingAnswer(dbQ, matchingAns.Code) &&
                                 (exam.AutoEvaluateOnSubmit || clientSubmittedEvalQuestionIds.Contains(qId)))
                             {
                                 // Eğitmen bilgisayarında doğrulanana kadar 0 puanlı "doğrulanmadı" yer tutucusu

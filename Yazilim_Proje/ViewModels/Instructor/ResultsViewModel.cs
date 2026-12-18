@@ -516,13 +516,13 @@ public class ResultsViewModel : ObservableObject, IDisposable
             }
             else if (q.Type == QuestionType.Coding)
             {
-                string studentCode = a != null && !string.IsNullOrWhiteSpace(a.Code)
-                    ? a.Code.Trim()
-                    : "Kod Yazılmadı";
-                bool isEmpty = a == null || string.IsNullOrWhiteSpace(a.Code);
+                bool isEmpty = a == null || ScoringService.IsBlankCodingAnswer(q, a.Code);
+                string studentCode = !isEmpty
+                    ? a!.Code.Trim()
+                    : "Boş Bırakıldı";
 
                 string evalSummary = "";
-                if (a?.Evaluation != null)
+                if (!isEmpty && a?.Evaluation != null)
                 {
                     var ev = a.Evaluation;
                     string complexityPart = $"Zaman: {ev.Complexity?.Time ?? "?"}, Bellek: {ev.Complexity?.Space ?? "?"}";
@@ -537,16 +537,17 @@ public class ResultsViewModel : ObservableObject, IDisposable
                 string statusText;
                 string statusBg;
                 string statusFg;
-                bool hasCompileError = a?.Evaluation is { Compiled: false } ||
-                                       (a?.Evaluation == null &&
-                                        !string.IsNullOrWhiteSpace(evalSummary) &&
-                                        evalSummary.Contains("Derleme Hatası", StringComparison.OrdinalIgnoreCase));
+                bool hasCompileError = !isEmpty &&
+                                       (a?.Evaluation is { Compiled: false } ||
+                                        (a?.Evaluation == null &&
+                                         !string.IsNullOrWhiteSpace(evalSummary) &&
+                                         evalSummary.Contains("Derleme Hatası", StringComparison.OrdinalIgnoreCase)));
 
                 if (isEmpty)
                 {
-                    statusText = "— Boş";
-                    statusBg = "#FFFEF3C7";
-                    statusFg = "#FFB45309";
+                    statusText = "Boş Bırakıldı";
+                    statusBg = "#FFE2E8F0";
+                    statusFg = "#FF475569";
                 }
                 else if (a?.Evaluation is { Compiled: true })
                 {

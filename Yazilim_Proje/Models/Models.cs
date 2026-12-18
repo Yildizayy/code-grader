@@ -42,12 +42,18 @@ public class Question
     // Klasik sorular için beklenen metin, kodlama soruları için referans çözüm kodu
     public string AnswerKey { get; set; } = "";
 
+    public const string DefaultStarterCode = "#include <stdio.h>\n\nint main() {\n    \n    return 0;\n}\n";
+
     // Kodlama sorusu test senaryoları ve beklenen karmaşıklık sınırları
     public List<TestCase> TestCases { get; set; } = new();
     public string ExpectedTimeComplexity { get; set; } = "";   // Örn. "O(n log n)"
     public string ExpectedSpaceComplexity { get; set; } = "";  // Örn. "O(n)"
     public bool ProvideStarterCode { get; set; } = true;
     public int? CreatedBy { get; set; }
+
+    /// <summary>Kodlama sorusunun başlangıç şablonu (ProvideStarterCode kapalıysa boş dize).</summary>
+    [JsonIgnore]
+    public string StarterCode => ProvideStarterCode ? DefaultStarterCode : string.Empty;
 
     /// <summary>Soru havuzunda mı? Havuzdaki soruyu tüm eğitmenler görür ve sınavlarında kullanabilir; yalnızca ekleyen düzenler.</summary>
     public bool IsShared { get; set; }

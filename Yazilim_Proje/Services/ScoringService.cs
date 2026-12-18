@@ -115,9 +115,49 @@ public class ScoringService : IScoringService
             QuestionType.Classic => CalculateClassicScoreStatic(
                 answer.Text,
                 !string.IsNullOrWhiteSpace(question.AnswerKey) ? question.AnswerKey : (answer.AnswerKey ?? "")),
-            QuestionType.Coding => CalculateCodingScore(question, answer.Evaluation, ResolveWeights(weights)),
+            QuestionType.Coding => IsBlankCodingAnswer(question, answer.Code)
+                ? 0.0
+                : CalculateCodingScore(question, answer.Evaluation, ResolveWeights(weights), answer.Code),
             _ => 0.0
         };
+    }
+
+    /// <summary>
+    /// Kod metnini satır sonları ve gereksiz boşluklardan arındırarak şablon karşılaştırmasına hazırlar.
+    /// </summary>
+    public static string NormalizeCodeForBlankCheck(string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+            return string.Empty;
+
+        var lines = code.Replace("\r\n", "\n", StringComparison.Ordinal)
+                        .Replace('\r', '\n')
+                        .Split('\n');
+        var nonEmpty = lines.Select(l => l.Trim()).Where(l => l.Length > 0);
+        return string.Join("\n", nonEmpty);
+    }
+
+    /// <summary>
+    /// Öğrenci kodu tamamen boşsa veya sorunun başlangıç şablonuyla (<see cref="Question.StarterCode"/> /
+    /// <see cref="Question.DefaultStarterCode"/>) boşluk/satır sonu normalize edildiğinde birebir aynıysa
+    /// <c>true</c> (boş bırakıldı) döndürür.
+    /// </summary>
+    public static bool IsBlankCodingAnswer(Question? question, string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+            return true;
+
+        string normalized = NormalizeCodeForBlankCheck(code);
+        if (normalized.Length == 0)
+            return true;
+
+        if (!string.IsNullOrWhiteSpace(question?.StarterCode) &&
+            string.Equals(normalized, NormalizeCodeForBlankCheck(question.StarterCode), StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return string.Equals(normalized, NormalizeCodeForBlankCheck(Question.DefaultStarterCode), StringComparison.Ordinal);
     }
 
     private static ScoreWeights ResolveWeights(ScoreWeights? weights)
@@ -128,12 +168,21 @@ public class ScoringService : IScoringService
     }
 
     /// <summary>
-    /// Kodlama sorusunda derleme, test başarısı ve zaman/bellek karmaşıklığı bileşenlerinden
-    /// 0.0 - 1.0 aralığında puan oranı hesaplar. Karmaşıklık puanı geçen test oranıyla
-    /// çarpılır: yanlış sonuç üreten kod "hızlı" diye puan alamaz. Test senaryosu yoksa test oranı 0.0 döner.
+    /// Kodlama sorusunda derleme, test başarısı ve zaman/bellek karmaşıklığı ağırlıklarından
+    /// 0.0 - 1.0 aralığında puan oranı hesaplar:
+    /// <c>testRatio * (testWeight / wSum) + timeMatch * (timeWeight / wSum) + spaceMatch * (spaceWeight / wSum)</c>.
+    /// Boş bırakılan veya derlenemeyen kodlar kesinlikle 0.0 alır; dolu ve derlenmiş kodlarda ise
+    /// testlerin tamamı geçmese bile eşleşen zaman/bellek ağırlık puanları doğrudan eklenir.
     /// </summary>
-    public static double CalculateCodingScore(Question question, EvaluationResult? evaluation, ScoreWeights? weights = null)
+    public static double CalculateCodingScore(
+        Question question,
+        EvaluationResult? evaluation,
+        ScoreWeights? weights = null,
+        string? code = null)
     {
+        if (code != null && IsBlankCodingAnswer(question, code))
+            return 0.0;
+
         if (evaluation is not { Compiled: true })
             return 0.0;
 
@@ -146,15 +195,18 @@ public class ScoringService : IScoringService
         }
 
         int totalTests = evaluation.TotalTests;
-        double tests = totalTests <= 0
+        double testRatio = totalTests <= 0
             ? 0.0
             : Math.Clamp((double)evaluation.PassedTests / totalTests, 0.0, 1.0);
 
-        double time = AreComplexitiesEqual(evaluation.Complexity?.Time, question.ExpectedTimeComplexity) ? 1.0 : 0.0;
-        double space = AreComplexitiesEqual(evaluation.Complexity?.Space, question.ExpectedSpaceComplexity) ? 1.0 : 0.0;
+        double timeMatch = AreComplexitiesEqual(evaluation.Complexity?.Time, question.ExpectedTimeComplexity) ? 1.0 : 0.0;
+        double spaceMatch = AreComplexitiesEqual(evaluation.Complexity?.Space, question.ExpectedSpaceComplexity) ? 1.0 : 0.0;
 
-        double correctness = totalTests <= 0 ? 1.0 : tests;
-        return Math.Clamp((w.TestCases * tests + (w.TimeComplexity * time + w.SpaceComplexity * space) * correctness) / wSum, 0.0, 1.0);
+        double testWeight = w.TestCases / wSum;
+        double timeWeight = w.TimeComplexity / wSum;
+        double spaceWeight = w.SpaceComplexity / wSum;
+
+        return Math.Clamp(testRatio * testWeight + timeMatch * timeWeight + spaceMatch * spaceWeight, 0.0, 1.0);
     }
 
     /// <summary>

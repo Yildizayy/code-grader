@@ -60,10 +60,13 @@ public static class ExamAnalysis
 
             default: // Coding
             {
-                bool empty = a == null || string.IsNullOrWhiteSpace(a.Code);
+                bool empty = a == null || ScoringService.IsBlankCodingAnswer(q, a.Code);
+                if (empty)
+                    return new QuestionOutcome { Question = q, Answer = a, IsEmpty = true, TotalTests = q.TestCases.Count };
+
                 var ev = a?.Evaluation;
                 if (ev == null)
-                    return new QuestionOutcome { Question = q, Answer = a, IsEmpty = empty, TotalTests = q.TestCases.Count };
+                    return new QuestionOutcome { Question = q, Answer = a, IsEmpty = false, TotalTests = q.TestCases.Count };
 
                 string mt = string.IsNullOrWhiteSpace(ev.Complexity?.Time) ? ComplexityClasses.NotMeasured : ev.Complexity!.Time;
                 string ms = string.IsNullOrWhiteSpace(ev.Complexity?.Space) ? ComplexityClasses.NotMeasured : ev.Complexity!.Space;
@@ -74,7 +77,7 @@ public static class ExamAnalysis
                 {
                     Question = q,
                     Answer = a,
-                    IsEmpty = empty,
+                    IsEmpty = false,
                     HasEvaluation = true,
                     Compiled = ev.Compiled,
                     CompilerOutput = ev.CompilerOutput ?? "",
@@ -86,7 +89,7 @@ public static class ExamAnalysis
                     SpaceMatch = sm,
                     PeakMemory = ev.PeakMemory,
                     RunTimeMs = ev.RunTimeMs,
-                    Fraction = ScoringService.CalculateCodingScore(q, ev, w),
+                    Fraction = ScoringService.CalculateCodingScore(q, ev, w, a?.Code),
                     IsCorrect = ev.Compiled && ev.TotalTests > 0 && ev.PassedTests == ev.TotalTests
                 };
             }
