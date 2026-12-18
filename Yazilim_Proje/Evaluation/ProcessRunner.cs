@@ -14,6 +14,8 @@ public sealed class ProcessRunner
 {
     public const int DefaultTimeoutMs = 2000;
     public const int MaxOutputBytes = 1024 * 1024; // 1 MB (sonsuz printf koruması)
+    public const long MaxProcessMemoryBytes = 256L * 1024 * 1024; // 256 MB RAM sınırı (Job Object)
+    public const uint MaxActiveProcesses = 1; // Fork bomb / system() alt süreç engeli
 
     private const int MemoryPollIntervalMs = 5;
     private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
@@ -88,6 +90,9 @@ public sealed class ProcessRunner
                 ErrorDetail = $"Program başlatılırken hata oluştu: {ex.Message}"
             };
         }
+
+        // Öğrenci sürecini Windows Job Object ile sınırla (fork bomb, RAM bombası ve yetim süreç koruması)
+        using var jobSandbox = ProcessJobSandbox.TryCreateAndAssign(process, MaxProcessMemoryBytes, MaxActiveProcesses);
 
         long peakMemoryBytes = SamplePeakMemoryBytes(process);
         int outputLimitExceededFlag = 0;
@@ -618,4 +623,124 @@ public sealed class ProcessRunner
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool QueryProcessCycleTime(nint processHandle, out ulong cycleTime);
+
+    /// <summary>
+    /// Windows Job Object sarmalayıcısı: aktif süreç sayısını (fork bomb engeli),
+    /// bellek kullanımını (RAM bombası engeli) ve kapatma anında tüm alt süreçlerin
+    /// çekirdek düzeyinde sonlandırılmasını (<c>JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE</c>) zorlar.
+    /// </summary>
+    private sealed class ProcessJobSandbox : IDisposable
+    {
+        private const int JobObjectExtendedLimitInformation = 9;
+        private const uint JobObjectLimitActiveProcess = 0x00000008;
+        private const uint JobObjectLimitProcessMemory = 0x00000100;
+        private const uint JobObjectLimitKillOnJobClose = 0x00002000;
+
+        private nint _jobHandle;
+
+        private ProcessJobSandbox(nint jobHandle) => _jobHandle = jobHandle;
+
+        public static ProcessJobSandbox? TryCreateAndAssign(Process process, long processMemoryLimitBytes, uint activeProcessLimit)
+        {
+            if (!OperatingSystem.IsWindows())
+                return null;
+
+            nint job = CreateJobObjectW(0, null);
+            if (job == 0)
+                return null;
+
+            try
+            {
+                var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+                {
+                    BasicLimitInformation = new JOBOBJECT_BASIC_LIMIT_INFORMATION
+                    {
+                        LimitFlags = JobObjectLimitActiveProcess | JobObjectLimitProcessMemory | JobObjectLimitKillOnJobClose,
+                        ActiveProcessLimit = activeProcessLimit
+                    },
+                    ProcessMemoryLimit = (nuint)processMemoryLimitBytes
+                };
+
+                uint length = (uint)Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>();
+                if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, ref info, length))
+                {
+                    CloseHandle(job);
+                    return null;
+                }
+
+                // Süreç çok hızlı bitmişse AssignProcessToJobObject başarısız olabilir; sessizce bırak
+                if (!AssignProcessToJobObject(job, process.Handle))
+                {
+                    CloseHandle(job);
+                    return null;
+                }
+
+                return new ProcessJobSandbox(job);
+            }
+            catch
+            {
+                CloseHandle(job);
+                return null;
+            }
+        }
+
+        public void Dispose()
+        {
+            nint handle = Interlocked.Exchange(ref _jobHandle, 0);
+            if (handle != 0)
+                CloseHandle(handle);
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct JOBOBJECT_BASIC_LIMIT_INFORMATION
+        {
+            public long PerProcessUserTimeLimit;
+            public long PerJobUserTimeLimit;
+            public uint LimitFlags;
+            public nuint MinimumWorkingSetSize;
+            public nuint MaximumWorkingSetSize;
+            public uint ActiveProcessLimit;
+            public nuint Affinity;
+            public uint PriorityClass;
+            public uint SchedulingClass;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct IO_COUNTERS
+        {
+            public ulong ReadOperationCount;
+            public ulong WriteOperationCount;
+            public ulong OtherOperationCount;
+            public ulong ReadTransferCount;
+            public ulong WriteTransferCount;
+            public ulong OtherTransferCount;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        {
+            public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
+            public IO_COUNTERS IoInfo;
+            public nuint ProcessMemoryLimit;
+            public nuint JobMemoryLimit;
+            public nuint PeakProcessMemoryUsed;
+            public nuint PeakJobMemoryUsed;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern nint CreateJobObjectW(nint lpJobAttributes, string? lpName);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetInformationJobObject(
+            nint hJob,
+            int infoType,
+            ref JOBOBJECT_EXTENDED_LIMIT_INFORMATION lpJobObjectInfo,
+            uint cbJobObjectInfoLength);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool AssignProcessToJobObject(nint hJob, nint hProcess);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(nint hObject);
+    }
 }

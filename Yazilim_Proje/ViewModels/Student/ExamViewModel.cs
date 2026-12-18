@@ -836,7 +836,7 @@ public class ExamViewModel : ObservableObject, IDisposable
 
         try
         {
-            if (!AppServices.TcpClient.IsConnected)
+            if (!AppServices.TcpClient.IsConnected || !AppServices.TcpClient.IsSessionAuthenticated)
             {
                 using var reconnectCts = new CancellationTokenSource(2500);
                 try
@@ -846,42 +846,16 @@ public class ExamViewModel : ObservableObject, IDisposable
                 catch { }
             }
 
-            var tcs = new TaskCompletionSource<(SubmissionDeliveryStatus Status, string Reason)>(
-                TaskCreationOptions.RunContinuationsAsynchronously);
-
-            void OnAccepted() => tcs.TrySetResult((SubmissionDeliveryStatus.Accepted, ""));
-            void OnRejected(string reason) => tcs.TrySetResult((SubmissionDeliveryStatus.Rejected, reason ?? "Sınav gönderimi sunucu tarafından reddedildi."));
-
-            AppServices.TcpClient.SubmissionAccepted += OnAccepted;
-            AppServices.TcpClient.SubmissionRejected += OnRejected;
-            try
+            // Sunucudan eşleşen ExamId + VerifiedChecksum içeren CevapAlindi makbuzu gelmeden
+            // "kayıpsız iletildi" denmez; 3.5 sn içinde ACK gelmezse kuyruğa alınır.
+            var (ackStatus, ackReason, _) = await AppServices.TcpClient.SubmitWithAckAsync(submission, ackTimeoutMs: 3500);
+            deliveryStatus = ackStatus switch
             {
-                bool written = await AppServices.TcpClient.SubmitAsync(submission);
-                if (written)
-                {
-                    var completed = await Task.WhenAny(tcs.Task, Task.Delay(3500));
-                    if (completed == tcs.Task)
-                    {
-                        var result = await tcs.Task;
-                        deliveryStatus = result.Status;
-                        rejectionReason = result.Reason;
-                    }
-                    else
-                    {
-                        // TCP yazımı başarılı oldu ancak yanıt gecikti
-                        deliveryStatus = SubmissionDeliveryStatus.Accepted;
-                    }
-                }
-                else
-                {
-                    deliveryStatus = SubmissionDeliveryStatus.QueuedOffline;
-                }
-            }
-            finally
-            {
-                AppServices.TcpClient.SubmissionAccepted -= OnAccepted;
-                AppServices.TcpClient.SubmissionRejected -= OnRejected;
-            }
+                SubmissionAckStatus.Accepted => SubmissionDeliveryStatus.Accepted,
+                SubmissionAckStatus.Rejected => SubmissionDeliveryStatus.Rejected,
+                _ => SubmissionDeliveryStatus.QueuedOffline
+            };
+            rejectionReason = ackReason;
         }
         catch (Exception ex)
         {
@@ -926,7 +900,7 @@ public class ExamViewModel : ObservableObject, IDisposable
             SubmissionDeliveryStatus.Rejected =>
                 $"⛔ Eğitmen Sunucusu (Reddedildi): {rejectionReason}",
             _ =>
-                "📡 Eğitmen Sunucusu: Ağ bağlantısı koptuğu için cevaplarınız kuyruğa alındı; bağlantı sağlandığında otomatik iletilecektir."
+                "📡 Eğitmen Sunucusu: Kuyruğa alındı (yeniden denenecek) — sunucudan teslim onayı (ACK) alınamadığı veya bağlantı koptuğu için cevaplarınız bağlantı sağlandığında otomatik iletilecektir."
         };
 
         string summaryMessage = $"{statusMessage}" +

@@ -284,6 +284,10 @@ public class LoginViewModel : ObservableObject
         _lockoutTimer.Stop();
 
         AppServices.CurrentUser = user;
+        if (user.Role == UserRole.Student)
+            AppServices.TcpClient.SetSessionCredentials(user.Username, password);
+        Password = "";
+        ClearPasswordBoxesRequested?.Invoke();
         string roleLabel = user.Role == UserRole.Instructor ? "Eğitmen" : "Öğrenci";
         AppServices.Logs.Log($"Başarılı giriş ({roleLabel}): {user.Username} - {user.FullName}");
         LoginSucceeded?.Invoke(user);

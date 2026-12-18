@@ -1,6 +1,9 @@
 using System.Collections.Concurrent;
 using System.IO;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using ProgLab.Data;
@@ -17,18 +20,38 @@ public class TcpNetworkClient : INetworkClient, IDisposable
     private const int ReconnectDelayMs = 2000;
     private const int PingIntervalMs = 5000;
     private const int ServerTimeoutMs = 20000; // Sunucudan bu kadar süre ses gelmezse kopmuş say
+    private const int DefaultAckTimeoutMs = 3500;
+    private const int FlushAckTimeoutMs = 5000;
 
     private static readonly string ClientId = Guid.NewGuid().ToString("N");
 
+    private readonly record struct SubmissionAckResult(
+        bool Accepted,
+        bool Rejected,
+        string Reason,
+        SubmissionReceiptDto? Receipt);
+
     private TcpClient? _client;
+    private SslStream? _sslStream;
     private StreamWriter? _writer;
+    private StreamReader? _reader;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly SemaphoreSlim _connectGate = new(1, 1);
+    private readonly SemaphoreSlim _flushLock = new(1, 1);
     private readonly SemaphoreSlim _wakeAutoLoop = new(0, 1);
 
-    // Bağlantı yokken gönderilemeyen cevaplar FIFO sırasıyla burada bekler, bağlantı gelince otomatik yollanır
+    private static readonly string PendingQueueFilePath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "ProgLab",
+        "pending_submissions.json");
+
+    // Bağlantı yokken gönderilemeyen veya ACK alınamayan cevaplar FIFO sırasıyla burada ve diskte bekler
     private readonly List<Submission> _pending = new();
     private readonly object _pendingLock = new();
+    private readonly object _diskQueueLock = new();
+
+    // Eşleşen (ExamId, VerifiedChecksum) CevapAlindi makbuzu bekleyen gönderimler
+    private readonly ConcurrentDictionary<(int ExamId, string Checksum), TaskCompletionSource<SubmissionAckResult>> _ackWaiters = new();
 
     // Sunucudan gelen en güncel sınav süre senkronizasyonları (ExamId -> (Dto, LocalTickMs))
     private readonly ConcurrentDictionary<int, (TimeSyncDto Sync, long ReceivedTickMs)> _latestTimeSyncs = new();
@@ -42,6 +65,34 @@ public class TcpNetworkClient : INetworkClient, IDisposable
     private volatile bool _autoLoopStarted;
     private volatile ClientConnectionState _connectionState = ClientConnectionState.Disconnected;
     private long _lastReceivedTick;
+    private long _outboundSequence;
+    private long _lastReceivedSequence;
+
+    // Aktif oturum kimlik doğrulama bilgileri (yalnızca bellekte tutulur, çıkışta silinir)
+    private string _sessionUsername = "";
+    private string _sessionPassword = "";
+    private volatile string _sessionToken = "";
+    private volatile string _authenticatedUsername = "";
+
+    public TcpNetworkClient()
+    {
+        LoadPendingFromDisk();
+    }
+
+    /// <summary>
+    /// Opsiyonel LAN sertifika sabitleme (thumbprint pinning). Boş bırakılırsa
+    /// <c>CN=ProgLab-Server</c> self-signed sunucu sertifikasına izin verilir.
+    /// </summary>
+    public string? ExpectedServerThumbprint { get; set; }
+
+    public bool IsSessionAuthenticated => _isConnected && !string.IsNullOrEmpty(_sessionToken);
+
+    /// <summary>Öğrenci giriş yaptıktan sonra TLS bağlantısının sunucu doğrulaması için oturum parolasını bellekte saklar.</summary>
+    public void SetSessionCredentials(string username, string password)
+    {
+        _sessionUsername = (username ?? "").Trim();
+        _sessionPassword = password ?? "";
+    }
 
     // NOT: Bu olaylar arka plan thread'inde tetiklenir.
     // WPF'te UI güncellerken Dispatcher.Invoke kullanılmalı.
@@ -158,7 +209,6 @@ public class TcpNetworkClient : INetworkClient, IDisposable
             _ip = cleanHost;
             _port = effectivePort;
             await OpenConnectionAsync(CancellationToken.None).ConfigureAwait(false);
-            await TryFlushPendingSafeAsync().ConfigureAwait(false);
         }
         finally
         {
@@ -173,10 +223,13 @@ public class TcpNetworkClient : INetworkClient, IDisposable
 
     public void ClearPendingSubmissions()
     {
+        List<Submission> snapshot;
         lock (_pendingLock)
         {
             _pending.Clear();
+            snapshot = new List<Submission>();
         }
+        SavePendingToDisk(snapshot);
         PendingCountChanged?.Invoke(0);
     }
 
@@ -186,6 +239,10 @@ public class TcpNetworkClient : INetworkClient, IDisposable
         _hasEverConnected = false;
         _ip = "";
         _serverDisplayName = "";
+        _sessionUsername = "";
+        _sessionPassword = "";
+        _sessionToken = "";
+        _authenticatedUsername = "";
         _latestTimeSyncs.Clear();
 
         try { _cts?.Cancel(); } catch { }
@@ -222,7 +279,6 @@ public class TcpNetworkClient : INetworkClient, IDisposable
                 try
                 {
                     await OpenConnectionAsync(ct).ConfigureAwait(false);
-                    await TryFlushPendingSafeAsync().ConfigureAwait(false);
                     return true;
                 }
                 catch
@@ -240,7 +296,6 @@ public class TcpNetworkClient : INetworkClient, IDisposable
                 try
                 {
                     await OpenConnectionAsync(ct).ConfigureAwait(false);
-                    await TryFlushPendingSafeAsync().ConfigureAwait(false);
                     return true;
                 }
                 catch
@@ -262,40 +317,199 @@ public class TcpNetworkClient : INetworkClient, IDisposable
         }
     }
 
+    private async Task<SslStream> AuthenticateSslClientAsync(TcpClient client, CancellationToken ct)
+    {
+        var sslStream = new SslStream(client.GetStream(), leaveInnerStreamOpen: false, ValidateServerCertificate);
+        try
+        {
+            var options = new SslClientAuthenticationOptions
+            {
+                TargetHost = TcpNetworkServer.ServerCertificateCn,
+                EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+                CertificateRevocationCheckMode = X509RevocationMode.NoCheck
+            };
+
+            await sslStream.AuthenticateAsClientAsync(options, ct).ConfigureAwait(false);
+            return sslStream;
+        }
+        catch
+        {
+            sslStream.Dispose();
+            throw;
+        }
+    }
+
+    private bool ValidateServerCertificate(
+        object sender,
+        X509Certificate? certificate,
+        X509Chain? chain,
+        SslPolicyErrors sslPolicyErrors)
+    {
+        if (certificate == null)
+            return false;
+
+        if (!string.IsNullOrWhiteSpace(ExpectedServerThumbprint))
+        {
+            string actualThumbprint = certificate is X509Certificate2 cert2
+                ? cert2.Thumbprint
+                : certificate.GetCertHashString();
+            return string.Equals(actualThumbprint, ExpectedServerThumbprint.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        // LAN içi self-signed sertifika için yalnızca ProgLab sunucu sertifikasını (CN=ProgLab-Server) kabul et
+        return certificate.Subject.Contains($"CN={TcpNetworkServer.ServerCertificateCn}", StringComparison.OrdinalIgnoreCase);
+    }
+
     private async Task OpenConnectionAsync(CancellationToken ct)
     {
         var client = new TcpClient();
+        SslStream? sslStream = null;
         try
         {
             using var timeoutCts = new CancellationTokenSource(ConnectTimeoutMs);
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
             await client.ConnectAsync(_ip, _port, linkedCts.Token).ConfigureAwait(false);
+            client.NoDelay = true;
+            sslStream = await AuthenticateSslClientAsync(client, linkedCts.Token).ConfigureAwait(false);
+
+            var writer = new StreamWriter(sslStream, Utf8NoBom, StreamBufferSize, leaveOpen: true)
+            {
+                AutoFlush = true
+            };
+            var reader = new StreamReader(sslStream, Utf8NoBom, detectEncodingFromByteOrderMarks: false, StreamBufferSize, leaveOpen: true);
+
+            string sessionToken = "";
+            string authenticatedUsername = "";
+            long outboundSeq = 0;
+            long lastReceivedSeq = 0;
+
+            if (AppServices.CurrentUser is { Role: UserRole.Student } u)
+            {
+                // Yeni kayıt olmuş yerel öğrenci sunucu veritabanında yoksa önce profilini aktar
+                var localDto = SqliteAuthService.GetUserSyncDtoByUsername(u.Username) ?? new UserSyncDto
+                {
+                    Id = u.Id,
+                    FullName = u.FullName,
+                    Username = u.Username,
+                    Email = u.Email,
+                    StudentNumber = u.StudentNumber,
+                    Role = u.Role,
+                    PasswordHash = u.PasswordHash
+                };
+
+                string syncLine = NetworkProtocol.SerializeLine(
+                    NetworkMessageType.KullaniciSenkronize,
+                    localDto,
+                    hmacKey: null,
+                    sessionToken: null,
+                    sequenceNumber: ++outboundSeq);
+                await writer.WriteLineAsync(syncLine.AsMemory(), linkedCts.Token).ConfigureAwait(false);
+                await writer.FlushAsync(linkedCts.Token).ConfigureAwait(false);
+
+                // İki adımlı GirisIstegi ile sunucudan tekil SessionToken al (şifre düz metin gitmez)
+                var authResult = await AuthenticateStudentSessionAsync(
+                    writer, reader, u.Username, localDto, outboundSeq, lastReceivedSeq, linkedCts.Token).ConfigureAwait(false);
+
+                outboundSeq = authResult.OutboundSequence;
+                lastReceivedSeq = authResult.LastReceivedSequence;
+
+                if (!authResult.Success || string.IsNullOrEmpty(authResult.SessionToken))
+                    throw new AuthenticationException("Sunucu öğrenci oturum doğrulamasını reddetti.");
+
+                sessionToken = authResult.SessionToken;
+                authenticatedUsername = authResult.AuthenticatedUsername;
+            }
+
+            _client = client;
+            _sslStream = sslStream;
+            _writer = writer;
+            _reader = reader;
+            _sessionToken = sessionToken;
+            _authenticatedUsername = authenticatedUsername;
+            _outboundSequence = outboundSeq;
+            _lastReceivedSequence = lastReceivedSeq;
+            _hasEverConnected = true;
+            Volatile.Write(ref _lastReceivedTick, Environment.TickCount64);
+            SetConnectionState(ClientConnectionState.Connected, connected: true);
+
+            // Bağlantı ve oturum anahtarı hazır: kimliği HMAC-SHA256 ile bildir ve yerel hesapları eşitle
+            await SendStudentIdentityAsync().ConfigureAwait(false);
+            await SyncAllLocalStudentsAsync().ConfigureAwait(false);
+
+            // Arka plan dinleme döngüsü beklemedeyse hemen uyandır ki ListenServerAsync gecikmeden başlasın
+            SignalAutoLoopWake();
         }
         catch
         {
-            client.Dispose();
+            try { sslStream?.Dispose(); } catch { }
+            try { client.Dispose(); } catch { }
             throw;
         }
+    }
 
-        client.NoDelay = true;
-        var writer = new StreamWriter(client.GetStream(), Utf8NoBom, StreamBufferSize, leaveOpen: true)
+    private async Task<(bool Success, string SessionToken, string AuthenticatedUsername, long OutboundSequence, long LastReceivedSequence)>
+        AuthenticateStudentSessionAsync(
+            StreamWriter writer,
+            StreamReader reader,
+            string username,
+            UserSyncDto localDto,
+            long outboundSeq,
+            long lastReceivedSeq,
+            CancellationToken ct)
+    {
+        async Task<LoginResponseDto?> AskAsync(string hash)
         {
-            AutoFlush = true
-        };
+            string line = NetworkProtocol.SerializeLine(
+                NetworkMessageType.GirisIstegi,
+                new LoginRequestDto { Username = username.Trim(), PasswordHash = hash },
+                hmacKey: null,
+                sessionToken: null,
+                sequenceNumber: ++outboundSeq);
+            await writer.WriteLineAsync(line.AsMemory(), ct).ConfigureAwait(false);
+            await writer.FlushAsync(ct).ConfigureAwait(false);
 
-        _client = client;
-        _writer = writer;
-        _hasEverConnected = true;
-        Volatile.Write(ref _lastReceivedTick, Environment.TickCount64);
-        SetConnectionState(ClientConnectionState.Connected, connected: true);
+            while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } reply)
+            {
+                if (NetworkProtocol.TryDeserializeAndVerify(
+                        reply,
+                        out var msg,
+                        out _,
+                        hmacKey: null,
+                        minExpectedSequenceNumber: lastReceivedSeq + 1) &&
+                    msg != null)
+                {
+                    lastReceivedSeq = msg.SequenceNumber;
+                    if (msg.Type == NetworkMessageType.GirisYaniti)
+                        return NetworkProtocol.DeserializePayload<LoginResponseDto>(msg.Payload);
+                }
+            }
+            return null;
+        }
 
-        // Bağlantı kurulur kurulmaz (veya yeniden bağlanınca) aktif öğrenci kimliğini ve
-        // sunucu kapalıyken açılmış olabilecek tüm yerel öğrenci hesaplarını sunucuya senkronize et
-        await SendStudentIdentityAsync().ConfigureAwait(false);
-        await SyncAllLocalStudentsAsync().ConfigureAwait(false);
+        var challenge = await AskAsync("").ConfigureAwait(false);
+        if (string.IsNullOrEmpty(challenge?.Salt))
+            return (false, "", "", outboundSeq, lastReceivedSeq);
 
-        // Arka plan dinleme döngüsü beklemedeyse hemen uyandır ki ListenServerAsync gecikmeden başlasın
-        SignalAutoLoopWake();
+        string computedHash = "";
+        if (!string.IsNullOrEmpty(_sessionPassword) &&
+            string.Equals(_sessionUsername, username.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            computedHash = PasswordHasher.HashWithSalt(_sessionPassword, challenge.Salt);
+        }
+        else if (!string.IsNullOrEmpty(localDto.PasswordHash) &&
+                 string.Equals(localDto.PasswordSalt, challenge.Salt, StringComparison.Ordinal))
+        {
+            computedHash = localDto.PasswordHash;
+        }
+
+        if (string.IsNullOrEmpty(computedHash))
+            return (false, "", "", outboundSeq, lastReceivedSeq);
+
+        var result = await AskAsync(computedHash).ConfigureAwait(false);
+        if (result is { Success: true } && !string.IsNullOrEmpty(result.SessionToken))
+            return (true, result.SessionToken, result.User?.Username ?? username.Trim(), outboundSeq, lastReceivedSeq);
+
+        return (false, "", "", outboundSeq, lastReceivedSeq);
     }
 
     private void SignalAutoLoopWake()
@@ -309,12 +523,11 @@ public class TcpNetworkClient : INetworkClient, IDisposable
     }
 
     /// <summary>
-    /// Bağlanan öğrencinin Ad Soyad ve Öğrenci Numarası kimlik bilgisini ve tam profilini
-    /// (KullaniciSenkronize) eğitmen sunucusuna bildirir.
+    /// Doğrulanmış oturum üzerinde öğrencinin Ad Soyad, Öğrenci No ve ClientId bilgisini sunucuya bildirir.
     /// </summary>
     public async Task SendStudentIdentityAsync()
     {
-        if (!_isConnected || AppServices.CurrentUser is not { Role: UserRole.Student } u)
+        if (!_isConnected || string.IsNullOrEmpty(_sessionToken) || AppServices.CurrentUser is not { Role: UserRole.Student } u)
             return;
 
         try
@@ -324,24 +537,11 @@ public class TcpNetworkClient : INetworkClient, IDisposable
                 StudentId = u.Id,
                 FullName = u.FullName,
                 StudentNumber = u.StudentNumber,
-                Username = u.Username,
+                Username = string.IsNullOrEmpty(_authenticatedUsername) ? u.Username : _authenticatedUsername,
                 ClientId = ClientId
             };
 
-            await SendAsync(NetworkProtocol.CreateMessage(NetworkMessageType.OgrenciTanit, identity)).ConfigureAwait(false);
-
-            var userSync = SqliteAuthService.GetUserSyncDtoByUsername(u.Username) ?? new UserSyncDto
-            {
-                Id = u.Id,
-                FullName = u.FullName,
-                Username = u.Username,
-                Email = u.Email,
-                StudentNumber = u.StudentNumber,
-                Role = u.Role,
-                PasswordHash = u.PasswordHash
-            };
-
-            await SendAsync(NetworkProtocol.CreateMessage(NetworkMessageType.KullaniciSenkronize, userSync)).ConfigureAwait(false);
+            await SendAsync(CreateOutgoingMessage(NetworkMessageType.OgrenciTanit, identity)).ConfigureAwait(false);
         }
         catch
         {
@@ -366,7 +566,7 @@ public class TcpNetworkClient : INetworkClient, IDisposable
                 if (!_isConnected)
                     break;
 
-                await SendAsync(NetworkProtocol.CreateMessage(NetworkMessageType.KullaniciSenkronize, student)).ConfigureAwait(false);
+                await SendAsync(CreateOutgoingMessage(NetworkMessageType.KullaniciSenkronize, student)).ConfigureAwait(false);
             }
         }
         catch
@@ -389,7 +589,7 @@ public class TcpNetworkClient : INetworkClient, IDisposable
         {
             try
             {
-                await SendAsync(NetworkProtocol.CreateMessage(NetworkMessageType.KullaniciSenkronize, dto)).ConfigureAwait(false);
+                await SendAsync(CreateOutgoingMessage(NetworkMessageType.KullaniciSenkronize, dto)).ConfigureAwait(false);
                 return true;
             }
             catch
@@ -408,7 +608,8 @@ public class TcpNetworkClient : INetworkClient, IDisposable
             await tempClient.ConnectAsync(server.Host, server.Port, timeoutCts.Token).ConfigureAwait(false);
             tempClient.NoDelay = true;
 
-            using var writer = new StreamWriter(tempClient.GetStream(), Utf8NoBom, StreamBufferSize, leaveOpen: false)
+            using var sslStream = await AuthenticateSslClientAsync(tempClient, timeoutCts.Token).ConfigureAwait(false);
+            using var writer = new StreamWriter(sslStream, Utf8NoBom, StreamBufferSize, leaveOpen: true)
             {
                 AutoFlush = true
             };
@@ -450,8 +651,8 @@ public class TcpNetworkClient : INetworkClient, IDisposable
     }
 
     /// <summary>
-    /// Hesabını başka bir bilgisayarda açmış öğrencinin girişini eğitmen sunucusunda doğrular ve hesabı
-    /// bu bilgisayara kaydeder; ardından normal yerel giriş yapılabilir.
+    /// Hesabını başka bir bilgisayarda açmış öğrencinin girişini eğitmen sunucusunda TLS üzerinden doğrular
+    /// ve hesabı bu bilgisayara kaydeder; ardından normal yerel giriş yapılabilir.
     /// </summary>
     public async Task<bool> TryImportAccountAsync(string username, string password)
     {
@@ -463,21 +664,40 @@ public class TcpNetworkClient : INetworkClient, IDisposable
             using var tempClient = new TcpClient();
             using var cts = new CancellationTokenSource(5000);
             await tempClient.ConnectAsync(server.Host, server.Port, cts.Token).ConfigureAwait(false);
+            tempClient.NoDelay = true;
 
-            using var writer = new StreamWriter(tempClient.GetStream(), Utf8NoBom, StreamBufferSize, leaveOpen: true) { AutoFlush = true };
-            using var reader = new StreamReader(tempClient.GetStream(), Utf8NoBom, false, StreamBufferSize, leaveOpen: true);
+            using var sslStream = await AuthenticateSslClientAsync(tempClient, cts.Token).ConfigureAwait(false);
+            using var writer = new StreamWriter(sslStream, Utf8NoBom, StreamBufferSize, leaveOpen: true) { AutoFlush = true };
+            using var reader = new StreamReader(sslStream, Utf8NoBom, false, StreamBufferSize, leaveOpen: true);
+
+            long tempOutboundSeq = 0;
+            long tempLastRecvSeq = 0;
 
             async Task<LoginResponseDto?> Ask(string hash)
             {
-                string line = NetworkProtocol.SerializeLine(NetworkMessageType.GirisIstegi,
-                    new LoginRequestDto { Username = username.Trim(), PasswordHash = hash });
+                string line = NetworkProtocol.SerializeLine(
+                    NetworkMessageType.GirisIstegi,
+                    new LoginRequestDto { Username = username.Trim(), PasswordHash = hash },
+                    hmacKey: null,
+                    sessionToken: null,
+                    sequenceNumber: ++tempOutboundSeq);
                 await writer.WriteLineAsync(line.AsMemory(), cts.Token).ConfigureAwait(false);
+                await writer.FlushAsync(cts.Token).ConfigureAwait(false);
 
-                // Sunucu yeni bağlantıya önce yayındaki sınavları yollar; yanıta kadar olanları atla
                 while (await reader.ReadLineAsync(cts.Token).ConfigureAwait(false) is { } reply)
                 {
-                    if (NetworkProtocol.TryDeserializeAndVerify(reply, out var msg, out _) && msg!.Type == NetworkMessageType.GirisYaniti)
-                        return NetworkProtocol.DeserializePayload<LoginResponseDto>(msg.Payload);
+                    if (NetworkProtocol.TryDeserializeAndVerify(
+                            reply,
+                            out var msg,
+                            out _,
+                            hmacKey: null,
+                            minExpectedSequenceNumber: tempLastRecvSeq + 1) &&
+                        msg != null)
+                    {
+                        tempLastRecvSeq = msg.SequenceNumber;
+                        if (msg.Type == NetworkMessageType.GirisYaniti)
+                            return NetworkProtocol.DeserializePayload<LoginResponseDto>(msg.Payload);
+                    }
                 }
                 return null;
             }
@@ -498,7 +718,22 @@ public class TcpNetworkClient : INetworkClient, IDisposable
     private void CloseCurrentConnection()
     {
         var oldClient = Interlocked.Exchange(ref _client, null);
+        var oldSsl = Interlocked.Exchange(ref _sslStream, null);
+        var oldReader = Interlocked.Exchange(ref _reader, null);
         _writer = null;
+        _sessionToken = "";
+        _authenticatedUsername = "";
+        _outboundSequence = 0;
+        _lastReceivedSequence = 0;
+
+        foreach (var kv in _ackWaiters)
+        {
+            if (_ackWaiters.TryRemove(kv.Key, out var waiter))
+                waiter.TrySetResult(new SubmissionAckResult(false, false, "Bağlantı kapandı.", null));
+        }
+
+        try { oldReader?.Dispose(); } catch { }
+        try { oldSsl?.Dispose(); } catch { }
         try { oldClient?.Close(); } catch { }
         try { oldClient?.Dispose(); } catch { }
     }
@@ -535,11 +770,12 @@ public class TcpNetworkClient : INetworkClient, IDisposable
                 }
 
                 var activeClient = _client;
-                if (activeClient != null)
+                var activeReader = _reader;
+                if (activeClient != null && activeReader != null)
                 {
                     try
                     {
-                        await ListenServerAsync(activeClient, ct).ConfigureAwait(false);
+                        await ListenServerAsync(activeClient, activeReader, ct).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException)
                     {
@@ -576,15 +812,15 @@ public class TcpNetworkClient : INetworkClient, IDisposable
     // Dinleme
     // ------------------------------------------------------------------
 
-    private async Task ListenServerAsync(TcpClient client, CancellationToken ct)
+    private async Task ListenServerAsync(TcpClient client, StreamReader reader, CancellationToken ct)
     {
         using var connCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _ = PingLoopAsync(client, connCts.Token);
+        // Dinleme döngüsü aktifken kuyruktaki gönderimleri arka planda (gerçek ACK bekleyerek) ilet
+        _ = Task.Run(TryFlushPendingSafeAsync, connCts.Token);
 
         try
         {
-            using var reader = new StreamReader(client.GetStream(), Utf8NoBom, detectEncodingFromByteOrderMarks: false, StreamBufferSize, leaveOpen: true);
-
             while (!ct.IsCancellationRequested)
             {
                 string? line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
@@ -612,11 +848,19 @@ public class TcpNetworkClient : INetworkClient, IDisposable
 
     private void HandleMessage(string line)
     {
-        if (!NetworkProtocol.TryDeserializeAndVerify(line, out var message, out var error) || message == null)
+        string? hmacKey = string.IsNullOrEmpty(_sessionToken) ? null : _sessionToken;
+        if (!NetworkProtocol.TryDeserializeAndVerify(
+                line,
+                out var message,
+                out var error,
+                hmacKey,
+                minExpectedSequenceNumber: _lastReceivedSequence + 1) || message == null)
         {
-            AppServices.Logs.Log($"İstemci bozuk mesajı yok saydı: {error}");
+            AppServices.Logs.Log($"İstemci bozuk/doğrulanamayan mesajı yok saydı: {error}");
             return;
         }
+
+        _lastReceivedSequence = message.SequenceNumber;
 
         switch (message.Type)
         {
@@ -664,12 +908,34 @@ public class TcpNetworkClient : INetworkClient, IDisposable
                     try { receipt = NetworkProtocol.DeserializePayload<SubmissionReceiptDto>(message.Payload); }
                     catch { }
                 }
+
+                if (receipt != null && !string.IsNullOrWhiteSpace(receipt.VerifiedChecksum))
+                {
+                    var key = (receipt.ExamId, receipt.VerifiedChecksum.Trim().ToUpperInvariant());
+                    if (_ackWaiters.TryRemove(key, out var waiter))
+                    {
+                        waiter.TrySetResult(new SubmissionAckResult(true, false, "", receipt));
+                    }
+                }
+
                 SubmissionReceiptReceived?.Invoke(receipt);
                 SubmissionAccepted?.Invoke();
                 break;
 
             case NetworkMessageType.CevapReddedildi:
-                SubmissionRejected?.Invoke(message.Payload);
+                string rejectReason = string.IsNullOrWhiteSpace(message.Payload)
+                    ? "Sınav gönderimi sunucu tarafından reddedildi."
+                    : message.Payload;
+
+                foreach (var kv in _ackWaiters)
+                {
+                    if (_ackWaiters.TryRemove(kv.Key, out var waiter))
+                    {
+                        waiter.TrySetResult(new SubmissionAckResult(false, true, rejectReason, null));
+                    }
+                }
+
+                SubmissionRejected?.Invoke(rejectReason);
                 break;
 
             case NetworkMessageType.BaglantiKontrol:
@@ -695,7 +961,7 @@ public class TcpNetworkClient : INetworkClient, IDisposable
                     return;
                 }
 
-                await SendAsync(NetworkProtocol.CreateMessage(NetworkMessageType.BaglantiKontrol, "ping")).ConfigureAwait(false);
+                await SendAsync(CreateOutgoingMessage(NetworkMessageType.BaglantiKontrol, "ping")).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) { }
@@ -709,18 +975,43 @@ public class TcpNetworkClient : INetworkClient, IDisposable
     // Gönderme ve kuyruk yönetimi
     // ------------------------------------------------------------------
 
-    private async Task SendAsync(NetworkMessage msg)
+    private NetworkMessage CreateOutgoingMessage<T>(NetworkMessageType type, T data)
+    {
+        string? token = string.IsNullOrEmpty(_sessionToken) ? null : _sessionToken;
+        return NetworkProtocol.CreateMessage(type, data, token, token);
+    }
+
+    private NetworkMessage CreateOutgoingMessage(NetworkMessageType type, string payload)
+    {
+        string? token = string.IsNullOrEmpty(_sessionToken) ? null : _sessionToken;
+        return NetworkProtocol.CreateMessage(type, payload, token, token);
+    }
+
+    private async Task SendAsync(NetworkMessage msg, Action<string>? beforeWriteWithChecksum = null)
     {
         var writer = _writer;
         if (writer == null || !_isConnected)
             throw new IOException("Sunucu bağlantısı yok.");
 
-        string jsonLine = NetworkProtocol.SerializeLine(msg);
+        string? token = string.IsNullOrEmpty(_sessionToken) ? null : _sessionToken;
+        if (string.IsNullOrEmpty(msg.SessionToken) && token != null)
+            msg.SessionToken = token;
 
         using var timeoutCts = new CancellationTokenSource(5000);
         await _writeLock.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
         try
         {
+            // Sıra numarası, zaman damgası ve HMAC imzası tel sırasıyla birebir örtüşmesi için _writeLock içinde üretilir
+            long seq = ++_outboundSequence;
+            long ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            msg.SequenceNumber = seq;
+            msg.TimestampUtcMs = ts;
+            string signedContent = NetworkProtocol.BuildSignedContent(msg.Type, ts, seq, msg.Payload);
+            msg.Checksum = NetworkProtocol.ComputeChecksumHex(signedContent, token);
+
+            beforeWriteWithChecksum?.Invoke(msg.Checksum);
+
+            string jsonLine = NetworkProtocol.SerializeLine(msg, token);
             await writer.WriteLineAsync(jsonLine.AsMemory(), timeoutCts.Token).ConfigureAwait(false);
             await writer.FlushAsync(timeoutCts.Token).ConfigureAwait(false);
         }
@@ -732,11 +1023,11 @@ public class TcpNetworkClient : INetworkClient, IDisposable
 
     /// <summary>
     /// Öğrencinin bir kodlama sorusunu derleyip çalıştırdığında elde edilen C kodu, test ve karmaşıklık
-    /// sonuçlarını sunucuya güvenli (SHA-256 doğrulamalı) şekilde iletir.
+    /// sonuçlarını sunucuya TLS + HMAC-SHA256 korumalı şekilde iletir.
     /// </summary>
     public async Task<bool> SendCodeEvaluationAsync(CodeEvaluationTransferDto dto)
     {
-        if (!_isConnected)
+        if (!_isConnected || string.IsNullOrEmpty(_sessionToken))
             return false;
 
         try
@@ -744,7 +1035,7 @@ public class TcpNetworkClient : INetworkClient, IDisposable
             if (dto.EvaluatedAtUtcMs <= 0)
                 dto.EvaluatedAtUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-            await SendAsync(NetworkProtocol.CreateMessage(NetworkMessageType.KodSonucuGonder, dto)).ConfigureAwait(false);
+            await SendAsync(CreateOutgoingMessage(NetworkMessageType.KodSonucuGonder, dto)).ConfigureAwait(false);
             return true;
         }
         catch
@@ -754,48 +1045,183 @@ public class TcpNetworkClient : INetworkClient, IDisposable
     }
 
     /// <summary>
-    /// true  = cevap sunucuya SHA-256 bütünlük doğrulamasıyla gönderildi.
-    /// false = bağlantı yok/koptu; cevap kuyruğa alındı, sunucu otomatik bulunduğunda gönderilecek.
-    /// (Cevabın kabul/ret sonucu SubmissionAccepted / SubmissionRejected olaylarıyla gelir.)
+    /// Gönderimi TLS + HMAC-SHA256 + SessionToken ile iletir ve sunucudan eşleşen
+    /// <c>(ExamId, VerifiedChecksum)</c> içeren <see cref="NetworkMessageType.CevapAlindi"/> makbuzunu bekler.
+    /// Belirtilen sürede ACK gelmezse veya bağlantı koparsa gönderim kalıcı kuyruğa alınır ve
+    /// <see cref="SubmissionAckStatus.QueuedOffline"/> döner.
     /// </summary>
-    public async Task<bool> SubmitAsync(Submission submission)
+    public async Task<(SubmissionAckStatus Status, string Reason, SubmissionReceiptDto? Receipt)> SubmitWithAckAsync(
+        Submission submission,
+        int ackTimeoutMs = DefaultAckTimeoutMs)
     {
-        var msg = NetworkProtocol.CreateMessage(NetworkMessageType.CevapGonder, submission);
+        if (!string.IsNullOrEmpty(_authenticatedUsername))
+            submission.StudentUsername = _authenticatedUsername;
 
-        try
-        {
-            await SendAsync(msg).ConfigureAwait(false);
-            return true;
-        }
-        catch
+        if (!_isConnected || string.IsNullOrEmpty(_sessionToken))
         {
             EnqueuePending(submission);
+            StartAutoConnect();
+            return (SubmissionAckStatus.QueuedOffline, "Sunucu bağlantısı veya oturum doğrulaması yok.", null);
+        }
 
-            // Kopuk soketi kapatıp arka plan otomatik keşif ve yeniden bağlanma döngüsünü garantiye al
+        var (outcome, reason, receipt) = await SendAndAwaitAckAsync(submission, ackTimeoutMs).ConfigureAwait(false);
+        if (outcome == SubmissionAckStatus.QueuedOffline)
+        {
+            EnqueuePending(submission);
             CloseCurrentConnection();
             SetConnectionState(ClientConnectionState.Reconnecting, connected: false);
             StartAutoConnect();
-            return false;
         }
+
+        return (outcome, reason, receipt);
+    }
+
+    private async Task<(SubmissionAckStatus Status, string Reason, SubmissionReceiptDto? Receipt)> SendAndAwaitAckAsync(
+        Submission submission,
+        int ackTimeoutMs)
+    {
+        var msg = CreateOutgoingMessage(NetworkMessageType.CevapGonder, submission);
+        var waiter = new TaskCompletionSource<SubmissionAckResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        (int ExamId, string Checksum)? registeredKey = null;
+        string sentChecksum = "";
+
+        try
+        {
+            await SendAsync(msg, checksum =>
+            {
+                sentChecksum = checksum;
+                var key = (submission.ExamId, checksum.Trim().ToUpperInvariant());
+                registeredKey = key;
+                _ackWaiters[key] = waiter;
+            }).ConfigureAwait(false);
+
+            var completed = await Task.WhenAny(waiter.Task, Task.Delay(ackTimeoutMs)).ConfigureAwait(false);
+            if (completed == waiter.Task)
+            {
+                var ack = await waiter.Task.ConfigureAwait(false);
+                if (ack.Accepted && ack.Receipt != null &&
+                    ack.Receipt.ExamId == submission.ExamId &&
+                    NetworkProtocol.FixedTimeEqualsIgnoreCase(ack.Receipt.VerifiedChecksum, sentChecksum))
+                {
+                    return (SubmissionAckStatus.Accepted, "", ack.Receipt);
+                }
+
+                if (ack.Rejected)
+                {
+                    return (SubmissionAckStatus.Rejected, ack.Reason, null);
+                }
+            }
+
+            // Süre içinde eşleşen (ExamId, VerifiedChecksum) ACK gelmedi: teslim edildi sayılmaz!
+            return (SubmissionAckStatus.QueuedOffline, "Sunucudan teslim onayı (ACK) zamanında alınamadı.", null);
+        }
+        catch (Exception ex)
+        {
+            return (SubmissionAckStatus.QueuedOffline, ex.Message, null);
+        }
+        finally
+        {
+            if (registeredKey.HasValue)
+                _ackWaiters.TryRemove(registeredKey.Value, out _);
+        }
+    }
+
+    /// <summary>
+    /// true  = sunucudan eşleşen ExamId + VerifiedChecksum içeren CevapAlindi makbuzu alındı.
+    /// false = bağlantı yok/koptu veya ACK gelmedi (kuyruğa alındı) ya da sunucu reddetti.
+    /// </summary>
+    public async Task<bool> SubmitAsync(Submission submission)
+    {
+        var (status, _, _) = await SubmitWithAckAsync(submission, DefaultAckTimeoutMs).ConfigureAwait(false);
+        return status == SubmissionAckStatus.Accepted;
     }
 
     Task INetworkClient.SubmitAsync(Submission submission) => SubmitAsync(submission);
 
     private void EnqueuePending(Submission submission)
     {
+        List<Submission> snapshot;
         int count;
         lock (_pendingLock)
         {
             // Aynı öğrenci aynı sınavı kuyrukta tekrar bekletiyorsa son halini tut
-            int existingIdx = _pending.FindIndex(x => x.ExamId == submission.ExamId && x.StudentId == submission.StudentId);
+            int existingIdx = _pending.FindIndex(x =>
+                x.ExamId == submission.ExamId &&
+                ((!string.IsNullOrWhiteSpace(x.StudentUsername) && !string.IsNullOrWhiteSpace(submission.StudentUsername) &&
+                  string.Equals(x.StudentUsername, submission.StudentUsername, StringComparison.OrdinalIgnoreCase)) ||
+                 x.StudentId == submission.StudentId));
+
             if (existingIdx >= 0)
                 _pending[existingIdx] = submission;
             else
                 _pending.Add(submission);
 
             count = _pending.Count;
+            snapshot = _pending.ToList();
         }
+        SavePendingToDisk(snapshot);
         PendingCountChanged?.Invoke(count);
+    }
+
+    private void LoadPendingFromDisk()
+    {
+        try
+        {
+            if (!File.Exists(PendingQueueFilePath))
+                return;
+
+            string json;
+            lock (_diskQueueLock)
+            {
+                if (!File.Exists(PendingQueueFilePath))
+                    return;
+                json = File.ReadAllText(PendingQueueFilePath, Utf8NoBom);
+            }
+
+            var loaded = JsonSerializer.Deserialize<List<Submission>>(json, NetworkProtocol.JsonOptions);
+            if (loaded == null || loaded.Count == 0)
+                return;
+
+            lock (_pendingLock)
+            {
+                _pending.Clear();
+                _pending.AddRange(loaded);
+            }
+            AppServices.Logs.Log($"Diskteki kalıcı kuyruktan {loaded.Count} bekleyen sınav gönderimi yüklendi.");
+        }
+        catch (Exception ex)
+        {
+            AppServices.Logs.Log($"Kalıcı teslim kuyruğu okunurken uyarı: {ex.Message}");
+        }
+    }
+
+    private void SavePendingToDisk(List<Submission> snapshot)
+    {
+        lock (_diskQueueLock)
+        {
+            try
+            {
+                string? dir = Path.GetDirectoryName(PendingQueueFilePath);
+                if (!string.IsNullOrEmpty(dir))
+                    Directory.CreateDirectory(dir);
+
+                if (snapshot.Count == 0)
+                {
+                    if (File.Exists(PendingQueueFilePath))
+                        File.Delete(PendingQueueFilePath);
+                    return;
+                }
+
+                string tempPath = PendingQueueFilePath + $".{Guid.NewGuid():N}.tmp";
+                string json = JsonSerializer.Serialize(snapshot, NetworkProtocol.JsonOptions);
+                File.WriteAllText(tempPath, json, Utf8NoBom);
+                File.Move(tempPath, PendingQueueFilePath, overwrite: true);
+            }
+            catch (Exception ex)
+            {
+                AppServices.Logs.Log($"Kalıcı teslim kuyruğu diske yazılamadı: {ex.Message}");
+            }
+        }
     }
 
     private async Task TryFlushPendingSafeAsync()
@@ -812,36 +1238,79 @@ public class TcpNetworkClient : INetworkClient, IDisposable
 
     private async Task FlushPendingAsync()
     {
-        while (true)
+        await _flushLock.WaitAsync().ConfigureAwait(false);
+        try
         {
-            Submission? next;
-            lock (_pendingLock)
+            int index = 0;
+            while (_isConnected && !string.IsNullOrEmpty(_sessionToken))
             {
-                if (_pending.Count == 0)
-                    return;
-
-                next = _pending[0];
-            }
-
-            try
-            {
-                await SendAsync(NetworkProtocol.CreateMessage(NetworkMessageType.CevapGonder, next)).ConfigureAwait(false);
-
-                int remainingCount;
+                Submission? next;
                 lock (_pendingLock)
                 {
-                    if (_pending.Count > 0 && ReferenceEquals(_pending[0], next))
-                        _pending.RemoveAt(0);
-                    remainingCount = _pending.Count;
+                    if (index >= _pending.Count)
+                        return;
+
+                    next = _pending[index];
                 }
-                PendingCountChanged?.Invoke(remainingCount);
-                AppServices.Logs.Log($"Kuyrukta bekleyen sınav gönderimi bağlantı gelince sunucuya iletildi (Sınav #{next.ExamId}).");
+
+                // Diskten yüklenen başka bir öğrenciye ait gönderim varsa bu oturumla göndermeden koru
+                if (!string.IsNullOrWhiteSpace(next.StudentUsername) &&
+                    !string.IsNullOrEmpty(_authenticatedUsername) &&
+                    !string.Equals(next.StudentUsername.Trim(), _authenticatedUsername, StringComparison.OrdinalIgnoreCase))
+                {
+                    index++;
+                    continue;
+                }
+
+                if (!string.IsNullOrEmpty(_authenticatedUsername))
+                    next.StudentUsername = _authenticatedUsername;
+
+                var (status, reason, _) = await SendAndAwaitAckAsync(next, FlushAckTimeoutMs).ConfigureAwait(false);
+
+                if (status == SubmissionAckStatus.Accepted)
+                {
+                    List<Submission> snapshot;
+                    int remainingCount;
+                    lock (_pendingLock)
+                    {
+                        int removeIdx = _pending.FindIndex(x => ReferenceEquals(x, next));
+                        if (removeIdx >= 0)
+                            _pending.RemoveAt(removeIdx);
+                        remainingCount = _pending.Count;
+                        snapshot = _pending.ToList();
+                    }
+                    SavePendingToDisk(snapshot);
+                    PendingCountChanged?.Invoke(remainingCount);
+                    AppServices.Logs.Log($"Kuyrukta bekleyen sınav gönderimi doğrulanan ACK ile sunucuya iletildi (Sınav #{next.ExamId}).");
+                }
+                else if (status == SubmissionAckStatus.Rejected)
+                {
+                    List<Submission> snapshot;
+                    int remainingCount;
+                    lock (_pendingLock)
+                    {
+                        int removeIdx = _pending.FindIndex(x => ReferenceEquals(x, next));
+                        if (removeIdx >= 0)
+                            _pending.RemoveAt(removeIdx);
+                        remainingCount = _pending.Count;
+                        snapshot = _pending.ToList();
+                    }
+                    SavePendingToDisk(snapshot);
+                    PendingCountChanged?.Invoke(remainingCount);
+                    AppServices.Logs.Log($"Kuyruktaki gönderim sunucu tarafından reddedildi (Sınav #{next.ExamId}): {reason}");
+                }
+                else
+                {
+                    // ACK alınamadı: öğe bellekten ve diskten SİLİNMEZ; bağlantı yenilenip tekrar denenir
+                    AppServices.Logs.Log($"Kuyruktaki gönderim için sunucu onayı (ACK) alınamadı (Sınav #{next.ExamId}); kalıcı kuyrukta korunuyor.");
+                    CloseCurrentConnection();
+                    return;
+                }
             }
-            catch
-            {
-                // Tekrar koptu: cevap kuyruğun başında kalır, sonraki bağlantıda sırasıyla tekrar denenir
-                throw;
-            }
+        }
+        finally
+        {
+            _flushLock.Release();
         }
     }
 }
