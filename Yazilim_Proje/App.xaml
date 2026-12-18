@@ -19,6 +19,7 @@
         <DataTemplate DataType="{x:Type vs:ExamViewModel}"><ws:ExamView/></DataTemplate>
 
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+        <core:InverseBoolToVisibilityConverter x:Key="InverseBoolToVis"/>
         <core:InitialsConverter x:Key="InitialsConverter"/>
         <core:RoleDisplayConverter x:Key="RoleDisplayConverter"/>
         <core:UserRoleToTurkishConverter x:Key="UserRoleToTurkishConverter"/>

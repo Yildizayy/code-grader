@@ -18,6 +18,7 @@
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="ToolTip" Value="{Binding Title}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -33,7 +34,7 @@
                                     BorderThickness="1,1,0,0"
                                     BorderBrush="Transparent"
                                     Padding="{TemplateBinding Padding}">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <StackPanel x:Name="ItemContent" Orientation="Horizontal" VerticalAlignment="Center">
                                     <Path x:Name="ItemIcon"
                                           Data="{Binding Title, Converter={StaticResource NavIconGeometryConverter}}"
                                           Fill="#475569"
@@ -65,6 +66,37 @@
                                 <Setter Property="Foreground" Value="#0F172A"/>
                                 <Setter Property="FontWeight" Value="Bold"/>
                             </DataTrigger>
+                            <DataTrigger Binding="{Binding DataContext.IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                                <Setter TargetName="ItemText" Property="Visibility" Value="Collapsed"/>
+                                <Setter TargetName="ItemIcon" Property="Margin" Value="0"/>
+                                <Setter TargetName="ItemContent" Property="HorizontalAlignment" Value="Center"/>
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Sol menüyü daraltıp genişleten küçük düğme -->
+        <Style x:Key="SidebarToggleButtonStyle" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Width" Value="32"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" CornerRadius="10" Background="Transparent">
+                            <Path x:Name="Arrow" Fill="#475569" Width="14" Height="14" Stretch="Uniform"
+                                  Data="M15.41,16.58L10.83,12L15.41,7.41L14,6L8,12L14,18L15.41,16.58Z"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="#DCE3EC"/>
+                                <Setter TargetName="Arrow" Property="Fill" Value="#00796B"/>
+                            </Trigger>
+                            <DataTrigger Binding="{Binding IsSidebarCollapsed}" Value="True">
+                                <Setter TargetName="Arrow" Property="Data" Value="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/>
+                            </DataTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -78,6 +110,8 @@
             <Setter Property="Foreground" Value="#DC2626"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Content" Value="Çıkış Yap"/>
+            <Setter Property="ToolTip" Value="Çıkış Yap"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -92,8 +126,8 @@
                                     BorderBrush="#F8FAFC"
                                     BorderThickness="1,1,0,0"
                                     Padding="{TemplateBinding Padding}">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Path Data="M16.56,5.44L15.11,6.89C16.84,7.94 18,9.83 18,12A6,6 0 0,1 12,18A6,6 0 0,1 6,12C6,9.83 7.16,7.94 8.88,6.88L7.44,5.44C5.36,6.88 4,9.28 4,12A8,8 0 0,0 12,20A8,8 0 0,0 20,12C20,9.28 18.64,6.88 16.56,5.44M13,3H11V13H13"
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                    <Path x:Name="LogoutIcon" Data="M16.56,5.44L15.11,6.89C16.84,7.94 18,9.83 18,12A6,6 0 0,1 12,18A6,6 0 0,1 6,12C6,9.83 7.16,7.94 8.88,6.88L7.44,5.44C5.36,6.88 4,9.28 4,12A8,8 0 0,0 12,20A8,8 0 0,0 20,12C20,9.28 18.64,6.88 16.56,5.44M13,3H11V13H13"
                                           Fill="#DC2626"
                                           Width="15" Height="15"
                                           Stretch="Uniform"
@@ -109,16 +143,35 @@
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="BtnBorder" Property="Background" Value="#FECACA"/>
                             </Trigger>
+                            <DataTrigger Binding="{Binding IsSidebarCollapsed}" Value="True">
+                                <Setter TargetName="LogoutIcon" Property="Margin" Value="0"/>
+                            </DataTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsSidebarCollapsed}" Value="True">
+                    <Setter Property="Content" Value=""/>
+                    <Setter Property="Padding" Value="0,11"/>
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
     </Window.Resources>
 
     <DockPanel>
         <!-- Sol gezinme paneli -->
-        <Grid DockPanel.Dock="Left" Width="228" Margin="16,16,8,16">
+        <Grid DockPanel.Dock="Left" Margin="16,16,8,16">
+            <Grid.Style>
+                <Style TargetType="Grid">
+                    <Setter Property="Width" Value="228"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsSidebarCollapsed}" Value="True">
+                            <Setter Property="Width" Value="76"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Grid.Style>
             <Border Background="#EAEFF5" CornerRadius="20" Effect="{StaticResource NeuShadowDark}"/>
             <Border Background="#EAEFF5" CornerRadius="20" Effect="{StaticResource NeuShadowLight}"/>
 
@@ -126,21 +179,29 @@
                     BorderBrush="#F8FAFC"
                     BorderThickness="1,1,0,0"
                     CornerRadius="20"
-                    Padding="16,18">
+                    Padding="10,14">
                 <DockPanel>
                     <Button DockPanel.Dock="Bottom"
-                            Content="Çıkış Yap"
                             Command="{Binding LogoutCommand}"
-                            Style="{StaticResource SidebarLogoutButtonStyle}"/>
+                            Style="{StaticResource SidebarLogoutButtonStyle}"
+                            Margin="4,0,4,4"/>
 
-                    <StackPanel>
-                        <Image Source="pack://application:,,,/ProgLab;component/Assets/LabRatLogo.png"
-                               Height="38"
-                               HorizontalAlignment="Center"
-                               RenderOptions.BitmapScalingMode="HighQuality"
-                               Margin="4,2,4,16"/>
+                    <StackPanel Margin="4,0,4,0">
+                        <DockPanel Margin="0,0,0,14">
+                            <Button DockPanel.Dock="Right"
+                                    Command="{Binding ToggleSidebarCommand}"
+                                    ToolTip="{Binding SidebarToggleToolTip}"
+                                    Style="{StaticResource SidebarToggleButtonStyle}"/>
+                            <Image Source="pack://application:,,,/ProgLab;component/Assets/LabRatLogo.png"
+                                   Height="34"
+                                   HorizontalAlignment="Center"
+                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                   Margin="2,2,2,2"
+                                   Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource InverseBoolToVis}}"/>
+                        </DockPanel>
 
                         <Border CornerRadius="14"
+                                Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource InverseBoolToVis}}"
                                 Background="{StaticResource InsetBackgroundBrush}"
                                 BorderBrush="#F8FAFC"
                                 BorderThickness="0,0,1,1"
@@ -184,7 +245,20 @@
                             </Border>
                         </Border>
 
+                        <!-- Daraltılmış menüde kullanıcı kartı yerine yalnızca baş harfler -->
+                        <Border Width="38" Height="38" CornerRadius="19"
+                                Background="{StaticResource TealGradientBrush}"
+                                HorizontalAlignment="Center"
+                                Margin="0,0,0,18"
+                                ToolTip="{Binding Header}"
+                                Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="{Binding User.FullName, Converter={StaticResource InitialsConverter}}"
+                                       Foreground="White" FontWeight="Bold" FontSize="13"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+
                         <TextBlock Text="MENÜ"
+                                   Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource InverseBoolToVis}}"
                                    FontSize="10.5"
                                    FontWeight="Bold"
                                    Foreground="#94A3B8"

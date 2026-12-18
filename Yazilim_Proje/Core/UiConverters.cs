@@ -9,6 +9,16 @@ using ProgLab.ViewModels.Student;
 
 namespace ProgLab.Core;
 
+/// <summary>true → Collapsed, false → Visible (BooleanToVisibilityConverter'ın tersi).</summary>
+public sealed class InverseBoolToVisibilityConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+        => value is true ? Visibility.Collapsed : Visibility.Visible;
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        => value is Visibility.Collapsed;
+}
+
 public sealed class InitialsConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)

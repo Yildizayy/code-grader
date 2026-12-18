@@ -27,9 +27,25 @@ public class MainViewModel : ObservableObject
     public ObservableObject? Current { get => _current; set => Set(ref _current, value); }
     public ICommand LogoutCommand { get; }
 
+    private bool _isSidebarCollapsed;
+    /// <summary>Sol menü daraltılmış mı? Daraltılınca yalnızca simgeler görünür, ekrana daha çok yer kalır.</summary>
+    public bool IsSidebarCollapsed
+    {
+        get => _isSidebarCollapsed;
+        set
+        {
+            if (Set(ref _isSidebarCollapsed, value))
+                OnPropertyChanged(nameof(SidebarToggleToolTip));
+        }
+    }
+
+    public string SidebarToggleToolTip => IsSidebarCollapsed ? "Menüyü genişlet" : "Menüyü daralt";
+    public ICommand ToggleSidebarCommand { get; }
+
     public MainViewModel(User user, Action logout)
     {
         User = user;
+        ToggleSidebarCommand = new RelayCommand(() => IsSidebarCollapsed = !IsSidebarCollapsed);
         LogoutCommand = new RelayCommand(() =>
         {
             if (IsBlockedByExam() || !ConfirmPendingLoss())

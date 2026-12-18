@@ -127,13 +127,27 @@
 
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="385"/>
+            <ColumnDefinition Width="*" MinWidth="480"/>
+            <ColumnDefinition Width="14"/>
+            <ColumnDefinition Width="0.95*" MinWidth="520"/>
             <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
 
+        <!-- Liste ile form arasındaki çubuk sürüklenerek form genişletilip daraltılabilir -->
+        <GridSplitter Grid.Column="1"
+                      Width="6"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Stretch"
+                      ResizeBehavior="PreviousAndNext"
+                      ResizeDirection="Columns"
+                      Background="#CBD5E1"
+                      Cursor="SizeWE"
+                      ShowsPreview="False"
+                      Margin="0,60,0,60"
+                      ToolTip="Sürükleyerek sınav formunu genişletin veya daraltın"/>
+
         <!-- Sol sütun: Sınav listesi, yayınlama/başlatma ve sunucu bilgileri -->
-        <DockPanel Grid.Column="0" Margin="0,0,18,0">
+        <DockPanel Grid.Column="0" Margin="0,0,4,0">
             <Grid DockPanel.Dock="Top" Margin="2,0,2,14">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
@@ -343,7 +357,7 @@
         </DockPanel>
 
         <!-- Orta sütun: Sınav oluşturma ve düzenleme formu -->
-        <Grid Grid.Column="1" Margin="2,2,4,2">
+        <Grid Grid.Column="2" Margin="4,2,4,2">
             <Border Background="#EAEFF5" CornerRadius="20" Effect="{StaticResource NeuShadowDark}"/>
             <Border Background="#EAEFF5" CornerRadius="20" Effect="{StaticResource NeuShadowLight}"/>
 
@@ -366,145 +380,161 @@
                     </DockPanel>
 
                     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                        <!-- 1. Başlık -->
                         <TextBlock Text="Sınav Başlığı" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,4"/>
                         <TextBox Text="{Binding NewTitle, UpdateSourceTrigger=PropertyChanged}"
                                  Style="{StaticResource NeuTextBoxStyle}"
-                                 Height="36"
-                                 Margin="0,0,0,8"
+                                 Height="38"
+                                 Margin="0,0,0,12"
+                                 FontSize="13.5"
                                  ToolTip="Örn: 2026 Güz Dönemi Vize Sınavı"/>
 
-                        <TextBlock Text="Sınav Tarihi" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,4"/>
-                        <DatePicker SelectedDate="{Binding NewExamDate, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                    Height="34"
-                                    Margin="0,0,0,8"
-                                    FontSize="12.5"
-                                    VerticalContentAlignment="Center"
-                                    ToolTip="Sınavın uygulanacağı tarih (Zorunlu)"/>
-
-                        <Grid Margin="0,0,0,8">
+                        <!-- 2. Tarih ve saat tek satırda -->
+                        <Grid Margin="0,0,0,14">
                             <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="1.4*"/>
+                                <ColumnDefinition Width="10"/>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="10"/>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="8"/>
-                                <ColumnDefinition Width="86"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="0.8*"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="Başlangıç" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,4"/>
+                                <TextBlock Text="📅 Sınav Tarihi" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,4"/>
+                                <DatePicker SelectedDate="{Binding NewExamDate, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                            Height="36"
+                                            FontSize="12.5"
+                                            VerticalContentAlignment="Center"
+                                            ToolTip="Sınavın uygulanacağı tarih (Zorunlu)"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="🕒 Başlangıç" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,4"/>
                                 <TextBox Text="{Binding NewStartTime, UpdateSourceTrigger=PropertyChanged}"
                                          Style="{StaticResource NeuTextBoxStyle}"
                                          Height="36"
                                          Margin="0"
                                          ToolTip="Örn: 14:00"/>
                             </StackPanel>
-                            <StackPanel Grid.Column="2">
-                                <TextBlock Text="Bitiş" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,4"/>
+                            <StackPanel Grid.Column="4">
+                                <TextBlock Text="🕓 Bitiş" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,4"/>
                                 <TextBox Text="{Binding NewEndTime, UpdateSourceTrigger=PropertyChanged}"
                                          Style="{StaticResource NeuTextBoxStyle}"
                                          Height="36"
                                          Margin="0"
                                          ToolTip="Örn: 14:30"/>
                             </StackPanel>
-                            <StackPanel Grid.Column="4">
-                                <TextBlock Text="Süre (Dk)" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,4"/>
+                            <StackPanel Grid.Column="6">
+                                <TextBlock Text="⏳ Süre (Dk)" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,4"/>
                                 <TextBox Text="{Binding NewDuration, Mode=OneWay}"
                                          Style="{StaticResource NeuTextBoxStyle}"
                                          IsReadOnly="True"
                                          Height="36"
-                                         Margin="0"/>
+                                         Margin="0"
+                                         ToolTip="Başlangıç ve bitiş saatinden otomatik hesaplanır"/>
                             </StackPanel>
                         </Grid>
 
-                        <TextBlock Text="Sınavı Kim Başlatsın?" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,6"/>
-                        <StackPanel Orientation="Horizontal" Margin="2,0,0,8">
-                            <RadioButton Content="Hoca Başlatsın" IsChecked="{Binding IsInstructorStarted}" Margin="0,0,18,0" FontWeight="SemiBold" Foreground="#1E293B"/>
-                            <RadioButton Content="Öğrenciler Başlatsın" IsChecked="{Binding IsStudentStarted}" FontWeight="SemiBold" Foreground="#1E293B"/>
-                        </StackPanel>
-
-                        <CheckBox Content="Süre bitince otomatik gönder"
-                                  IsChecked="{Binding AutoSubmitOnTimeout}"
-                                  Margin="2,0,0,6"
-                                  FontSize="12"
-                                  FontWeight="SemiBold"
-                                  Foreground="#1E293B"
-                                  ToolTip="İşaretli ise süre dolduğunda cevaplar otomatik gönderilir. İşaretli değilse süre bitince soru alanları kilitlenir ve öğrenci 'Sınavı Bitir ve Gönder' butonuna basarak teslim eder."/>
-
-                        <CheckBox IsChecked="{Binding AutoEvaluateOnSubmit}"
-                                  Margin="2,0,0,10"
-                                  VerticalContentAlignment="Top"
-                                  ToolTip="İşaretli ise öğrenci sınavı gönderdiğinde henüz çalıştırmadığı veya son düzenlemeden sonra tekrar çalıştırmadığı kodlama soruları arka planda otomatik derlenip test edilir.">
-                            <TextBlock Text="Teslim anında çalıştırılmamış kodları otomatik değerlendir"
-                                       TextWrapping="Wrap"
-                                       FontSize="12"
-                                       FontWeight="SemiBold"
-                                       Foreground="#1E293B"/>
-                        </CheckBox>
-
-                        <DockPanel Margin="2,0,0,4">
-                            <TextBlock Text="{Binding WeightsTotalSummary}" FontSize="11" FontWeight="Bold" Foreground="#0F766E" DockPanel.Dock="Right" VerticalAlignment="Center"/>
-                            <TextBlock Text="Kodlama Puan Ağırlıkları (%)" FontSize="12" FontWeight="SemiBold" Foreground="#475569" VerticalAlignment="Center"/>
-                        </DockPanel>
-                        <Grid Margin="0,0,0,10">
+                        <!-- 3. Ayarlar (sol) ve kodlama puan ağırlıkları (sağ) yan yana -->
+                        <Grid Margin="0,0,0,14">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="6"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="6"/>
+                                <ColumnDefinition Width="16"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="Test (%)" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" Margin="2,0,0,2"/>
-                                <TextBox Text="{Binding WeightTestsPercent, UpdateSourceTrigger=PropertyChanged}"
-                                         Style="{StaticResource NeuTextBoxStyle}"
-                                         Height="32"
-                                         Margin="0"
-                                         ToolTip="Test senaryosu ağırlığı (%)"/>
-                            </StackPanel>
-                            <StackPanel Grid.Column="2">
-                                <TextBlock Text="Zaman (%)" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" Margin="2,0,0,2"/>
-                                <TextBox Text="{Binding WeightTimePercent, UpdateSourceTrigger=PropertyChanged}"
-                                         Style="{StaticResource NeuTextBoxStyle}"
-                                         Height="32"
-                                         Margin="0"
-                                         ToolTip="Zaman karmaşıklığı ağırlığı (%)"/>
-                            </StackPanel>
-                            <StackPanel Grid.Column="4">
-                                <TextBlock Text="Bellek (%)" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" Margin="2,0,0,2"/>
-                                <TextBox Text="{Binding WeightSpacePercent, UpdateSourceTrigger=PropertyChanged}"
-                                         Style="{StaticResource NeuTextBoxStyle}"
-                                         Height="32"
-                                         Margin="0"
-                                         ToolTip="Bellek karmaşıklığı ağırlığı (%)"/>
-                            </StackPanel>
+
+                            <Border Grid.Column="0" Background="#F1F5F9" CornerRadius="12" Padding="12,10">
+                                <StackPanel>
+                                    <TextBlock Text="⚙️ Sınav Ayarları" FontSize="12.5" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,8"/>
+                                    <TextBlock Text="Sınavı kim başlatsın?" FontSize="11.5" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4"/>
+                                    <WrapPanel Margin="0,0,0,8">
+                                        <RadioButton Content="Hoca Başlatsın" IsChecked="{Binding IsInstructorStarted}" Margin="0,0,16,4" FontWeight="SemiBold" Foreground="#1E293B"/>
+                                        <RadioButton Content="Öğrenciler Başlatsın" IsChecked="{Binding IsStudentStarted}" Margin="0,0,0,4" FontWeight="SemiBold" Foreground="#1E293B"/>
+                                    </WrapPanel>
+                                    <CheckBox IsChecked="{Binding AutoSubmitOnTimeout}"
+                                              Margin="0,0,0,6"
+                                              VerticalContentAlignment="Top"
+                                              ToolTip="İşaretli ise süre dolduğunda cevaplar otomatik gönderilir. İşaretli değilse süre bitince soru alanları kilitlenir ve öğrenci 'Sınavı Bitir ve Gönder' butonuna basarak teslim eder.">
+                                        <TextBlock Text="Süre bitince otomatik gönder" TextWrapping="Wrap" FontSize="12" FontWeight="SemiBold" Foreground="#1E293B"/>
+                                    </CheckBox>
+                                    <CheckBox IsChecked="{Binding AutoEvaluateOnSubmit}"
+                                              VerticalContentAlignment="Top"
+                                              ToolTip="İşaretli ise öğrenci sınavı gönderdiğinde henüz çalıştırmadığı veya son düzenlemeden sonra tekrar çalıştırmadığı kodlama soruları arka planda otomatik derlenip test edilir.">
+                                        <TextBlock Text="Teslimde çalıştırılmamış kodları otomatik değerlendir" TextWrapping="Wrap" FontSize="12" FontWeight="SemiBold" Foreground="#1E293B"/>
+                                    </CheckBox>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="2" Background="#F1F5F9" CornerRadius="12" Padding="12,10">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,8">
+                                        <TextBlock Text="{Binding WeightsTotalSummary}" FontSize="11" FontWeight="Bold" Foreground="#0F766E" DockPanel.Dock="Right" VerticalAlignment="Center"/>
+                                        <TextBlock Text="🧮 Kodlama Puan Ağırlıkları" FontSize="12.5" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Test (%)" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" Margin="2,0,0,3"/>
+                                            <TextBox Text="{Binding WeightTestsPercent, UpdateSourceTrigger=PropertyChanged}"
+                                                     Style="{StaticResource NeuTextBoxStyle}" Height="34" Margin="0"
+                                                     HorizontalContentAlignment="Center" ToolTip="Test senaryosu ağırlığı (%)"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Zaman (%)" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" Margin="2,0,0,3"/>
+                                            <TextBox Text="{Binding WeightTimePercent, UpdateSourceTrigger=PropertyChanged}"
+                                                     Style="{StaticResource NeuTextBoxStyle}" Height="34" Margin="0"
+                                                     HorizontalContentAlignment="Center" ToolTip="Zaman karmaşıklığı ağırlığı (%)"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="4">
+                                            <TextBlock Text="Bellek (%)" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" Margin="2,0,0,3"/>
+                                            <TextBox Text="{Binding WeightSpacePercent, UpdateSourceTrigger=PropertyChanged}"
+                                                     Style="{StaticResource NeuTextBoxStyle}" Height="34" Margin="0"
+                                                     HorizontalContentAlignment="Center" ToolTip="Bellek karmaşıklığı ağırlığı (%)"/>
+                                        </StackPanel>
+                                    </Grid>
+                                    <TextBlock Text="Yalnızca kodlama sorularının puanına uygulanır; toplam %100 olmalı."
+                                               FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="2,8,0,0"/>
+                                </StackPanel>
+                            </Border>
                         </Grid>
 
-                        <DockPanel Margin="2,2,0,6">
-                            <TextBlock Text="{Binding SelectedCountSummary}" FontWeight="Bold" FontSize="11.5" Foreground="#0F766E" VerticalAlignment="Center"/>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                <Button Content="Eşit Puanla" Command="{Binding DistributeEqualPointsCommand}" Style="{StaticResource NeuButtonStyle}" Padding="8,4" Margin="0,0,5,0" FontSize="10.5" Foreground="#1D4ED8" ToolTip="Seçili sorulara toplam 100 puanı eşit dağıtır"/>
-                                <Button Content="Tümünü Seç" Command="{Binding SelectAllQuestionsCommand}" Style="{StaticResource NeuButtonStyle}" Padding="8,4" Margin="0,0,5,0" FontSize="10.5"/>
-                                <Button Content="Temizle" Command="{Binding DeselectAllQuestionsCommand}" Style="{StaticResource NeuButtonStyle}" Padding="8,4" Margin="0" FontSize="10.5"/>
+                        <!-- 4. Soru seçimi -->
+                        <DockPanel Margin="2,0,0,8">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="Eşit Puanla" Command="{Binding DistributeEqualPointsCommand}" Style="{StaticResource NeuButtonStyle}" Padding="10,5" Margin="0,0,6,0" FontSize="11.5" Foreground="#1D4ED8" ToolTip="Seçili sorulara toplam 100 puanı eşit dağıtır"/>
+                                <Button Content="Tümünü Seç" Command="{Binding SelectAllQuestionsCommand}" Style="{StaticResource NeuButtonStyle}" Padding="10,5" Margin="0,0,6,0" FontSize="11.5" ToolTip="Listede görünen tüm soruları seçer"/>
+                                <Button Content="Seçimi Temizle" Command="{Binding DeselectAllQuestionsCommand}" Style="{StaticResource NeuButtonStyle}" Padding="10,5" Margin="0" FontSize="11.5"/>
+                            </StackPanel>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="📝 Sınav Soruları" FontSize="13" FontWeight="Bold" Foreground="#0F172A"/>
+                                <TextBlock Text="{Binding SelectedCountSummary}" FontWeight="Bold" FontSize="11.5" Foreground="#0F766E" Margin="0,1,0,0"/>
                             </StackPanel>
                         </DockPanel>
 
-                        <Grid Margin="0,0,0,2">
+                        <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="136"/>
-                                <ColumnDefinition Width="6"/>
+                                <ColumnDefinition Width="170"/>
+                                <ColumnDefinition Width="8"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <ComboBox Grid.Column="0"
                                       ItemsSource="{Binding QuestionFilterTypes}"
                                       SelectedItem="{Binding SelectedQuestionFilterType, Mode=TwoWay}"
                                       Style="{StaticResource NeuComboBoxStyle}"
-                                      Height="32"
+                                      Height="34"
                                       FontSize="12"
                                       FontWeight="SemiBold"
                                       ToolTip="Soru listesini türüne göre filtrele (seçili sorular korunur)"/>
                             <TextBox Grid.Column="2"
                                      Text="{Binding QuestionSearchText, UpdateSourceTrigger=PropertyChanged}"
                                      Style="{StaticResource NeuTextBoxStyle}"
-                                     Height="32"
+                                     Height="34"
                                      FontSize="12"
                                      Margin="0"
                                      ToolTip="Soru metni, kategori veya tür içinde ara..."/>
@@ -540,7 +570,7 @@
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="64"/>
+                                                <ColumnDefinition Width="76"/>
                                             </Grid.ColumnDefinitions>
 
                                             <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" VerticalContentAlignment="Top" Margin="2">
@@ -580,7 +610,7 @@
                                                             <TextBlock Text="{Binding Question.Category, StringFormat='📂 {0}'}" Foreground="#6D28D9" FontSize="10.5" FontWeight="Bold"/>
                                                         </Border>
                                                     </WrapPanel>
-                                                    <TextBlock Text="{Binding Question.Text}" TextWrapping="Wrap" FontSize="12" Foreground="#1E293B" Margin="0,2,0,0"/>
+                                                    <TextBlock Text="{Binding Question.Text}" TextWrapping="Wrap" FontSize="12.5" Foreground="#1E293B" Margin="0,3,0,0"/>
                                                 </StackPanel>
                                             </CheckBox>
 
@@ -607,7 +637,7 @@
         </Grid>
 
         <!-- Sağ açılır panel: TCP sunucusuna bağlı öğrencilerin canlı listesi -->
-        <Grid Grid.Column="2"
+        <Grid Grid.Column="3"
               Width="300"
               Margin="12,2,4,2"
               Visibility="{Binding IsStudentsPanelOpen, Converter={StaticResource BoolToVis}}">
