@@ -482,3 +482,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# LabRat: kişiye özel ayarlar (herkes kendi bilgisayarında farklı değer kullanabilir)
+appsettings.local.json

@@ -11,7 +11,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        AppServices.Logs.Log($"Ayarlar yüklendi: Sınav kilidi {(AppSettings.ExamLockEnabled ? "açık" : "kapalı")} ({AppSettings.FilePath})" +
+        AppServices.Logs.Log($"Ayarlar yüklendi: Sınav kilidi {(AppSettings.ExamLockEnabled ? "açık" : "kapalı")} (kaynak: {AppSettings.ExamLockSource}, klasör: {AppContext.BaseDirectory})" +
                              (AppSettings.LoadWarning == "" ? "" : $" - Uyarı: {AppSettings.LoadWarning}"));
         ShowLogin();
     }
