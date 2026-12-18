@@ -265,78 +265,62 @@ public class SqliteLogService : ILogService
     }
 
     /// <summary>
-    /// Veritabanındaki logları yeniden eskiye (en son olaylar üstte) getirir.
-    /// Eğitmen oturumundayken yalnızca ilgili eğitmenin oturumuna ait ve genel sistem (UserId IS NULL) loglarını döndürür.
+    /// Bu bilgisayardaki giriş/çıkış ve öğrenci bağlantı kayıtları kimin oturumunda yazılmış olursa olsun
+    /// her eğitmene görünür; başka eğitmenin sınav, soru ve gönderim kayıtları görünmez.
     /// </summary>
-    public IReadOnlyList<LogEntry> GetAll()
-    {
-        lock (DbConnectionFactory.SyncRoot)
-        {
-            using var conn = DbConnectionFactory.Open();
-            var list = new List<LogEntry>();
+    private const string SessionLogFilter =
+        "Action LIKE 'Başarılı giriş%' OR Action LIKE 'Başarısız giriş%' OR Action LIKE 'Hatalı giriş limiti%' " +
+        "OR Action LIKE 'Kullanıcı çıkış yaptı%' OR Action LIKE 'Rol uyuşmazlığı%' " +
+        "OR Action LIKE 'Öğrenci ağa katıldı%' OR Action LIKE 'Öğrenci bağlantısı koptu%' " +
+        "OR Action LIKE 'Öğrenci sunucuya bağlandı%' OR Action LIKE 'Öğrenci yanıt vermiyor%'";
 
-            using var cmd = OwnerScope.InstructorId is { } me
-                ? Sql.Cmd(conn, null,
-                    "SELECT Id, Time, Action, Detail FROM Logs WHERE (UserId = $me OR UserId IS NULL) ORDER BY Time DESC, Id DESC",
-                    ("$me", me))
-                : Sql.Cmd(conn, null,
-                    "SELECT Id, Time, Action, Detail FROM Logs ORDER BY Time DESC, Id DESC");
-            using var r = cmd.ExecuteReader();
-            while (r.Read())
-            {
-                var id = r.GetInt32(0);
-                var time = DbConnectionFactory.FromDb(r.GetString(1));
-                var action = r.GetString(2);
-                var detail = r.IsDBNull(3) ? "" : r.GetString(3);
-
-                string formatted = string.IsNullOrEmpty(detail)
-                    ? action
-                    : $"{action}: {detail}";
-
-                list.Add(new LogEntry
-                {
-                    Id = id,
-                    Time = time,
-                    Action = action,
-                    Detail = detail,
-                    Message = formatted
-                });
-            }
-            return list;
-        }
-    }
+    /// <summary>
+    /// Veritabanındaki logları yeniden eskiye (en son olaylar üstte) getirir.
+    /// Eğitmen kendi oturumunda yazılan logları ve bilgisayardaki tüm giriş/çıkış ve bağlantı kayıtlarını görür;
+    /// diğer kayıtlar (başka eğitmenin sınavları, yeni hesaplar vb.) yalnızca yöneticiye görünür.
+    /// </summary>
+    public IReadOnlyList<LogEntry> GetAll() => ReadLogs(null);
 
     /// <summary>
     /// En son gerçekleşen N log kaydını getirir (yeniden eskiye).
     /// </summary>
-    public IReadOnlyList<LogEntry> GetRecent(int limit = 50)
+    public IReadOnlyList<LogEntry> GetRecent(int limit = 50) => ReadLogs(limit);
+
+    private static IReadOnlyList<LogEntry> ReadLogs(int? limit)
     {
         lock (DbConnectionFactory.SyncRoot)
         {
             using var conn = DbConnectionFactory.Open();
             var list = new List<LogEntry>();
 
-            using var cmd = OwnerScope.InstructorId is { } me
-                ? Sql.Cmd(conn, null,
-                    "SELECT Id, Time, Action, Detail FROM Logs WHERE (UserId = $me OR UserId IS NULL) ORDER BY Time DESC, Id DESC LIMIT $l",
-                    ("$me", me), ("$l", limit))
-                : Sql.Cmd(conn, null,
-                    "SELECT Id, Time, Action, Detail FROM Logs ORDER BY Time DESC, Id DESC LIMIT $l",
-                    ("$l", limit));
+            var args = new List<(string, object?)> { ("$l", limit ?? -1) };
+            string where = "";
+            if (OwnerScope.LogOwnerId is { } me)
+            {
+                where = "WHERE (l.UserId = $me OR " + SessionLogFilter.Replace("Action", "l.Action") + ") ";
+                args.Add(("$me", me));
+            }
+
+            using var cmd = Sql.Cmd(conn, null,
+                "SELECT l.Id, l.Time, l.Action, l.Detail, l.UserId, u.Username, u.FullName, u.Role, COALESCE(u.IsAdmin, 0) " +
+                "FROM Logs l LEFT JOIN Users u ON u.Id = l.UserId " + where +
+                "ORDER BY l.Time DESC, l.Id DESC LIMIT $l", args.ToArray());
             using var r = cmd.ExecuteReader();
             while (r.Read())
             {
-                var id = r.GetInt32(0);
-                var time = DbConnectionFactory.FromDb(r.GetString(1));
-                var action = r.GetString(2);
-                var detail = r.IsDBNull(3) ? "" : r.GetString(3);
+                string action = r.GetString(2);
+                string detail = r.IsDBNull(3) ? "" : r.GetString(3);
+                int? userId = r.IsDBNull(4) ? null : r.GetInt32(4);
+                string role = r.IsDBNull(7) ? "" : r.GetInt32(8) == 1 ? "Yönetici" : r.GetInt32(7) == 0 ? "Eğitmen" : "Öğrenci";
 
                 list.Add(new LogEntry
                 {
-                    Id = id,
-                    Time = time,
+                    Id = r.GetInt32(0),
+                    Time = DbConnectionFactory.FromDb(r.GetString(1)),
                     Action = action,
                     Detail = detail,
+                    UserId = userId,
+                    UserLabel = userId == null ? "—" : r.IsDBNull(5) ? $"Silinmiş kullanıcı #{userId}" : $"{r.GetString(5)} ({role})",
                     Message = string.IsNullOrEmpty(detail) ? action : $"{action}: {detail}"
                 });
             }

@@ -174,7 +174,7 @@
                                                    FontSize="13"
                                                    Foreground="#0F172A"
                                                    TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Text="{Binding User.Role, Converter={StaticResource RoleDisplayConverter}}"
+                                        <TextBlock Text="{Binding RoleLabel}"
                                                    FontSize="11"
                                                    FontWeight="SemiBold"
                                                    Foreground="#00897B"

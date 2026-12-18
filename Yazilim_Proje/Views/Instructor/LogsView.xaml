@@ -10,9 +10,83 @@
     <DockPanel>
         <StackPanel DockPanel.Dock="Top" Margin="2,0,0,14">
             <TextBlock Text="Sistem ve Merkezi Cevap Toplama Logları" FontSize="22" FontWeight="Bold" Foreground="#0F172A"/>
-            <TextBlock Text="Öğrencilerden merkezi olarak toplanan sınav cevapları, gönderim saatleri ve tüm sistem olay kayıtları."
+            <TextBlock Text="{Binding Subtitle}"
                        Foreground="#64748B" FontSize="12" Margin="0,2,0,0"/>
         </StackPanel>
+
+        <Grid DockPanel.Dock="Top" Margin="2,0,2,14">
+            <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowDark}"/>
+            <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowLight}"/>
+            <Border Background="#EAEFF5" BorderBrush="#F8FAFC" BorderThickness="1,1,0,0" CornerRadius="16" Padding="14,12">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="📄 Soruları CSV Al"
+                                Command="{Binding ExportQuestionsCommand}"
+                                IsEnabled="{Binding HasSelectedExam}"
+                                Style="{StaticResource NeuButtonStyle}"
+                                Padding="14,7"
+                                FontSize="12"
+                                Margin="0,0,8,0"
+                                ToolTip="Seçilen sınavın soruları, şıkları, doğru cevapları, puanları ve beklenen karmaşıklıkları"/>
+                        <Button Content="📊 Sonuçları CSV Al"
+                                Command="{Binding ExportResultsCommand}"
+                                IsEnabled="{Binding HasSelectedExam}"
+                                Style="{StaticResource TealButtonStyle}"
+                                Padding="14,7"
+                                FontSize="12"
+                                ToolTip="Seçilen sınavın öğrenci puanları ve her sorudaki cevaplar (kodlar, test, karmaşıklık, süre ve bellek)"/>
+                    </StackPanel>
+                    <TextBlock Text="Sınav:" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12.5" FontWeight="SemiBold" Foreground="#334155"/>
+                    <ComboBox ItemsSource="{Binding Exams}"
+                              SelectedItem="{Binding SelectedExam}"
+                              DisplayMemberPath="Title"
+                              Style="{StaticResource NeuComboBoxStyle}"
+                              Height="34"
+                              Width="300"
+                              ToolTip="Logları bu sınava göre süzer; CSV düğmeleri için bir sınav seçin"
+                              Margin="0,0,16,0"/>
+                    <TextBlock Text="Kayıt Türü:" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12.5" FontWeight="SemiBold" Foreground="#334155"/>
+                    <ComboBox ItemsSource="{Binding Categories}"
+                              SelectedItem="{Binding SelectedCategory}"
+                              Style="{StaticResource NeuComboBoxStyle}"
+                              Height="34"
+                              Width="200"
+                              HorizontalAlignment="Left"/>
+                </DockPanel>
+            </Border>
+        </Grid>
+
+        <!-- Yöneticiye özel ayrıntılı filtreler: kullanıcı, rol, tarih ve saat aralığı, sıralama -->
+        <Grid DockPanel.Dock="Top" Margin="2,0,2,14" Visibility="{Binding IsAdmin, Converter={StaticResource BoolToVis}}">
+            <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowDark}"/>
+            <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowLight}"/>
+            <Border Background="#EAEFF5" BorderBrush="#F8FAFC" BorderThickness="1,1,0,0" CornerRadius="16" Padding="14,10">
+                <WrapPanel VerticalAlignment="Center">
+                    <TextBlock Text="👤 Kullanıcı:" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12.5" FontWeight="SemiBold" Foreground="#334155"/>
+                    <ComboBox ItemsSource="{Binding Users}" SelectedItem="{Binding SelectedUser}" DisplayMemberPath="Label"
+                              Style="{StaticResource NeuComboBoxStyle}" Height="34" Width="250" Margin="0,4,16,4"/>
+                    <TextBlock Text="Rol:" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12.5" FontWeight="SemiBold" Foreground="#334155"/>
+                    <ComboBox ItemsSource="{Binding Roles}" SelectedItem="{Binding SelectedRole}"
+                              Style="{StaticResource NeuComboBoxStyle}" Height="34" Width="140" Margin="0,4,16,4"/>
+                    <TextBlock Text="📅 Tarih:" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12.5" FontWeight="SemiBold" Foreground="#334155"/>
+                    <DatePicker SelectedDate="{Binding DateFrom, Mode=TwoWay}" Height="32" Width="120" FontSize="12.5" VerticalContentAlignment="Center"
+                                Margin="0,4,4,4" ToolTip="Başlangıç tarihi (boşsa sınır yok)"/>
+                    <TextBlock Text="–" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                    <DatePicker SelectedDate="{Binding DateTo, Mode=TwoWay}" Height="32" Width="120" FontSize="12.5" VerticalContentAlignment="Center"
+                                Margin="0,4,6,4" ToolTip="Bitiş tarihi (boşsa sınır yok)"/>
+                    <Button Content="Bugün" Command="{Binding TodayCommand}" Style="{StaticResource NeuButtonStyle}" Padding="10,5" FontSize="12" Margin="0,4,16,4"/>
+                    <TextBlock Text="🕒 Saat:" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12.5" FontWeight="SemiBold" Foreground="#334155"/>
+                    <TextBox Text="{Binding TimeFrom, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource NeuTextBoxStyle}" Width="64" Height="32"
+                             Margin="0,4,4,4" FontSize="12.5" ToolTip="Başlangıç saati, ör. 09:00"/>
+                    <TextBlock Text="–" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                    <TextBox Text="{Binding TimeTo, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource NeuTextBoxStyle}" Width="64" Height="32"
+                             Margin="0,4,16,4" FontSize="12.5" ToolTip="Bitiş saati, ör. 12:30"/>
+                    <TextBlock Text="Sıralama:" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12.5" FontWeight="SemiBold" Foreground="#334155"/>
+                    <ComboBox ItemsSource="{Binding SortOrders}" SelectedItem="{Binding SelectedSortOrder}"
+                              Style="{StaticResource NeuComboBoxStyle}" Height="34" Width="140" Margin="0,4,0,4"/>
+                </WrapPanel>
+            </Border>
+        </Grid>
 
         <Grid DockPanel.Dock="Top" Margin="2,0,2,14">
             <Border Background="#EAEFF5" CornerRadius="16" Effect="{StaticResource NeuShadowDark}"/>
@@ -25,6 +99,13 @@
                     Padding="14,12">
                 <DockPanel LastChildFill="True">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="⬇ Logları CSV Al"
+                                Command="{Binding ExportLogsCommand}"
+                                Style="{StaticResource NeuButtonStyle}"
+                                Margin="0,0,8,0"
+                                Padding="12,7"
+                                FontSize="12"
+                                ToolTip="Ekranda süzülmüş log kayıtlarını CSV olarak kaydet"/>
                         <Button Content="Yenile"
                                 Command="{Binding RefreshCommand}"
                                 Style="{StaticResource NeuButtonStyle}"
@@ -32,6 +113,7 @@
                                 Padding="12,7"
                                 FontSize="12"
                                 ToolTip="Logları veritabanından yeniden yükle"/>
+                        <StackPanel Orientation="Horizontal" Visibility="{Binding IsAdmin, Converter={StaticResource BoolToVis}}">
                         <Button Content="📄 Cevap Toplama Logunu Aç (.log)"
                                 Command="{Binding OpenAnswerLogFileCommand}"
                                 Style="{StaticResource TealButtonStyle}"
@@ -53,6 +135,7 @@
                                 Padding="12,7"
                                 FontSize="12"
                                 ToolTip="Log dosyalarının bulunduğu klasörü aç"/>
+                        </StackPanel>
                     </StackPanel>
 
                     <WrapPanel VerticalAlignment="Center">
@@ -64,13 +147,6 @@
                                  Margin="0,0,12,0"
                                  FontSize="12.5"
                                  ToolTip="Öğrenci adı, sınav adı, işlem ara..."/>
-                        <CheckBox Content="Sadece Sınav Gönderimleri"
-                                  IsChecked="{Binding OnlySubmissions}"
-                                  VerticalAlignment="Center"
-                                  Margin="0,0,12,0"
-                                  FontSize="12.5"
-                                  FontWeight="SemiBold"
-                                  Foreground="#1E293B"/>
                         <Button Content="Temizle"
                                 Command="{Binding ClearFilterCommand}"
                                 Style="{StaticResource NeuButtonStyle}"
@@ -141,6 +217,7 @@
                           SelectionMode="Single">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="Tarih - Saat" Binding="{Binding Time, StringFormat='dd.MM.yyyy HH:mm:ss'}" Width="165"/>
+                        <DataGridTextColumn Header="Kullanıcı" Binding="{Binding UserLabel}" Width="170"/>
                         <DataGridTextColumn Header="İşlem Türü" Binding="{Binding Action}" Width="245">
                             <DataGridTextColumn.ElementStyle>
                                 <Style TargetType="TextBlock">
