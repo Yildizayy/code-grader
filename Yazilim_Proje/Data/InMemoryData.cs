@@ -170,6 +170,31 @@ public class InMemorySubmissionRepository : ISubmissionRepository
         if (GetAll().FirstOrDefault(s => s.Id == submissionId) is { } s) s.Score = score;
     }
 
+    public void SaveManualOverrides(
+        int submissionId,
+        IEnumerable<(int QuestionId, double? ManualScore, string InstructorNote)> overrides,
+        double totalScore,
+        bool isEvaluated)
+    {
+        var item = _items.FirstOrDefault(s => s.Id == submissionId)
+            ?? throw new InvalidOperationException($"Gönderim bulunamadı (Id: {submissionId}).");
+
+        foreach (var (questionId, manualScore, instructorNote) in overrides)
+        {
+            var ans = item.Answers.FirstOrDefault(a => a.QuestionId == questionId);
+            if (ans == null)
+            {
+                ans = new Answer { QuestionId = questionId };
+                item.Answers.Add(ans);
+            }
+            ans.ManualScore = manualScore;
+            ans.InstructorNote = instructorNote ?? "";
+        }
+
+        item.Score = totalScore;
+        item.IsEvaluated = isEvaluated;
+    }
+
     public void UpdateSubmissionEvaluation(Submission submission)
     {
         ArgumentNullException.ThrowIfNull(submission);

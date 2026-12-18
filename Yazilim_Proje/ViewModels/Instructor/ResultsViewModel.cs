@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Windows;
 using System.Windows.Input;
 using Microsoft.Win32;
 using ProgLab.Core;
@@ -23,12 +24,22 @@ public class ExamFilterOption
 }
 
 /// <summary>
-/// Öğrencinin sınav kağıdındaki tek bir sorunun detaylı görünüm modeli.
+/// Öğrencinin sınav kağıdındaki tek bir sorunun detaylı görünüm ve manuel puanlama modeli.
 /// </summary>
-public class SubmissionQuestionItemViewModel
+public class SubmissionQuestionItemViewModel : ObservableObject
 {
     private static readonly CultureInfo TurkishCulture = new("tr-TR");
 
+    private readonly Action? _onChanged;
+    private double? _manualScore;
+    private double? _initialManualScore;
+    private string _scoreInputText = "";
+    private string _instructorNote = "";
+    private string _initialInstructorNote = "";
+    private string _scoreValidationError = "";
+    private bool _isInitializing;
+
+    public int QuestionId { get; init; }
     public int QuestionNumber { get; init; }
     public string QuestionTypeBadge { get; init; } = "";
     public string QuestionText { get; init; } = "";
@@ -42,9 +53,210 @@ public class SubmissionQuestionItemViewModel
     public string StatusText { get; init; } = "";
     public string StatusBackground { get; init; } = "#FFE8F4FD";
     public string StatusForeground { get; init; } = "#FF0066CC";
-    public double EarnedPoints { get; init; }
+
+    /// <summary>Sistemin otomatik hesapladığı orijinal soru puanı.</summary>
+    public double AutoPoints { get; init; }
+
+    /// <summary>Sorunun sınavdaki maksimum puan ağırlığı.</summary>
     public double MaxPoints { get; init; }
-    public string ScoreBadgeText => FormatScoreBadge(EarnedPoints, MaxPoints);
+
+    /// <summary>Eğitmenin manuel olarak verdiği puan; null ise otomatik puan geçerlidir.</summary>
+    public double? ManualScore
+    {
+        get => _manualScore;
+        private set
+        {
+            if (Nullable.Equals(_manualScore, value))
+                return;
+
+            _manualScore = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsManualOverride));
+            OnPropertyChanged(nameof(EffectivePoints));
+            OnPropertyChanged(nameof(EarnedPoints));
+            OnPropertyChanged(nameof(ScoreBadgeText));
+            OnPropertyChanged(nameof(ScoreTooltipText));
+            OnPropertyChanged(nameof(HasDirtyChanges));
+        }
+    }
+
+    public double? InitialManualScore => _initialManualScore;
+    public string InitialInstructorNote => _initialInstructorNote;
+
+    public double InitialEffectivePoints => _initialManualScore ?? AutoPoints;
+    public double EffectivePoints => _manualScore ?? AutoPoints;
+    public double EarnedPoints => EffectivePoints;
+    public bool IsManualOverride => _manualScore.HasValue;
+
+    public string AutoPointsHint => $"Otomatik: {FormatPoint(AutoPoints)}";
+    public string MaxPointsDisplay => $"/ {FormatPoint(MaxPoints)} Puan";
+    public string ScoreBadgeText => FormatScoreBadge(EffectivePoints, MaxPoints);
+
+    public string ScoreTooltipText => HasScoreValidationError
+        ? ScoreValidationError
+        : IsManualOverride
+            ? $"Manuel puan: {FormatPoint(EffectivePoints)} / {FormatPoint(MaxPoints)} (Otomatik: {FormatPoint(AutoPoints)})"
+            : $"Otomatik puan: {FormatPoint(AutoPoints)} / {FormatPoint(MaxPoints)} — Düzenlemek için tıklayın";
+
+    public string ScoreInputText
+    {
+        get => _scoreInputText;
+        set
+        {
+            if (!Set(ref _scoreInputText, value))
+                return;
+
+            if (_isInitializing)
+                return;
+
+            ValidateAndApplyScoreInput(value);
+            _onChanged?.Invoke();
+        }
+    }
+
+    public string ScoreValidationError
+    {
+        get => _scoreValidationError;
+        private set
+        {
+            if (Set(ref _scoreValidationError, value))
+            {
+                OnPropertyChanged(nameof(HasScoreValidationError));
+                OnPropertyChanged(nameof(ScoreTooltipText));
+            }
+        }
+    }
+
+    public bool HasScoreValidationError => !string.IsNullOrWhiteSpace(ScoreValidationError);
+
+    public string InstructorNote
+    {
+        get => _instructorNote;
+        set
+        {
+            string safe = value ?? "";
+            if (!Set(ref _instructorNote, safe))
+                return;
+
+            OnPropertyChanged(nameof(HasInstructorNote));
+            OnPropertyChanged(nameof(HasDirtyChanges));
+
+            if (!_isInitializing)
+                _onChanged?.Invoke();
+        }
+    }
+
+    public bool HasInstructorNote => !string.IsNullOrWhiteSpace(InstructorNote);
+
+    public bool HasScoreChangedFromSaved =>
+        !NullableDoubleEquals(_manualScore, _initialManualScore);
+
+    public bool HasNoteChangedFromSaved =>
+        !string.Equals((_instructorNote ?? "").Trim(), (_initialInstructorNote ?? "").Trim(), StringComparison.Ordinal);
+
+    public bool HasDirtyChanges => HasScoreChangedFromSaved || HasNoteChangedFromSaved;
+
+    public ICommand RevertToAutoCommand { get; }
+
+    public SubmissionQuestionItemViewModel(
+        double autoPoints,
+        double maxPoints,
+        double? initialManualScore,
+        string? initialInstructorNote,
+        Action? onChanged)
+    {
+        _onChanged = onChanged;
+        AutoPoints = Math.Round(Math.Clamp(autoPoints, 0.0, Math.Max(0.0, maxPoints)), 1);
+        MaxPoints = Math.Round(Math.Max(0.0, maxPoints), 1);
+
+        _isInitializing = true;
+        try
+        {
+            _initialManualScore = initialManualScore.HasValue
+                ? Math.Round(Math.Clamp(initialManualScore.Value, 0.0, MaxPoints), 1)
+                : null;
+            _manualScore = _initialManualScore;
+            _initialInstructorNote = (initialInstructorNote ?? "").Trim();
+            _instructorNote = _initialInstructorNote;
+            _scoreInputText = FormatPoint(EffectivePoints);
+        }
+        finally
+        {
+            _isInitializing = false;
+        }
+
+        RevertToAutoCommand = new RelayCommand(RevertToAuto);
+    }
+
+    private void ValidateAndApplyScoreInput(string? raw)
+    {
+        string trimmed = (raw ?? "").Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            ScoreValidationError = $"0 ile {FormatPoint(MaxPoints)} arasında geçerli bir puan girin.";
+            return;
+        }
+
+        // Hem virgül (,) hem nokta (.) ondalık ayracını kabul et
+        string normalized = trimmed.Replace(',', '.');
+        if (!double.TryParse(normalized, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double parsed) ||
+            double.IsNaN(parsed) || double.IsInfinity(parsed))
+        {
+            ScoreValidationError = $"Geçersiz sayı biçimi (0 - {FormatPoint(MaxPoints)} arası girin).";
+            return;
+        }
+
+        if (parsed < 0.0 || parsed > MaxPoints + 0.0001)
+        {
+            ScoreValidationError = $"Puan 0 ile {FormatPoint(MaxPoints)} arasında olmalıdır.";
+            return;
+        }
+
+        ScoreValidationError = "";
+        double rounded = Math.Round(Math.Clamp(parsed, 0.0, MaxPoints), 1);
+        ManualScore = Math.Abs(rounded - AutoPoints) < 0.001 ? null : rounded;
+    }
+
+    private void RevertToAuto()
+    {
+        ScoreValidationError = "";
+        ManualScore = null;
+
+        _isInitializing = true;
+        try
+        {
+            ScoreInputText = FormatPoint(AutoPoints);
+        }
+        finally
+        {
+            _isInitializing = false;
+        }
+
+        OnPropertyChanged(nameof(HasDirtyChanges));
+        _onChanged?.Invoke();
+    }
+
+    public void CommitSavedState()
+    {
+        _initialManualScore = _manualScore;
+        _initialInstructorNote = (_instructorNote ?? "").Trim();
+        _isInitializing = true;
+        try
+        {
+            ScoreInputText = FormatPoint(EffectivePoints);
+        }
+        finally
+        {
+            _isInitializing = false;
+        }
+        OnPropertyChanged(nameof(HasDirtyChanges));
+    }
+
+    public static string FormatPoint(double value)
+    {
+        bool whole = Math.Abs(value - Math.Round(value)) < 0.001;
+        return value.ToString(whole ? "0" : "0.0", TurkishCulture);
+    }
 
     private static string FormatScoreBadge(double earned, double max)
     {
@@ -52,6 +264,13 @@ public class SubmissionQuestionItemViewModel
                          Math.Abs(max - Math.Round(max)) < 0.001;
         string format = bothWhole ? "0" : "0.0";
         return $"{earned.ToString(format, TurkishCulture)} / {max.ToString(format, TurkishCulture)} Puan";
+    }
+
+    private static bool NullableDoubleEquals(double? a, double? b)
+    {
+        if (!a.HasValue && !b.HasValue) return true;
+        if (!a.HasValue || !b.HasValue) return false;
+        return Math.Abs(a.Value - b.Value) < 0.001;
     }
 }
 
@@ -65,6 +284,7 @@ public class ResultsViewModel : ObservableObject, IDisposable
 
     private readonly List<Submission> _allSubmissions = new();
     private bool _isUpdatingFilters;
+    private bool _bypassUnsavedPrompt;
 
     public ObservableCollection<Submission> Submissions { get; } = new();
     public ObservableCollection<SubmissionQuestionItemViewModel> SelectedPaperItems { get; } = new();
@@ -106,13 +326,26 @@ public class ResultsViewModel : ObservableObject, IDisposable
         get => _selectedSubmission;
         set
         {
+            if (ReferenceEquals(_selectedSubmission, value))
+                return;
+
+            // Kaydedilmemiş manuel puan/not değişikliği varken başka öğrenciye geçiliyorsa onay iste
+            if (!_bypassUnsavedPrompt && _selectedSubmission != null && HasUnsavedChanges)
+            {
+                if (!ConfirmDiscardUnsavedChanges())
+                {
+                    Application.Current?.Dispatcher?.InvokeAsync(() => OnPropertyChanged(nameof(SelectedSubmission)));
+                    return;
+                }
+            }
+
             if (Set(ref _selectedSubmission, value))
             {
                 OnPropertyChanged(nameof(HasSelectedSubmission));
                 OnPropertyChanged(nameof(HasNoSelectedSubmission));
                 OnPropertyChanged(nameof(IsSelectedEvaluated));
-                OnPropertyChanged(nameof(EvaluateButtonText));
                 BuildExamPaper(value);
+                NotifyDirtyAndActionProperties();
             }
         }
     }
@@ -120,7 +353,14 @@ public class ResultsViewModel : ObservableObject, IDisposable
     public bool HasSelectedSubmission => SelectedSubmission != null;
     public bool HasNoSelectedSubmission => SelectedSubmission == null;
     public bool IsSelectedEvaluated => SelectedSubmission?.IsEvaluated == true;
-    public string EvaluateButtonText => IsSelectedEvaluated ? "✓ Değerlendirme Yapıldı" : "Değerlendirme Yapıldı";
+    public bool HasUnsavedChanges => SelectedPaperItems.Any(i => i.HasDirtyChanges);
+    public bool HasValidationErrors => SelectedPaperItems.Any(i => i.HasScoreValidationError);
+
+    public string EvaluateButtonText => HasUnsavedChanges
+        ? "💾 Değişiklikleri Kaydet & Onayla"
+        : IsSelectedEvaluated
+            ? "✓ Değerlendirme Yapıldı"
+            : "Değerlendirme Yapıldı";
 
     private string _selectedExamTitle = "";
     public string SelectedExamTitle
@@ -163,10 +403,10 @@ public class ResultsViewModel : ObservableObject, IDisposable
             throw new UnauthorizedAccessException("Bu ekrana yalnızca eğitmenler erişebilir.");
         }
 
-        RefreshCommand = new RelayCommand(Reload);
+        RefreshCommand = new RelayCommand(ReloadWithGuard);
         ExportCsvCommand = new RelayCommand(ExportFilteredSubmissionsToCsv);
         MarkEvaluatedCommand = new RelayCommand(MarkSelectedAsEvaluated);
-        ClosePaperCommand = new RelayCommand(() => SelectedSubmission = null);
+        ClosePaperCommand = new RelayCommand(TryClosePaper);
         ClearFiltersCommand = new RelayCommand(() =>
         {
             _isUpdatingFilters = true;
@@ -186,9 +426,92 @@ public class ResultsViewModel : ObservableObject, IDisposable
     }
 
     private void OnSubmissionsChanged(Submission _) =>
-        System.Windows.Application.Current?.Dispatcher?.InvokeAsync(Reload);
+        Application.Current?.Dispatcher?.InvokeAsync(() =>
+        {
+            // Eğitmen aktif olarak puan düzenliyorsa kaydedilmemiş değişikliklerini ezme
+            if (HasUnsavedChanges)
+                return;
+            Reload();
+        });
 
     public void Dispose() => AppServices.SubmissionsChanged -= OnSubmissionsChanged;
+
+    private void ReloadWithGuard()
+    {
+        if (HasUnsavedChanges && !ConfirmDiscardUnsavedChanges())
+            return;
+
+        Reload();
+    }
+
+    private void TryClosePaper()
+    {
+        if (SelectedSubmission == null)
+            return;
+
+        if (HasUnsavedChanges && !ConfirmDiscardUnsavedChanges())
+            return;
+
+        _bypassUnsavedPrompt = true;
+        try
+        {
+            SelectedSubmission = null;
+        }
+        finally
+        {
+            _bypassUnsavedPrompt = false;
+        }
+    }
+
+    private static bool ConfirmDiscardUnsavedChanges()
+    {
+        var result = MessageBox.Show(
+            "Bu sınav kağıdında kaydedilmemiş manuel puan değişiklikleri veya eğitmen notları var.\n\nKaydetmeden kapatmak istiyor musunuz?",
+            "Kaydedilmemiş Değişiklikler",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning,
+            MessageBoxResult.No);
+        return result == MessageBoxResult.Yes;
+    }
+
+    private void NotifyDirtyAndActionProperties()
+    {
+        OnPropertyChanged(nameof(HasUnsavedChanges));
+        OnPropertyChanged(nameof(HasValidationErrors));
+        OnPropertyChanged(nameof(IsSelectedEvaluated));
+        OnPropertyChanged(nameof(EvaluateButtonText));
+    }
+
+    private double ComputeLivePaperTotalScore()
+    {
+        if (SelectedPaperItems.Count == 0)
+            return SelectedSubmission?.Score ?? 0.0;
+
+        double totalWeight = SelectedPaperItems.Sum(i => i.MaxPoints);
+        if (totalWeight <= 0)
+            return 0.0;
+
+        double earned = SelectedPaperItems.Sum(i => Math.Clamp(i.EffectivePoints, 0.0, i.MaxPoints));
+        return Math.Round(earned / totalWeight * 100.0, 1);
+    }
+
+    private void OnPaperItemChanged()
+    {
+        UpdateLivePaperSummary();
+        NotifyDirtyAndActionProperties();
+    }
+
+    private void UpdateLivePaperSummary()
+    {
+        if (SelectedSubmission == null)
+            return;
+
+        double liveScore = ComputeLivePaperTotalScore();
+        int manualCount = SelectedPaperItems.Count(i => i.IsManualOverride);
+        string manualSuffix = manualCount > 0 ? $"  (✎ {manualCount} Manuel)" : "";
+        SelectedPaperSummary =
+            $"Öğrenci: {SelectedSubmission.StudentName}   |   Okul No: {SelectedSubmission.DisplayStudentNumber}   |   Toplam Puan: {liveScore:F1}{manualSuffix}   |   Gönderim: {SelectedSubmission.SubmittedAt:dd.MM.yyyy HH:mm:ss}";
+    }
 
     private void Reload()
     {
@@ -257,7 +580,17 @@ public class ResultsViewModel : ObservableObject, IDisposable
         ApplyFilters();
 
         if (previousId.HasValue)
-            SelectedSubmission = Submissions.FirstOrDefault(s => s.Id == previousId.Value);
+        {
+            _bypassUnsavedPrompt = true;
+            try
+            {
+                SelectedSubmission = Submissions.FirstOrDefault(s => s.Id == previousId.Value);
+            }
+            finally
+            {
+                _bypassUnsavedPrompt = false;
+            }
+        }
     }
 
     private void UpdateExamFilterOptions()
@@ -338,7 +671,17 @@ public class ResultsViewModel : ObservableObject, IDisposable
         {
             var match = Submissions.FirstOrDefault(s => s.Id == previousId.Value);
             if (!ReferenceEquals(match, SelectedSubmission))
-                SelectedSubmission = match;
+            {
+                _bypassUnsavedPrompt = true;
+                try
+                {
+                    SelectedSubmission = match;
+                }
+                finally
+                {
+                    _bypassUnsavedPrompt = false;
+                }
+            }
         }
     }
 
@@ -346,11 +689,98 @@ public class ResultsViewModel : ObservableObject, IDisposable
     {
         if (SelectedSubmission == null) return;
 
-        SelectedSubmission.IsEvaluated = true;
-        AppServices.Submissions.SetEvaluated(SelectedSubmission.Id, true);
-        OnPropertyChanged(nameof(IsSelectedEvaluated));
-        OnPropertyChanged(nameof(EvaluateButtonText));
-        AppServices.Logs.Log($"Sınav değerlendirmesi tamamlandı: {SelectedSubmission.StudentName} (Okul No: {SelectedSubmission.DisplayStudentNumber}, Sınav #{SelectedSubmission.ExamId})");
+        if (HasValidationErrors)
+        {
+            MessageBox.Show(
+                "Lütfen kırmızı ile işaretlenen geçersiz soru puanlarını 0 ile maksimum puan arasında olacak şekilde düzeltin.",
+                "Geçersiz Puan Girişi",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return;
+        }
+
+        var submission = SelectedSubmission;
+        double newTotalScore = ComputeLivePaperTotalScore();
+        bool hadChanges = HasUnsavedChanges;
+
+        var dirtyItems = SelectedPaperItems.Where(i => i.HasDirtyChanges).ToList();
+        var overridesToSave = dirtyItems
+            .Select(i => (i.QuestionId, i.ManualScore, (i.InstructorNote ?? "").Trim()))
+            .ToList();
+
+        try
+        {
+            if (overridesToSave.Count > 0)
+            {
+                AppServices.Submissions.SaveManualOverrides(submission.Id, overridesToSave, newTotalScore, isEvaluated: true);
+            }
+            else
+            {
+                if (Math.Abs(submission.Score - newTotalScore) > 0.05)
+                    AppServices.Submissions.UpdateScore(submission.Id, newTotalScore);
+                AppServices.Submissions.SetEvaluated(submission.Id, true);
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Değişiklikler kaydedilirken hata oluştu:\n{ex.Message}", "Kayıt Hatası", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        // Bellek içi modeli ve Audit Log kayıtlarını güncelle
+        foreach (var item in dirtyItems)
+        {
+            double oldPoints = item.InitialEffectivePoints;
+            double newPoints = item.EffectivePoints;
+            string cleanNote = (item.InstructorNote ?? "").Trim();
+
+            var ans = submission.Answers.FirstOrDefault(a => a.QuestionId == item.QuestionId);
+            if (ans == null)
+            {
+                ans = new Answer { QuestionId = item.QuestionId };
+                submission.Answers.Add(ans);
+            }
+            ans.ManualScore = item.ManualScore;
+            ans.InstructorNote = cleanNote;
+
+            if (item.HasScoreChangedFromSaved)
+            {
+                string modeLabel = item.IsManualOverride ? "Manuel" : "Otomatik Puana Dönüldü";
+                string noteText = string.IsNullOrWhiteSpace(cleanNote) ? "Yok" : cleanNote;
+                AppServices.Logs.Log(
+                    $"Sınav manuel puan düzenlemesi ({modeLabel}): " +
+                    $"Sınav #{submission.ExamId} | Öğrenci: {submission.StudentName} (Öğrenci No: {submission.DisplayStudentNumber}) | " +
+                    $"Soru #{item.QuestionNumber} (Soru ID: {item.QuestionId}) | " +
+                    $"Puan: {SubmissionQuestionItemViewModel.FormatPoint(oldPoints)} -> {SubmissionQuestionItemViewModel.FormatPoint(newPoints)} / {SubmissionQuestionItemViewModel.FormatPoint(item.MaxPoints)} | " +
+                    $"Eğitmen Notu: {noteText}");
+            }
+            else if (item.HasNoteChangedFromSaved)
+            {
+                string noteText = string.IsNullOrWhiteSpace(cleanNote) ? "(Silindi)" : cleanNote;
+                AppServices.Logs.Log(
+                    $"Sınav eğitmen notu güncellendi: " +
+                    $"Sınav #{submission.ExamId} | Öğrenci: {submission.StudentName} (Öğrenci No: {submission.DisplayStudentNumber}) | " +
+                    $"Soru #{item.QuestionNumber} (Soru ID: {item.QuestionId}) | " +
+                    $"Eğitmen Notu: {noteText}");
+            }
+
+            item.CommitSavedState();
+        }
+
+        submission.Score = newTotalScore;
+        submission.IsEvaluated = true;
+
+        UpdateLivePaperSummary();
+        NotifyDirtyAndActionProperties();
+
+        AppServices.Logs.Log(
+            $"Sınav değerlendirmesi tamamlandı: {submission.StudentName} " +
+            $"(Okul No: {submission.DisplayStudentNumber}, Sınav #{submission.ExamId}, Toplam Puan: {submission.Score:F1})");
+
+        if (hadChanges)
+        {
+            ExportStatus = $"{submission.StudentName} için manuel puan/not değişiklikleri kaydedildi ve onaylandı (Toplam: {submission.Score:F1}).";
+        }
     }
 
     private void BuildExamPaper(Submission? submission)
@@ -368,9 +798,6 @@ public class ResultsViewModel : ObservableObject, IDisposable
         SelectedExamTitle = exam != null
             ? $"{exam.Title} (Sınav #{submission.ExamId})"
             : $"Sınav #{submission.ExamId}";
-
-        SelectedPaperSummary =
-            $"Öğrenci: {submission.StudentName}   |   Okul No: {submission.DisplayStudentNumber}   |   Toplam Puan: {submission.Score:F1}   |   Gönderim: {submission.SubmittedAt:dd.MM.yyyy HH:mm:ss}";
 
         // Sınavdaki soru sırasını baz al; sınav silinmişse veya farklı soru varsa gönderimdeki cevapları da ekle
         var questionIds = new List<int>();
@@ -396,17 +823,21 @@ public class ResultsViewModel : ObservableObject, IDisposable
             if (q == null)
             {
                 double fallbackMax = Math.Round(ScoringService.ResolveQuestionMaxPoints(exam, qId, totalQuestionCount), 1);
-                SelectedPaperItems.Add(new SubmissionQuestionItemViewModel
+                SelectedPaperItems.Add(new SubmissionQuestionItemViewModel(
+                    autoPoints: 0,
+                    maxPoints: fallbackMax,
+                    initialManualScore: a?.ManualScore,
+                    initialInstructorNote: a?.InstructorNote,
+                    onChanged: OnPaperItemChanged)
                 {
+                    QuestionId = qId,
                     QuestionNumber = number++,
                     QuestionTypeBadge = "Soru",
                     QuestionText = $"Soru #{qId}",
                     StudentAnswer = a != null ? (!string.IsNullOrWhiteSpace(a.Text) ? a.Text : a.Code) : "(Cevap yok)",
                     StatusText = "Cevaplandı",
                     StatusBackground = "#FFF1F5F9",
-                    StatusForeground = "#FF475569",
-                    EarnedPoints = 0,
-                    MaxPoints = fallbackMax
+                    StatusForeground = "#FF475569"
                 });
                 continue;
             }
@@ -436,8 +867,14 @@ public class ResultsViewModel : ObservableObject, IDisposable
                 bool isEmpty = a == null || a.SelectedOptionIndex < 0;
                 bool isCorrect = !isEmpty && a!.SelectedOptionIndex == q.CorrectOptionIndex;
 
-                SelectedPaperItems.Add(new SubmissionQuestionItemViewModel
+                SelectedPaperItems.Add(new SubmissionQuestionItemViewModel(
+                    autoPoints: earnedPoints,
+                    maxPoints: maxPoints,
+                    initialManualScore: a?.ManualScore,
+                    initialInstructorNote: a?.InstructorNote,
+                    onChanged: OnPaperItemChanged)
                 {
+                    QuestionId = q.Id,
                     QuestionNumber = number++,
                     QuestionTypeBadge = "Çoktan Seçmeli",
                     QuestionText = q.DisplayText,
@@ -445,9 +882,7 @@ public class ResultsViewModel : ObservableObject, IDisposable
                     CorrectAnswer = correctChoice,
                     StatusText = isEmpty ? "— Boş" : (isCorrect ? "✓ Doğru" : "✗ Yanlış"),
                     StatusBackground = isEmpty ? "#FFFEF3C7" : (isCorrect ? "#FFDCFCE7" : "#FFFEE2E2"),
-                    StatusForeground = isEmpty ? "#FFB45309" : (isCorrect ? "#FF15803D" : "#FFB91C1C"),
-                    EarnedPoints = earnedPoints,
-                    MaxPoints = maxPoints
+                    StatusForeground = isEmpty ? "#FFB45309" : (isCorrect ? "#FF15803D" : "#FFB91C1C")
                 });
             }
             else if (q.Type == QuestionType.Classic)
@@ -499,8 +934,14 @@ public class ResultsViewModel : ObservableObject, IDisposable
                     fg = "#FFB91C1C";
                 }
 
-                SelectedPaperItems.Add(new SubmissionQuestionItemViewModel
+                SelectedPaperItems.Add(new SubmissionQuestionItemViewModel(
+                    autoPoints: earnedPoints,
+                    maxPoints: maxPoints,
+                    initialManualScore: a?.ManualScore,
+                    initialInstructorNote: a?.InstructorNote,
+                    onChanged: OnPaperItemChanged)
                 {
+                    QuestionId = q.Id,
                     QuestionNumber = number++,
                     QuestionTypeBadge = "Klasik",
                     QuestionText = q.Text,
@@ -509,9 +950,7 @@ public class ResultsViewModel : ObservableObject, IDisposable
                     IsMissingAnswerKey = isMissingAnswerKey,
                     StatusText = statusText,
                     StatusBackground = bg,
-                    StatusForeground = fg,
-                    EarnedPoints = earnedPoints,
-                    MaxPoints = maxPoints
+                    StatusForeground = fg
                 });
             }
             else if (q.Type == QuestionType.Coding)
@@ -568,8 +1007,14 @@ public class ResultsViewModel : ObservableObject, IDisposable
                     statusFg = "#FF0066CC";
                 }
 
-                SelectedPaperItems.Add(new SubmissionQuestionItemViewModel
+                SelectedPaperItems.Add(new SubmissionQuestionItemViewModel(
+                    autoPoints: earnedPoints,
+                    maxPoints: maxPoints,
+                    initialManualScore: a?.ManualScore,
+                    initialInstructorNote: a?.InstructorNote,
+                    onChanged: OnPaperItemChanged)
                 {
+                    QuestionId = q.Id,
                     QuestionNumber = number++,
                     QuestionTypeBadge = "Kodlama",
                     QuestionText = q.Text,
@@ -579,12 +1024,12 @@ public class ResultsViewModel : ObservableObject, IDisposable
                     CompilerOutput = evalSummary,
                     StatusText = statusText,
                     StatusBackground = statusBg,
-                    StatusForeground = statusFg,
-                    EarnedPoints = earnedPoints,
-                    MaxPoints = maxPoints
+                    StatusForeground = statusFg
                 });
             }
         }
+
+        UpdateLivePaperSummary();
     }
 
     private void ExportFilteredSubmissionsToCsv()

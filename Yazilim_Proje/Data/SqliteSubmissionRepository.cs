@@ -58,8 +58,11 @@ public class SqliteSubmissionRepository : ISubmissionRepository
                     ("$q", a.QuestionId), ("$i", a.SelectedOptionIndex));
 
                 Sql.Exec(conn, tx,
-                    "INSERT INTO Answers (SubmissionId, QuestionId, SelectedOptionId, TextAnswer, Code, FallbackAnswerKey) VALUES ($s, $q, $o, $t, $c, $ak)",
-                    ("$s", s.Id), ("$q", a.QuestionId), ("$o", optionId), ("$t", a.Text ?? ""), ("$c", a.Code ?? ""), ("$ak", a.AnswerKey ?? ""));
+                    "INSERT INTO Answers (SubmissionId, QuestionId, SelectedOptionId, TextAnswer, Code, FallbackAnswerKey, ManualScore, InstructorNote) " +
+                    "VALUES ($s, $q, $o, $t, $c, $ak, $ms, $note)",
+                    ("$s", s.Id), ("$q", a.QuestionId), ("$o", optionId),
+                    ("$t", a.Text ?? ""), ("$c", a.Code ?? ""), ("$ak", a.AnswerKey ?? ""),
+                    ("$ms", (object?)a.ManualScore), ("$note", a.InstructorNote ?? ""));
                 int answerId = Sql.LastId(conn, tx);
 
                 if (a.Evaluation is { } ev)
@@ -172,6 +175,43 @@ public class SqliteSubmissionRepository : ISubmissionRepository
         {
             using var conn = DbConnectionFactory.Open();
             Sql.Exec(conn, null, "UPDATE Submissions SET TotalScore = $sc WHERE Id = $id", ("$sc", score), ("$id", submissionId));
+        }
+    }
+
+    /// <summary>
+    /// Eğitmenin soru bazlı manuel puan müdahalelerini, soru notlarını, toplam puanı ve
+    /// değerlendirme durumunu tek işlemde (transaction) veritabanına kaydeder.
+    /// </summary>
+    public void SaveManualOverrides(
+        int submissionId,
+        IEnumerable<(int QuestionId, double? ManualScore, string InstructorNote)> overrides,
+        double totalScore,
+        bool isEvaluated)
+    {
+        lock (DbConnectionFactory.SyncRoot)
+        {
+            using var conn = DbConnectionFactory.Open();
+            using var tx = conn.BeginTransaction();
+
+            EnsureSubmissionRecordExists(conn, tx, submissionId);
+
+            foreach (var (questionId, manualScore, instructorNote) in overrides)
+            {
+                int answerId = EnsureAnswerId(conn, tx, submissionId, questionId, "");
+                Sql.Exec(conn, tx,
+                    "UPDATE Answers SET ManualScore = $ms, InstructorNote = $note WHERE Id = $id",
+                    ("$ms", (object?)manualScore),
+                    ("$note", instructorNote ?? ""),
+                    ("$id", answerId));
+            }
+
+            Sql.Exec(conn, tx,
+                "UPDATE Submissions SET TotalScore = $sc, IsEvaluated = $ev WHERE Id = $id",
+                ("$sc", totalScore),
+                ("$ev", isEvaluated ? 1 : 0),
+                ("$id", submissionId));
+
+            tx.Commit();
         }
     }
 
@@ -358,7 +398,7 @@ public class SqliteSubmissionRepository : ISubmissionRepository
                 "  CASE WHEN a.SelectedOptionId IS NULL THEN -1 ELSE " +
                 "    (SELECT COUNT(*) FROM QuestionOptions o WHERE o.QuestionId = a.QuestionId AND o.Id < a.SelectedOptionId) END, " +
                 "  cr.AnswerId, cr.Compiled, cr.PassedTests, cr.TotalTests, cr.TimeComplexity, cr.SpaceComplexity, cr.PeakMemory, cr.CompilerOutput, " +
-                "  COALESCE(a.FallbackAnswerKey, ''), cr.RunTimeMs " +
+                "  COALESCE(a.FallbackAnswerKey, ''), cr.RunTimeMs, a.ManualScore, COALESCE(a.InstructorNote, '') " +
                 "FROM Answers a LEFT JOIN CodeResults cr ON cr.AnswerId = a.Id " +
                 $"WHERE a.SubmissionId IN (SELECT s.Id FROM Submissions s {where}) ORDER BY a.Id", ps))
             using (var r = cmd.ExecuteReader())
@@ -369,7 +409,9 @@ public class SqliteSubmissionRepository : ISubmissionRepository
                     {
                         QuestionId = r.GetInt32(1), Text = r.GetString(2), Code = r.GetString(3),
                         SelectedOptionIndex = r.GetInt32(4),
-                        AnswerKey = r.GetString(13)
+                        AnswerKey = r.GetString(13),
+                        ManualScore = r.IsDBNull(15) ? null : r.GetDouble(15),
+                        InstructorNote = r.GetString(16)
                     };
                     if (!r.IsDBNull(5))
                     {

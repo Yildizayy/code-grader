@@ -69,8 +69,15 @@ public class ScoringService : IScoringService
             var a = answers.FirstOrDefault(x => x.QuestionId == q.Id);
             if (a == null) continue;
 
-            double ratio = CalculateQuestionRatio(q, a, weights);
-            earned += ratio * qPoints;
+            if (a.ManualScore.HasValue)
+            {
+                earned += Math.Clamp(a.ManualScore.Value, 0.0, qPoints);
+            }
+            else
+            {
+                double ratio = CalculateQuestionRatio(q, a, weights);
+                earned += ratio * qPoints;
+            }
         }
 
         return totalWeight <= 0 ? 0 : Math.Round(earned / totalWeight * 100, 1);

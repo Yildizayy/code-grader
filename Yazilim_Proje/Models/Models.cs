@@ -281,6 +281,12 @@ public class Answer
     public string Text { get; set; } = "";
     public string Code { get; set; } = "";
     public EvaluationResult? Evaluation { get; set; }
+
+    /// <summary>Eğitmenin soru bazlı manuel olarak verdiği puan (null ise otomatik hesaplanan puan geçerlidir).</summary>
+    public double? ManualScore { get; set; }
+
+    /// <summary>Eğitmenin bu soru için eklediği puanlama notu veya gerekçesi.</summary>
+    public string InstructorNote { get; set; } = "";
 }
 
 public class Submission : INotifyPropertyChanged
@@ -288,6 +294,7 @@ public class Submission : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     private bool _isEvaluated;
+    private double _score;
 
     public int Id { get; set; }
     public int ExamId { get; set; }
@@ -301,7 +308,19 @@ public class Submission : INotifyPropertyChanged
     public string StudentUsername { get; set; } = "";
     public DateTime SubmittedAt { get; set; } = DateTime.Now;
     public List<Answer> Answers { get; set; } = new();
-    public double Score { get; set; }
+
+    public double Score
+    {
+        get => _score;
+        set
+        {
+            if (Math.Abs(_score - value) > 0.0001)
+            {
+                _score = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Score)));
+            }
+        }
+    }
 
     public bool IsEvaluated
     {

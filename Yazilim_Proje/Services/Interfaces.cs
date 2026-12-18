@@ -41,6 +41,7 @@ public interface ISubmissionRepository
     void UpdateCodeEvaluation(int submissionId, int questionId, EvaluationResult evaluation, double? updatedTotalScore = null, bool? isEvaluated = null);
     void UpdateSubmissionEvaluation(Submission submission);
     void UpdateScore(int submissionId, double score);
+    void SaveManualOverrides(int submissionId, IEnumerable<(int QuestionId, double? ManualScore, string InstructorNote)> overrides, double totalScore, bool isEvaluated);
 }
 
 public interface ILogService

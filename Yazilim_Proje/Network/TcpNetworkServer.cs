@@ -819,6 +819,8 @@ public class TcpNetworkServer : INetworkServer, IDisposable
             ans.Category ??= "";
             ans.QuestionText ??= "";
             ans.AnswerKey = ""; // Cevap anahtarı istemciden alınmaz, aşağıda sunucunun veritabanından doldurulur
+            ans.ManualScore = null; // Manuel puan yalnızca eğitmen ekranından verilebilir
+            ans.InstructorNote = "";
 
             bool hadClientEvaluation = ans.Evaluation != null;
             // İstemci tarafından gönderilen derleme/test/karmaşıklık sonucu güvenilir kabul edilmez;

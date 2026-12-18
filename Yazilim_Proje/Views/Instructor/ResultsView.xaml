@@ -33,6 +33,49 @@
                                 <Setter TargetName="BtnBorder" Property="BorderBrush" Value="#86EFAC"/>
                                 <Setter Property="Foreground" Value="#FFFFFF"/>
                             </DataTrigger>
+                            <DataTrigger Binding="{Binding HasUnsavedChanges}" Value="True">
+                                <Setter TargetName="BtnBorder" Property="Background" Value="#D97706"/>
+                                <Setter TargetName="BtnBorder" Property="BorderBrush" Value="#FDE68A"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </DataTrigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding HasUnsavedChanges}" Value="True"/>
+                                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="BtnBorder" Property="Background" Value="#B45309"/>
+                            </MultiDataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="RevertAutoButtonStyle" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Padding" Value="7,2"/>
+            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="#92400E"/>
+            <Setter Property="Background" Value="#FFFBEB"/>
+            <Setter Property="BorderBrush" Value="#FCD34D"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="RevBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="RevBorder" Property="Background" Value="#FEF3C7"/>
+                                <Setter TargetName="RevBorder" Property="BorderBrush" Value="#F59E0B"/>
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -283,8 +326,8 @@
                                                 Padding="16"
                                                 Margin="0,0,6,12">
                                             <StackPanel>
-                                                <DockPanel Margin="0,0,0,10">
-                                                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                                                <DockPanel Margin="0,0,0,6">
+                                                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
                                                         <TextBlock Text="{Binding QuestionNumber, StringFormat='Soru {0}'}" FontWeight="Bold" FontSize="14.5" Foreground="#0F172A" VerticalAlignment="Center" Margin="0,0,10,0"/>
                                                         <Border Background="#DBEAFE" CornerRadius="6" Padding="8,3" VerticalAlignment="Center">
                                                             <TextBlock Text="{Binding QuestionTypeBadge}" FontSize="11" FontWeight="Bold" Foreground="#1D4ED8"/>
@@ -295,11 +338,114 @@
                                                         <Border Background="{Binding StatusBackground}" CornerRadius="6" Padding="10,3" Margin="0,0,6,0" VerticalAlignment="Center">
                                                             <TextBlock Text="{Binding StatusText}" Foreground="{Binding StatusForeground}" FontSize="11" FontWeight="Bold"/>
                                                         </Border>
-                                                        <Border Background="#EDE9FE" BorderBrush="#C4B5FD" BorderThickness="1" CornerRadius="6" Padding="10,3" VerticalAlignment="Center">
-                                                            <TextBlock Text="{Binding ScoreBadgeText}" Foreground="#5B21B6" FontSize="11" FontWeight="Bold"/>
+
+                                                        <Border Background="#FEF3C7"
+                                                                BorderBrush="#F59E0B"
+                                                                BorderThickness="1"
+                                                                CornerRadius="6"
+                                                                Padding="7,3"
+                                                                Margin="0,0,6,0"
+                                                                VerticalAlignment="Center"
+                                                                Visibility="{Binding IsManualOverride, Converter={StaticResource BoolToVis}}"
+                                                                ToolTip="{Binding ScoreTooltipText}">
+                                                            <TextBlock Text="✎ Manuel" Foreground="#B45309" FontSize="10.5" FontWeight="Bold"/>
+                                                        </Border>
+
+                                                        <Button Content="↺ Otomatik"
+                                                                Command="{Binding RevertToAutoCommand}"
+                                                                Style="{StaticResource RevertAutoButtonStyle}"
+                                                                Margin="0,0,6,0"
+                                                                VerticalAlignment="Center"
+                                                                Visibility="{Binding IsManualOverride, Converter={StaticResource BoolToVis}}"
+                                                                ToolTip="Otomatik hesaplanan puana geri dön"/>
+
+                                                        <Border CornerRadius="6"
+                                                                BorderThickness="1"
+                                                                Padding="6,2,9,2"
+                                                                VerticalAlignment="Center"
+                                                                ToolTip="{Binding ScoreTooltipText}">
+                                                            <Border.Style>
+                                                                <Style TargetType="Border">
+                                                                    <Setter Property="Background" Value="#EDE9FE"/>
+                                                                    <Setter Property="BorderBrush" Value="#C4B5FD"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsManualOverride}" Value="True">
+                                                                            <Setter Property="Background" Value="#FEF3C7"/>
+                                                                            <Setter Property="BorderBrush" Value="#F59E0B"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding HasScoreValidationError}" Value="True">
+                                                                            <Setter Property="Background" Value="#FEF2F2"/>
+                                                                            <Setter Property="BorderBrush" Value="#DC2626"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Border.Style>
+                                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                <TextBox Text="{Binding ScoreInputText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                         Width="46"
+                                                                         Padding="4,1"
+                                                                         FontSize="11.5"
+                                                                         FontWeight="Bold"
+                                                                         HorizontalContentAlignment="Right"
+                                                                         VerticalContentAlignment="Center"
+                                                                         Background="#FFFFFF"
+                                                                         BorderThickness="1"
+                                                                         ToolTip="{Binding ScoreTooltipText}">
+                                                                    <TextBox.Style>
+                                                                        <Style TargetType="TextBox">
+                                                                            <Setter Property="Foreground" Value="#5B21B6"/>
+                                                                            <Setter Property="BorderBrush" Value="#DDD6FE"/>
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding IsManualOverride}" Value="True">
+                                                                                    <Setter Property="Foreground" Value="#92400E"/>
+                                                                                    <Setter Property="BorderBrush" Value="#FCD34D"/>
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding HasScoreValidationError}" Value="True">
+                                                                                    <Setter Property="Foreground" Value="#B91C1C"/>
+                                                                                    <Setter Property="BorderBrush" Value="#DC2626"/>
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </TextBox.Style>
+                                                                </TextBox>
+                                                                <TextBlock Text="{Binding MaxPointsDisplay}"
+                                                                           FontSize="11"
+                                                                           FontWeight="Bold"
+                                                                           Margin="5,0,0,0"
+                                                                           VerticalAlignment="Center">
+                                                                    <TextBlock.Style>
+                                                                        <Style TargetType="TextBlock">
+                                                                            <Setter Property="Foreground" Value="#5B21B6"/>
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding IsManualOverride}" Value="True">
+                                                                                    <Setter Property="Foreground" Value="#92400E"/>
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding HasScoreValidationError}" Value="True">
+                                                                                    <Setter Property="Foreground" Value="#B91C1C"/>
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </TextBlock.Style>
+                                                                </TextBlock>
+                                                            </StackPanel>
                                                         </Border>
                                                     </StackPanel>
                                                 </DockPanel>
+
+                                                <StackPanel HorizontalAlignment="Right" Margin="0,0,2,6">
+                                                    <TextBlock Text="{Binding AutoPointsHint}"
+                                                               FontSize="10.5"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="#64748B"
+                                                               HorizontalAlignment="Right"
+                                                               Visibility="{Binding IsManualOverride, Converter={StaticResource BoolToVis}}"/>
+                                                    <TextBlock Text="{Binding ScoreValidationError}"
+                                                               FontSize="10.5"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="#DC2626"
+                                                               HorizontalAlignment="Right"
+                                                               Visibility="{Binding HasScoreValidationError, Converter={StaticResource BoolToVis}}"/>
+                                                </StackPanel>
 
                                                 <TextBlock Text="{Binding QuestionText}" TextWrapping="Wrap" FontSize="13.5" FontWeight="SemiBold" Foreground="#1E293B" Margin="0,0,0,12"/>
 
@@ -361,6 +507,49 @@
                                                                FontSize="12"
                                                                FontWeight="Bold"
                                                                Foreground="#B45309"/>
+                                                </Border>
+
+                                                <Border Background="#FFFFFF"
+                                                        BorderBrush="#CBD5E1"
+                                                        BorderThickness="1"
+                                                        CornerRadius="10"
+                                                        Padding="10,8"
+                                                        Margin="0,8,0,0">
+                                                    <StackPanel>
+                                                        <TextBlock Text="💬 Eğitmen Notu"
+                                                                   FontSize="10.5"
+                                                                   FontWeight="Bold"
+                                                                   Foreground="#475569"
+                                                                   Margin="0,0,0,4"/>
+                                                        <Grid>
+                                                            <TextBlock Text="Puan düzenleme gerekçesi veya değerlendirme notu ekleyin (isteğe bağlı)..."
+                                                                       FontSize="11.5"
+                                                                       Foreground="#94A3B8"
+                                                                       IsHitTestVisible="False"
+                                                                       TextWrapping="Wrap"
+                                                                       VerticalAlignment="Center">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding Text, ElementName=InstructorNoteInput}" Value="">
+                                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                            <TextBox x:Name="InstructorNoteInput"
+                                                                     Text="{Binding InstructorNote, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                     Style="{x:Null}"
+                                                                     BorderThickness="0"
+                                                                     Background="Transparent"
+                                                                     TextWrapping="Wrap"
+                                                                     FontSize="12"
+                                                                     Foreground="#0F172A"
+                                                                     MinHeight="20"/>
+                                                        </Grid>
+                                                    </StackPanel>
                                                 </Border>
                                             </StackPanel>
                                         </Border>

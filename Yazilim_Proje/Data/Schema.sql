@@ -129,6 +129,8 @@ CREATE TABLE IF NOT EXISTS Answers (
     TextAnswer        TEXT    NOT NULL DEFAULT '',
     Code              TEXT    NOT NULL DEFAULT '',
     FallbackAnswerKey TEXT    NOT NULL DEFAULT '',
+    ManualScore       REAL    NULL,
+    InstructorNote    TEXT    NOT NULL DEFAULT '',
     UNIQUE (SubmissionId, QuestionId),
     FOREIGN KEY (SubmissionId)     REFERENCES Submissions(Id)     ON DELETE CASCADE,
     FOREIGN KEY (QuestionId)       REFERENCES Questions(Id)       ON DELETE RESTRICT,
