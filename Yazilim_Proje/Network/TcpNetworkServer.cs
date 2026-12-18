@@ -847,6 +847,109 @@ public class TcpNetworkServer : INetworkServer, IDisposable
         LogMissingSubmissionsLater(examId, session.Title);
     }
 
+    /// <summary>
+    /// Eğitmen aktif (veya yeni dolmuş) bir sınava ek süre eklediğinde sunucu tarafındaki bitiş
+    /// zamanını uzatır ve bağlı tüm öğrencilerin sayaçlarına ek süreyi anında eş zamanlı yayınlar.
+    /// </summary>
+    public async Task ExtendExamTimeAsync(Exam exam, int extraMinutes)
+    {
+        if (extraMinutes <= 0)
+            return;
+
+        HydrateExamQuestionsForBroadcast(exam);
+
+        var nowUtc = DateTime.UtcNow;
+        var calculatedRemaining = exam.CalculateRemainingTime(DateTime.Now);
+
+        var session = _activeExams.AddOrUpdate(
+            exam.Id,
+            id =>
+            {
+                TimeSpan effectiveRemaining = calculatedRemaining > TimeSpan.Zero
+                    ? calculatedRemaining
+                    : TimeSpan.FromMinutes(extraMinutes);
+
+                return new ActiveExamSession
+                {
+                    ExamId = id,
+                    Title = exam.Title,
+                    StartUtc = nowUtc,
+                    EndUtc = nowUtc.Add(effectiveRemaining),
+                    IsEnded = false,
+                    EndedByInstructor = false,
+                    AutoSubmitOnTimeout = exam.AutoSubmitOnTimeout,
+                    EndedAtUtc = null,
+                    ExpirationBroadcasted = false
+                };
+            },
+            (_, existing) =>
+            {
+                DateTime baseEndUtc = (!existing.IsEnded && existing.EndUtc > nowUtc)
+                    ? existing.EndUtc
+                    : nowUtc;
+
+                DateTime newEndUtc = baseEndUtc.AddMinutes(extraMinutes);
+
+                // Eğer veritabanındaki planlanan bitiş saati daha ileri ise en güncelini koru
+                DateTime examEndUtc = calculatedRemaining > TimeSpan.Zero
+                    ? nowUtc.Add(calculatedRemaining)
+                    : newEndUtc;
+                if (examEndUtc > newEndUtc && (examEndUtc - newEndUtc).TotalSeconds <= 60)
+                    newEndUtc = examEndUtc;
+
+                existing.Title = exam.Title;
+                existing.EndUtc = newEndUtc;
+                existing.IsEnded = false;
+                existing.EndedByInstructor = false;
+                existing.AutoSubmitOnTimeout = exam.AutoSubmitOnTimeout;
+                existing.EndedAtUtc = null;
+                existing.ExpirationBroadcasted = false;
+                return existing;
+            });
+
+        int remainingSeconds = Math.Max(1, (int)Math.Ceiling((session.EndUtc - nowUtc).TotalSeconds));
+        string notice = $"Eğitmen sınava +{extraMinutes} dakika ek süre ekledi.";
+
+        var extraDto = new ExtraTimeDto
+        {
+            ExamId = exam.Id,
+            AddedMinutes = extraMinutes,
+            NewRemainingSeconds = remainingSeconds,
+            ServerUtcMs = new DateTimeOffset(nowUtc).ToUnixTimeMilliseconds(),
+            NewExamEndUtcMs = new DateTimeOffset(session.EndUtc).ToUnixTimeMilliseconds(),
+            NewExamDate = exam.ExamDate ?? DateTime.Today.ToString("yyyy-MM-dd"),
+            NewEndTime = exam.EndTime,
+            NewDurationMinutes = exam.DurationMinutes,
+            Message = notice
+        };
+
+        string examLine = NetworkProtocol.SerializeLine(NetworkMessageType.SinavGonder, CopyForStudents(exam));
+        string syncLine = NetworkProtocol.SerializeLine(NetworkMessageType.SureSenkronize, BuildTimeSyncDto(session, nowUtc, notice));
+        string extraLine = NetworkProtocol.SerializeLine(NetworkMessageType.EkSureEklendi, extraDto);
+
+        var snapshot = GetClientSnapshot();
+        ConnectedStudentsChanged?.Invoke();
+        await Task.WhenAll(snapshot.Select(c => BroadcastLinesToSingleClientAsync(c, examLine, syncLine, extraLine))).ConfigureAwait(false);
+
+        AppServices.Logs.Log(
+            $"Sınava ek süre verildi: [ID: {exam.Id}] '{exam.Title}' (+{extraMinutes} dk, yeni bitiş: {exam.EndTime}, {snapshot.Count} bağlı öğrenciye iletildi).");
+    }
+
+    private async Task BroadcastLinesToSingleClientAsync(ClientConnection conn, params string[] lines)
+    {
+        try
+        {
+            foreach (var line in lines)
+            {
+                await conn.SendAsync(line).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            RemoveClient(conn);
+        }
+    }
+
     private async Task BroadcastExamToSingleClientAsync(ClientConnection conn, string firstLine, string secondLine)
     {
         try

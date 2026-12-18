@@ -55,6 +55,7 @@ public interface INetworkServer
     Task StartAsync(int port);
     Task BroadcastExamAsync(Exam exam);
     Task EndExamAsync(int examId, string? reason = null);
+    Task ExtendExamTimeAsync(Exam exam, int extraMinutes);
     event Action<Submission>? SubmissionReceived;
 }
 

@@ -405,6 +405,7 @@ public class ExamViewModel : ObservableObject, IDisposable
     private readonly Exam _exam;
     private readonly Action _onFinished;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private DispatcherTimer? _extraTimeNoticeTimer;
     private readonly bool _hasScheduledEndTime;
     private TimeSpan _remaining;
     private bool _hasServerTimeSync;
@@ -439,6 +440,19 @@ public class ExamViewModel : ObservableObject, IDisposable
 
     private string _remainingText = "";
     public string RemainingText { get => _remainingText; set => Set(ref _remainingText, value); }
+
+    private string _extraTimeNotice = "";
+    public string ExtraTimeNotice
+    {
+        get => _extraTimeNotice;
+        private set
+        {
+            if (Set(ref _extraTimeNotice, value))
+                OnPropertyChanged(nameof(HasExtraTimeNotice));
+        }
+    }
+
+    public bool HasExtraTimeNotice => !string.IsNullOrWhiteSpace(ExtraTimeNotice);
 
     private bool _isTimeExpiredLocked;
     public bool IsTimeExpiredLocked
@@ -599,9 +613,10 @@ public class ExamViewModel : ObservableObject, IDisposable
 
         UpdateRemainingText();
 
-        // Sunucu süre senkronizasyonu, sınav bitirme komutu ve bağlantı durumu olaylarını dinle
+        // Sunucu süre senkronizasyonu, sınav bitirme, ek süre ve bağlantı durumu olaylarını dinle
         AppServices.TcpClient.TimeSynced += OnTimeSynced;
         AppServices.TcpClient.ExamEnded += OnExamEnded;
+        AppServices.TcpClient.ExtraTimeAdded += OnExtraTimeAdded;
         AppServices.TcpClient.DetailedStateChanged += OnDetailedStateChanged;
 
         // Bağlantı kopmuşsa arka planda otomatik yeniden keşif ve bağlanma çalışmaya devam etsin
@@ -693,10 +708,70 @@ public class ExamViewModel : ObservableObject, IDisposable
             if (firstSync)
                 OnPropertyChanged(nameof(ConnectionBadgeText));
 
+            if (!sync.IsEnded && sync.RemainingSeconds > 0 && IsTimeExpiredLocked)
+            {
+                IsTimeExpiredLocked = false;
+                if (!_timer.IsEnabled)
+                    _timer.Start();
+            }
+
             if (sync.IsEnded || sync.RemainingSeconds <= 0)
             {
                 await HandleTimeoutOrEndAsync(sync.Reason ?? "Sınav süresi sunucu saatine göre sona erdi.", forceAutoSubmit: false);
             }
+        });
+    }
+
+    private void OnExtraTimeAdded(ExtraTimeDto dto)
+    {
+        if (dto.ExamId != _exam.Id)
+            return;
+
+        Application.Current?.Dispatcher?.InvokeAsync(() =>
+        {
+            if (_disposed || _submitted) return;
+
+            if (!string.IsNullOrWhiteSpace(dto.NewExamDate))
+                _exam.ExamDate = dto.NewExamDate;
+            if (!string.IsNullOrWhiteSpace(dto.NewEndTime))
+                _exam.EndTime = dto.NewEndTime;
+            if (dto.NewDurationMinutes > 0)
+                _exam.DurationMinutes = dto.NewDurationMinutes;
+
+            bool firstSync = !_hasServerTimeSync;
+            _hasServerTimeSync = true;
+            _serverSyncAnchorTick = Environment.TickCount64;
+            _serverRemainingAtAnchor = TimeSpan.FromSeconds(Math.Max(0, dto.NewRemainingSeconds));
+            _remaining = _serverRemainingAtAnchor;
+
+            if (IsTimeExpiredLocked && _remaining > TimeSpan.Zero)
+            {
+                IsTimeExpiredLocked = false;
+            }
+
+            if (!_timer.IsEnabled && _remaining > TimeSpan.Zero)
+            {
+                _timer.Start();
+            }
+
+            UpdateRemainingText();
+            if (firstSync)
+                OnPropertyChanged(nameof(ConnectionBadgeText));
+
+            string endInfo = string.IsNullOrWhiteSpace(dto.NewEndTime) ? "" : $" (Yeni bitiş: {dto.NewEndTime})";
+            ExtraTimeNotice = $"⏱️ Eğitmen sınava +{dto.AddedMinutes} dakika ek süre ekledi!{endInfo}";
+
+            _extraTimeNoticeTimer?.Stop();
+            _extraTimeNoticeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+            _extraTimeNoticeTimer.Tick += (_, _) =>
+            {
+                _extraTimeNoticeTimer?.Stop();
+                if (!_disposed)
+                    ExtraTimeNotice = "";
+            };
+            _extraTimeNoticeTimer.Start();
+
+            AppServices.Logs.Log($"Sınava ek süre uygulandı: [Sınav: {_exam.Title}] (+{dto.AddedMinutes} dk, güncel kalan: {RemainingText})");
         });
     }
 
@@ -752,8 +827,10 @@ public class ExamViewModel : ObservableObject, IDisposable
         _disposed = true;
 
         _timer.Stop();
+        _extraTimeNoticeTimer?.Stop();
         AppServices.TcpClient.TimeSynced -= OnTimeSynced;
         AppServices.TcpClient.ExamEnded -= OnExamEnded;
+        AppServices.TcpClient.ExtraTimeAdded -= OnExtraTimeAdded;
         AppServices.TcpClient.DetailedStateChanged -= OnDetailedStateChanged;
     }
 

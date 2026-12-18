@@ -132,6 +132,7 @@ public class StudentHomeViewModel : ObservableObject, IDisposable
         AppServices.Client.ExamReceived += OnExamReceivedFromNetwork;
         AppServices.TcpClient.DetailedStateChanged += OnDetailedStateChanged;
         AppServices.TcpClient.ExamEnded += OnExamEndedFromNetwork;
+        AppServices.TcpClient.ExtraTimeAdded += OnExtraTimeAddedFromNetwork;
         AppServices.TcpClient.PendingCountChanged += OnPendingCountChanged;
 
         RefreshPublishedExams();
@@ -171,6 +172,30 @@ public class StudentHomeViewModel : ObservableObject, IDisposable
                 localExam.IsStarted = false;
                 localExam.ExamDate = DateTime.Today.ToString("yyyy-MM-dd");
                 localExam.EndTime = DateTime.Now.ToString("HH:mm");
+                AppServices.Exams.Update(localExam);
+            }
+        }
+        catch { }
+
+        Application.Current?.Dispatcher?.InvokeAsync(RefreshPublishedExams);
+    }
+
+    private void OnExtraTimeAddedFromNetwork(ExtraTimeDto dto)
+    {
+        try
+        {
+            var localExam = AppServices.Exams.GetAll().FirstOrDefault(e => e.Id == dto.ExamId);
+            if (localExam != null)
+            {
+                if (!string.IsNullOrWhiteSpace(dto.NewExamDate))
+                    localExam.ExamDate = dto.NewExamDate;
+                if (!string.IsNullOrWhiteSpace(dto.NewEndTime))
+                    localExam.EndTime = dto.NewEndTime;
+                if (dto.NewDurationMinutes > 0)
+                    localExam.DurationMinutes = dto.NewDurationMinutes;
+                if (localExam.IsPublished)
+                    localExam.IsStarted = true;
+
                 AppServices.Exams.Update(localExam);
             }
         }
@@ -482,6 +507,7 @@ public class StudentHomeViewModel : ObservableObject, IDisposable
         AppServices.Client.ExamReceived -= OnExamReceivedFromNetwork;
         AppServices.TcpClient.DetailedStateChanged -= OnDetailedStateChanged;
         AppServices.TcpClient.ExamEnded -= OnExamEndedFromNetwork;
+        AppServices.TcpClient.ExtraTimeAdded -= OnExtraTimeAddedFromNetwork;
         AppServices.TcpClient.PendingCountChanged -= OnPendingCountChanged;
     }
 }
