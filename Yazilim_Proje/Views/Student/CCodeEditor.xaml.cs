@@ -160,13 +160,22 @@ public partial class CCodeEditor : UserControl
         }
 
         // Çok satırlı seçimde veya Shift+Tab durumunda ilgili satırları toplu girintile / geri al
-        int startLine = EditorTextBox.GetLineIndexFromCharacterIndex(selStart);
-        int endAnchor = selLength > 0 ? Math.Max(selStart, selStart + selLength - 1) : selStart;
+        int lineCount = EditorTextBox.LineCount;
+        if (lineCount <= 0)
+            return;
+
+        int safeSelStart = Math.Clamp(selStart, 0, text.Length);
+        int endAnchor = selLength > 0 ? Math.Clamp(selStart + selLength - 1, safeSelStart, text.Length) : safeSelStart;
+        int startLine = EditorTextBox.GetLineIndexFromCharacterIndex(safeSelStart);
         int endLine = EditorTextBox.GetLineIndexFromCharacterIndex(endAnchor);
+        if (startLine < 0 || endLine < 0 || startLine >= lineCount || endLine >= lineCount)
+            return;
 
         int blockStart = EditorTextBox.GetCharacterIndexFromLineIndex(startLine);
         int lastLineStart = EditorTextBox.GetCharacterIndexFromLineIndex(endLine);
         int lastLineLen = EditorTextBox.GetLineLength(endLine);
+        if (blockStart < 0 || lastLineStart < 0 || lastLineLen < 0)
+            return;
         int blockEnd = Math.Min(text.Length, lastLineStart + lastLineLen);
 
         string block = text[blockStart..blockEnd];
@@ -216,10 +225,31 @@ public partial class CCodeEditor : UserControl
     private void HandleEnterAutoIndent()
     {
         string text = EditorTextBox.Text;
-        int caret = EditorTextBox.SelectionStart;
+        int caret = Math.Clamp(EditorTextBox.SelectionStart, 0, text.Length);
 
-        int lineIndex = EditorTextBox.GetLineIndexFromCharacterIndex(caret);
-        int lineStart = EditorTextBox.GetCharacterIndexFromLineIndex(lineIndex);
+        int lineStart = 0;
+        int lineCount = EditorTextBox.LineCount;
+        if (lineCount > 0)
+        {
+            int lineIndex = EditorTextBox.GetLineIndexFromCharacterIndex(caret);
+            if (lineIndex >= 0 && lineIndex < lineCount)
+            {
+                int idx = EditorTextBox.GetCharacterIndexFromLineIndex(lineIndex);
+                if (idx >= 0)
+                    lineStart = idx;
+            }
+            else if (caret > 0)
+            {
+                int prevNewline = text.LastIndexOf('\n', caret - 1);
+                lineStart = prevNewline >= 0 ? prevNewline + 1 : 0;
+            }
+        }
+        else if (caret > 0)
+        {
+            int prevNewline = text.LastIndexOf('\n', caret - 1);
+            lineStart = prevNewline >= 0 ? prevNewline + 1 : 0;
+        }
+
         int prefixLen = Math.Max(0, caret - lineStart);
         string lineBeforeCaret = text.Substring(lineStart, prefixLen);
 
@@ -291,13 +321,23 @@ public partial class CCodeEditor : UserControl
             return;
         }
 
-        int line = EditorTextBox.GetLineIndexFromCharacterIndex(caret);
-        line = Math.Clamp(line, 0, lineCount - 1);
+        try
+        {
+            int line = EditorTextBox.GetLineIndexFromCharacterIndex(caret);
+            if (line < 0 || line >= lineCount)
+                line = Math.Clamp(line, 0, lineCount - 1);
 
-        int lineStart = EditorTextBox.GetCharacterIndexFromLineIndex(line);
-        int col = Math.Max(0, caret - lineStart) + 1;
+            int lineStart = EditorTextBox.GetCharacterIndexFromLineIndex(line);
+            if (lineStart < 0)
+                lineStart = 0;
 
-        CaretStatusText.Text = $"Satır {line + 1}, Sütun {col}";
+            int col = Math.Max(0, caret - lineStart) + 1;
+            CaretStatusText.Text = $"Satır {line + 1}, Sütun {col}";
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            CaretStatusText.Text = "Satır 1, Sütun 1";
+        }
     }
 
     private void RefreshOverlays()
@@ -344,26 +384,45 @@ internal sealed class LineNumberGutter : FrameworkElement
 
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         double fontSize = _editor.FontSize;
-        int totalLines = Math.Max(1, _editor.LineCount);
-        int activeLine = _editor.GetLineIndexFromCharacterIndex(_editor.CaretIndex);
-
-        int firstVisible = _editor.GetFirstVisibleLineIndex();
-        int lastVisible = _editor.GetLastVisibleLineIndex();
-
-        if (firstVisible < 0 || lastVisible < firstVisible)
+        int lineCount = _editor.LineCount;
+        if (lineCount <= 0)
         {
             DrawLineNumber(dc, 1, _editor.Padding.Top, fontSize * 1.3, isActive: true, fontSize, dpi);
             return;
         }
 
-        lastVisible = Math.Min(lastVisible + 1, totalLines - 1);
+        int safeCaret = Math.Clamp(_editor.CaretIndex, 0, _editor.Text.Length);
+        int activeLine = _editor.GetLineIndexFromCharacterIndex(safeCaret);
+
+        int firstVisible = _editor.GetFirstVisibleLineIndex();
+        int lastVisible = _editor.GetLastVisibleLineIndex();
+
+        if (firstVisible < 0 || firstVisible >= lineCount || lastVisible < firstVisible)
+        {
+            DrawLineNumber(dc, 1, _editor.Padding.Top, fontSize * 1.3, isActive: true, fontSize, dpi);
+            return;
+        }
+
+        lastVisible = Math.Min(lastVisible + 1, lineCount - 1);
 
         for (int line = firstVisible; line <= lastVisible; line++)
         {
-            int charIndex = _editor.GetCharacterIndexFromLineIndex(line);
-            if (charIndex < 0) continue;
+            if (line >= _editor.LineCount)
+                break;
 
-            Rect rect = _editor.GetRectFromCharacterIndex(charIndex);
+            int charIndex;
+            Rect rect;
+            try
+            {
+                charIndex = _editor.GetCharacterIndexFromLineIndex(line);
+                if (charIndex < 0) continue;
+                rect = _editor.GetRectFromCharacterIndex(charIndex);
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                break;
+            }
+
             if (rect.IsEmpty) continue;
 
             if (rect.Bottom < 0 || rect.Top > ActualHeight)
@@ -460,20 +519,31 @@ internal sealed class CodeSyntaxOverlay : FrameworkElement
             return;
 
         string fullText = _editor.Text;
-        int totalLines = Math.Max(1, _editor.LineCount);
-        int activeLine = _editor.GetLineIndexFromCharacterIndex(_editor.CaretIndex);
+        int lineCount = _editor.LineCount;
+        if (lineCount <= 0)
+            return;
+
+        int safeCaret = Math.Clamp(_editor.CaretIndex, 0, fullText.Length);
+        int activeLine = _editor.GetLineIndexFromCharacterIndex(safeCaret);
 
         // Aktif satır arka plan vurgusu
-        if (activeLine >= 0 && activeLine < totalLines)
+        if (activeLine >= 0 && activeLine < lineCount)
         {
-            int activeCharIdx = _editor.GetCharacterIndexFromLineIndex(activeLine);
-            if (activeCharIdx >= 0)
+            try
             {
-                Rect activeRect = _editor.GetRectFromCharacterIndex(activeCharIdx);
-                if (!activeRect.IsEmpty && activeRect.Height > 0)
+                int activeCharIdx = _editor.GetCharacterIndexFromLineIndex(activeLine);
+                if (activeCharIdx >= 0)
                 {
-                    dc.DrawRectangle(ActiveLineBrush, null, new Rect(0, activeRect.Top, ActualWidth, activeRect.Height));
+                    Rect activeRect = _editor.GetRectFromCharacterIndex(activeCharIdx);
+                    if (!activeRect.IsEmpty && activeRect.Height > 0)
+                    {
+                        dc.DrawRectangle(ActiveLineBrush, null, new Rect(0, activeRect.Top, ActualWidth, activeRect.Height));
+                    }
                 }
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                // Yüksek DPI / yerleşim yenilenirken geçici indeks uyuşmazlığı yok sayılır
             }
         }
 
@@ -482,10 +552,10 @@ internal sealed class CodeSyntaxOverlay : FrameworkElement
 
         int firstVisible = _editor.GetFirstVisibleLineIndex();
         int lastVisible = _editor.GetLastVisibleLineIndex();
-        if (firstVisible < 0 || lastVisible < firstVisible)
+        if (firstVisible < 0 || firstVisible >= lineCount || lastVisible < firstVisible)
             return;
 
-        lastVisible = Math.Min(lastVisible + 1, totalLines - 1);
+        lastVisible = Math.Min(lastVisible + 1, lineCount - 1);
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         double fontSize = _editor.FontSize;
 
@@ -497,13 +567,27 @@ internal sealed class CodeSyntaxOverlay : FrameworkElement
         {
             for (int line = firstVisible; line <= lastVisible; line++)
             {
-                int lineStart = _editor.GetCharacterIndexFromLineIndex(line);
-                if (lineStart < 0) continue;
+                if (line >= _editor.LineCount)
+                    break;
 
-                string rawLine = _editor.GetLineText(line);
+                int lineStart;
+                string rawLine;
+                Rect charRect;
+                try
+                {
+                    lineStart = _editor.GetCharacterIndexFromLineIndex(line);
+                    if (lineStart < 0) continue;
+
+                    rawLine = _editor.GetLineText(line);
+                    charRect = _editor.GetRectFromCharacterIndex(lineStart);
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    // Yüksek DPI / kaydırma / yeniden boyutlandırma sırasında WPF satır düzeni henüz güncellenmemiş olabilir
+                    break;
+                }
+
                 string lineText = rawLine.TrimEnd('\r', '\n');
-
-                Rect charRect = _editor.GetRectFromCharacterIndex(lineStart);
                 if (charRect.IsEmpty)
                 {
                     inBlockComment = AdvanceBlockCommentState(lineText, inBlockComment);
@@ -537,10 +621,21 @@ internal sealed class CodeSyntaxOverlay : FrameworkElement
     private static bool ComputeBlockCommentStateBeforeLine(TextBox editor, int targetLine)
     {
         bool inComment = false;
-        for (int line = 0; line < targetLine; line++)
+        int safeTarget = Math.Min(targetLine, Math.Max(0, editor.LineCount));
+        for (int line = 0; line < safeTarget; line++)
         {
-            string lineText = editor.GetLineText(line);
-            inComment = AdvanceBlockCommentState(lineText, inComment);
+            if (line >= editor.LineCount)
+                break;
+
+            try
+            {
+                string lineText = editor.GetLineText(line);
+                inComment = AdvanceBlockCommentState(lineText, inComment);
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                break;
+            }
         }
         return inComment;
     }
