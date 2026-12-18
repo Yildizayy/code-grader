@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace ProgLab.Evaluation;
 
@@ -14,6 +15,14 @@ public sealed class GccCompilerService
     private const string ExecutableFileName = "main.exe";
     private const int MaxCompilerOutputBytes = 16 * 1024;
     private const string TruncationNotice = "\n... [Derleyici çıktısı 16 KB sınırını aştığı için kısaltıldı]";
+
+    private static readonly Regex IncludeDirectiveRegex = new(
+        @"#\s*include\s*[<""](?<target>[^"">\r\n]+)[>""]",
+        RegexOptions.Compiled);
+
+    private static readonly Regex LineContinuationRegex = new(
+        @"\\\r?\n",
+        RegexOptions.Compiled);
 
     private static readonly TimeSpan DefaultCompileTimeout = TimeSpan.FromSeconds(10);
     private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
@@ -42,6 +51,17 @@ public sealed class GccCompilerService
             {
                 Success = false,
                 CompilerOutput = "Hata: Derlenecek C kodu boş olamaz.",
+                DurationMs = stopwatch.ElapsedMilliseconds
+            };
+        }
+
+        if (TryFindDisallowedIncludePath(cCode, out string blockedInclude))
+        {
+            stopwatch.Stop();
+            return new CompilationResult
+            {
+                Success = false,
+                CompilerOutput = $"Güvenlik hatası: Yerel dosya yolu veya üst dizin geçişi içeren #include yönergesi engellendi ({blockedInclude}).",
                 DurationMs = stopwatch.ElapsedMilliseconds
             };
         }
@@ -400,5 +420,38 @@ public sealed class GccCompilerService
 
         string truncated = Encoding.UTF8.GetString(bytes, 0, cutLength).TrimEnd();
         return truncated + TruncationNotice;
+    }
+
+    /// <summary>
+    /// <c>#include</c> yönergelerinde mutlak yerel yol (<c>/</c>, <c>\</c>, <c>:</c>) veya üst dizin geçişi
+    /// (<c>..</c>) bulunup bulunmadığını denetler. Standart C başlıklarına (<c>&lt;stdio.h&gt;</c> vb.) izin verilir.
+    /// </summary>
+    private static bool TryFindDisallowedIncludePath(string cCode, out string blockedTarget)
+    {
+        blockedTarget = "";
+        string unfolded = LineContinuationRegex.Replace(cCode, string.Empty);
+
+        foreach (Match match in IncludeDirectiveRegex.Matches(unfolded))
+        {
+            string target = match.Groups["target"].Value.Trim();
+            if (target.Length == 0)
+                continue;
+
+            bool disallowed =
+                target.StartsWith("/", StringComparison.Ordinal) ||
+                target.StartsWith("\\", StringComparison.Ordinal) ||
+                target.StartsWith("..", StringComparison.Ordinal) ||
+                target.StartsWith(":", StringComparison.Ordinal) ||
+                target.Contains("..", StringComparison.Ordinal) ||
+                target.Contains(':', StringComparison.Ordinal);
+
+            if (disallowed)
+            {
+                blockedTarget = target;
+                return true;
+            }
+        }
+
+        return false;
     }
 }

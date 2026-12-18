@@ -12,7 +12,7 @@ namespace ProgLab.Services;
 /// </summary>
 public sealed class SubmissionVerifier
 {
-    private const string UnverifiedMark = "[Öğrenci bilgisayarının sonucu - eğitmen bilgisayarında henüz doğrulanmadı]";
+    internal const string UnverifiedMark = "[Öğrenci bilgisayarının sonucu - eğitmen bilgisayarında henüz doğrulanmadı]";
 
     private readonly Channel<int> _queue = Channel.CreateUnbounded<int>(new UnboundedChannelOptions { SingleReader = true });
     private readonly GccCodeEvaluator _evaluator = new(requireSandbox: true);
@@ -26,6 +26,21 @@ public sealed class SubmissionVerifier
         _ = Task.Run(WorkAsync);
     }
 
+    /// <summary>
+    /// Sunucuda ilk kayıt anında istemci sonuçlarına güvenmeden oluşturulan 0 puanlı yer tutucu.
+    /// Gerçek puan yalnızca <see cref="VerifyAsync"/> eğitmen bilgisayarında tamamlandığında yazılır.
+    /// </summary>
+    internal static EvaluationResult CreateUnverifiedPlaceholder(int totalTests) => new()
+    {
+        Compiled = false,
+        PassedTests = 0,
+        TotalTests = Math.Max(0, totalTests),
+        Complexity = new ComplexityResult { Time = "?", Space = "?" },
+        PeakMemory = null,
+        RunTimeMs = null,
+        CompilerOutput = UnverifiedMark
+    };
+
     /// <summary>Ağdan gelen kod sonuçlarını "doğrulanmadı" olarak işaretler; işaret doğrulamadan sonra kalkar.</summary>
     public static void MarkUnverified(Submission submission)
     {
@@ -38,7 +53,7 @@ public sealed class SubmissionVerifier
 
     public void Enqueue(Submission submission)
     {
-        if (submission.Answers.Any(a => !string.IsNullOrWhiteSpace(a.Code)))
+        if (submission.Answers.Any(a => !string.IsNullOrWhiteSpace(a.Code) || a.Evaluation != null))
             _queue.Writer.TryWrite(submission.Id);
     }
 
@@ -62,16 +77,13 @@ public sealed class SubmissionVerifier
             }
             catch (Exception ex)
             {
-                AppServices.Logs.Log($"Kod doğrulama yapılamadı (Gönderim #{id}), öğrenci bilgisayarının sonucu korunuyor: {ex.Message}");
+                AppServices.Logs.Log($"Kod doğrulama yapılamadı (Gönderim #{id}), kod puanı doğrulanmamış/0 olarak bırakıldı: {ex.Message}");
             }
         }
     }
 
     private async Task VerifyAsync(int submissionId)
     {
-        if (!CompilerLocator.TryLocate(out _, out _))
-            throw new InvalidOperationException("Bu bilgisayarda GCC bulunamadı.");
-
         if (_submissions.GetById(submissionId) is not { } submission || AppServices.Exams.GetById(submission.ExamId) is not { } exam)
             return; // Öğrenci yeniden teslim etmiş ya da sınav silinmiş
 
@@ -81,15 +93,44 @@ public sealed class SubmissionVerifier
         foreach (var answer in submission.Answers)
         {
             var question = questions.FirstOrDefault(q => q.Id == answer.QuestionId);
-            if (question is not { Type: QuestionType.Coding } || string.IsNullOrWhiteSpace(answer.Code))
+            if (question is not { Type: QuestionType.Coding })
                 continue;
+
+            // Boş kod + sahte Evaluation bypass'ını kapat: kod boşsa gelen Evaluation sıfırlanır ve 0 puan yazılır
+            if (string.IsNullOrWhiteSpace(answer.Code))
+            {
+                if (answer.Evaluation != null)
+                {
+                    var zeroEval = new EvaluationResult
+                    {
+                        Compiled = false,
+                        PassedTests = 0,
+                        TotalTests = question.TestCases?.Count ?? 0,
+                        Complexity = new ComplexityResult { Time = "?", Space = "?" },
+                        PeakMemory = null,
+                        RunTimeMs = null,
+                        CompilerOutput = "Boş kod gönderildiği için değerlendirme sıfırlandı (0 puan)."
+                    };
+                    answer.Evaluation = zeroEval;
+                    _submissions.UpdateCodeEvaluation(submissionId, question.Id, zeroEval);
+                    verified++;
+                    changed++;
+                }
+                continue;
+            }
+
             if (answer.Evaluation == null && !exam.AutoEvaluateOnSubmit)
                 continue; // Sınav ayarı gereği öğrencinin çalıştırmadığı kod değerlendirilmez
+
+            if (!CompilerLocator.TryLocate(out _, out _))
+                throw new InvalidOperationException("Bu bilgisayarda GCC bulunamadı.");
 
             var claimed = answer.Evaluation;
             var actual = await _evaluator.EvaluateAsync(answer.Code, question).ConfigureAwait(false);
             verified++;
-            if (claimed != null && (claimed.Compiled != actual.Compiled || claimed.PassedTests != actual.PassedTests))
+            if (claimed != null &&
+                !claimed.CompilerOutput.StartsWith(UnverifiedMark, StringComparison.Ordinal) &&
+                (claimed.Compiled != actual.Compiled || claimed.PassedTests != actual.PassedTests))
             {
                 changed++;
                 AppServices.Logs.Log(

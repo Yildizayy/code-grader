@@ -40,20 +40,34 @@ public class NetworkMessage
     public NetworkMessageType Type { get; set; }
     public string Payload { get; set; } = ""; // JSON formatına çevrilmiş nesne (veya düz metin)
 
-    /// <summary>Payload içeriğinin SHA-256 doğrulama özeti (kayıpsız ve güvenli iletim için).</summary>
-    public string? Checksum { get; set; }
+    /// <summary>
+    /// <c>"{Type}|{TimestampUtcMs}|{SequenceNumber}|{Payload}"</c> metninin zorunlu bütünlük özeti
+    /// (oturum öncesi SHA-256, oturum doğrulandıktan sonra sunucu oturum anahtarı ile HMAC-SHA256).
+    /// Boş veya geçersiz özetli mesajlar reddedilir.
+    /// </summary>
+    public string Checksum { get; set; } = "";
+
+    /// <summary>Sunucu tarafından kimlik doğrulaması sonrası verilen tekil oturum anahtarı.</summary>
+    public string? SessionToken { get; set; }
 
     /// <summary>Mesajın oluşturulduğu UTC zaman damgası (Unix ms).</summary>
     public long TimestampUtcMs { get; set; }
+
+    /// <summary>Tekrar oynatma (Replay) saldırılarını önlemek için bağlantı boyunca monoton artan mesaj sıra numarası.</summary>
+    public long SequenceNumber { get; set; }
 }
 
 /// <summary>
-/// JSON tabanlı ağ protokolü yardımcıları: serileştirme ve SHA-256 bütünlük doğrulaması.
+/// JSON tabanlı ağ protokolü yardımcıları: serileştirme, zorunlu SHA-256/HMAC-SHA256,
+/// zaman penceresi (±5 dk) ve monoton sıra numarası (Replay/Type-Confusion) doğrulaması.
 /// </summary>
 public static class NetworkProtocol
 {
     /// <summary>Tek bir JSON mesaj satırı için izin verilen azami karakter sayısı (büyük C kodları dahil ~10 MB).</summary>
     public const int MaxMessageLength = 10 * 1024 * 1024;
+
+    /// <summary>Replay koruması için kabul edilen azami saat farkı / mesaj geçerlilik penceresi (±5 dakika).</summary>
+    public const long MaxTimestampDriftMs = 5 * 60 * 1000;
 
     public static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -61,42 +75,82 @@ public static class NetworkProtocol
         MaxDepth = 64
     };
 
-    public static NetworkMessage CreateMessage(NetworkMessageType type, string payload)
+    /// <summary>Type-Confusion ve Replay saldırılarını önlemek için tüm kritik zarf alanlarını tek kanonik metinde birleştirir.</summary>
+    public static string BuildSignedContent(NetworkMessageType type, long timestampUtcMs, long sequenceNumber, string? payload)
+        => $"{(int)type}|{timestampUtcMs}|{sequenceNumber}|{payload ?? ""}";
+
+    public static NetworkMessage CreateMessage(
+        NetworkMessageType type,
+        string payload,
+        string? hmacKey = null,
+        string? sessionToken = null,
+        long sequenceNumber = 1)
     {
         string safePayload = payload ?? "";
+        long timestampUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        string? effectiveHmacKey = !string.IsNullOrWhiteSpace(hmacKey) ? hmacKey : sessionToken;
         return new NetworkMessage
         {
             Type = type,
             Payload = safePayload,
-            Checksum = ComputeSha256Hex(safePayload),
-            TimestampUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+            TimestampUtcMs = timestampUtcMs,
+            SequenceNumber = sequenceNumber,
+            SessionToken = string.IsNullOrWhiteSpace(sessionToken) ? null : sessionToken,
+            Checksum = ComputeChecksumHex(BuildSignedContent(type, timestampUtcMs, sequenceNumber, safePayload), effectiveHmacKey)
         };
     }
 
-    public static NetworkMessage CreateMessage<T>(NetworkMessageType type, T data)
+    public static NetworkMessage CreateMessage<T>(
+        NetworkMessageType type,
+        T data,
+        string? hmacKey = null,
+        string? sessionToken = null,
+        long sequenceNumber = 1)
     {
         string payload = JsonSerializer.Serialize(data, JsonOptions);
-        return CreateMessage(type, payload);
+        return CreateMessage(type, payload, hmacKey, sessionToken, sequenceNumber);
     }
 
-    public static string SerializeLine(NetworkMessage message)
+    public static string SerializeLine(NetworkMessage message, string? hmacKey = null)
     {
-        if (string.IsNullOrEmpty(message.Checksum))
-            message.Checksum = ComputeSha256Hex(message.Payload ?? "");
-
         if (message.TimestampUtcMs <= 0)
             message.TimestampUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        if (message.SequenceNumber <= 0)
+            message.SequenceNumber = 1;
+
+        string? effectiveHmacKey = !string.IsNullOrWhiteSpace(hmacKey) ? hmacKey : message.SessionToken;
+        if (string.IsNullOrWhiteSpace(message.Checksum))
+        {
+            string signedContent = BuildSignedContent(message.Type, message.TimestampUtcMs, message.SequenceNumber, message.Payload);
+            message.Checksum = ComputeChecksumHex(signedContent, effectiveHmacKey);
+        }
 
         return JsonSerializer.Serialize(message, JsonOptions);
     }
 
-    public static string SerializeLine<T>(NetworkMessageType type, T data)
-        => SerializeLine(CreateMessage(type, data));
+    public static string SerializeLine<T>(
+        NetworkMessageType type,
+        T data,
+        string? hmacKey = null,
+        string? sessionToken = null,
+        long sequenceNumber = 1)
+        => SerializeLine(CreateMessage(type, data, hmacKey, sessionToken, sequenceNumber), hmacKey);
 
-    public static string SerializeLine(NetworkMessageType type, string payload)
-        => SerializeLine(CreateMessage(type, payload));
+    public static string SerializeLine(
+        NetworkMessageType type,
+        string payload,
+        string? hmacKey = null,
+        string? sessionToken = null,
+        long sequenceNumber = 1)
+        => SerializeLine(CreateMessage(type, payload, hmacKey, sessionToken, sequenceNumber), hmacKey);
 
-    public static bool TryDeserializeAndVerify(string line, out NetworkMessage? message, out string error)
+    public static bool TryDeserializeAndVerify(
+        string line,
+        out NetworkMessage? message,
+        out string error,
+        string? hmacKey = null,
+        long minExpectedSequenceNumber = 1)
     {
         message = null;
         error = "";
@@ -131,15 +185,42 @@ public static class NetworkProtocol
 
         message.Payload ??= "";
 
-        if (!string.IsNullOrWhiteSpace(message.Checksum))
+        // Checksum zorunludur: boş/null özet taşıyan mesajlar kesinlikle reddedilir.
+        if (string.IsNullOrWhiteSpace(message.Checksum))
         {
-            string actual = ComputeSha256Hex(message.Payload);
-            if (!string.Equals(actual, message.Checksum, StringComparison.OrdinalIgnoreCase))
-            {
-                message = null;
-                error = "Mesaj veri bütünlüğü (SHA-256) doğrulaması başarısız oldu.";
-                return false;
-            }
+            message = null;
+            error = "Mesaj bütünlük özeti (Checksum) eksik.";
+            return false;
+        }
+
+        // Zaman penceresi doğrulaması (±5 dk) — eski yakalanmış paketlerin tekrar oynatılmasını engeller
+        long nowUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (message.TimestampUtcMs <= 0 || Math.Abs(nowUtcMs - message.TimestampUtcMs) > MaxTimestampDriftMs)
+        {
+            message = null;
+            error = "Mesaj zaman damgası geçersiz veya izin verilen pencere (±5 dk) dışında.";
+            return false;
+        }
+
+        // Monoton sıra numarası doğrulaması — aynı oturumda paket tekrarı (Replay) engellenir
+        long requiredSeq = minExpectedSequenceNumber > 0 ? minExpectedSequenceNumber : 1;
+        if (message.SequenceNumber < requiredSeq)
+        {
+            long receivedSeq = message.SequenceNumber;
+            message = null;
+            error = $"Mesaj sıra numarası geçersiz veya tekrarlanmış (Beklenen >= {requiredSeq}, Gelen: {receivedSeq}).";
+            return false;
+        }
+
+        string signedContent = BuildSignedContent(message.Type, message.TimestampUtcMs, message.SequenceNumber, message.Payload);
+        string expected = ComputeChecksumHex(signedContent, hmacKey);
+        if (!FixedTimeEqualsIgnoreCase(expected, message.Checksum.Trim()))
+        {
+            message = null;
+            error = !string.IsNullOrWhiteSpace(hmacKey)
+                ? "Mesaj veri bütünlüğü (HMAC-SHA256) doğrulaması başarısız oldu."
+                : "Mesaj veri bütünlüğü (SHA-256) doğrulaması başarısız oldu.";
+            return false;
         }
 
         return true;
@@ -153,11 +234,34 @@ public static class NetworkProtocol
         return JsonSerializer.Deserialize<T>(payload, JsonOptions);
     }
 
+    public static string ComputeChecksumHex(string content, string? hmacKey = null)
+        => !string.IsNullOrWhiteSpace(hmacKey)
+            ? ComputeHmacSha256Hex(content, hmacKey)
+            : ComputeSha256Hex(content);
+
     public static string ComputeSha256Hex(string content)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(content ?? "");
         byte[] hash = SHA256.HashData(bytes);
         return Convert.ToHexString(hash);
+    }
+
+    public static string ComputeHmacSha256Hex(string content, string key)
+    {
+        byte[] keyBytes = Encoding.UTF8.GetBytes(key ?? "");
+        byte[] contentBytes = Encoding.UTF8.GetBytes(content ?? "");
+        byte[] hash = HMACSHA256.HashData(keyBytes, contentBytes);
+        return Convert.ToHexString(hash);
+    }
+
+    public static bool FixedTimeEqualsIgnoreCase(string? a, string? b)
+    {
+        if (a == null || b == null)
+            return false;
+
+        byte[] bytesA = Encoding.UTF8.GetBytes(a.ToUpperInvariant());
+        byte[] bytesB = Encoding.UTF8.GetBytes(b.ToUpperInvariant());
+        return bytesA.Length == bytesB.Length && CryptographicOperations.FixedTimeEquals(bytesA, bytesB);
     }
 }
 
@@ -187,6 +291,18 @@ public class LoginResponseDto
     public string Salt { get; set; } = "";
     public bool Success { get; set; }
     public UserSyncDto? User { get; set; }
+
+    /// <summary>Başarılı girişte sunucunun bu TCP bağlantısı için ürettiği tekil oturum ve HMAC anahtarı.</summary>
+    public string SessionToken { get; set; } = "";
+
+    public string Error { get; set; } = "";
+}
+
+public enum SubmissionAckStatus
+{
+    Accepted,
+    Rejected,
+    QueuedOffline
 }
 
 public class UserSyncDto
