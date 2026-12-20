@@ -148,19 +148,15 @@
 
         <!-- Sol sütun: Sınav listesi, yayınlama/başlatma ve sunucu bilgileri -->
         <DockPanel Grid.Column="0" Margin="0,0,4,0">
-            <Grid DockPanel.Dock="Top" Margin="2,0,2,14">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-
-                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
+            <!-- Dar pencerede başlık sıkışmasın diye: yer yoksa bağlantı kutusu başlığın altına iner -->
+            <WrapPanel DockPanel.Dock="Top" Margin="2,0,2,14" Orientation="Horizontal">
+                <StackPanel VerticalAlignment="Center" Margin="0,0,14,8" MaxWidth="440">
                     <TextBlock Text="Sınav Yönetimi" FontSize="22" FontWeight="Bold" Foreground="#0F172A"/>
                     <TextBlock Text="Oluşturulan sınavları listeleme, düzenleme, silme, yayınlama ve başlatma."
                                Foreground="#64748B" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"/>
                 </StackPanel>
 
-                <Grid Grid.Column="1" VerticalAlignment="Center">
+                <Grid VerticalAlignment="Center" Margin="0,0,0,8">
                     <Border Background="#EAEFF5" CornerRadius="14" Effect="{StaticResource NeuShadowSubtle}"/>
                     <Border Background="#EAEFF5"
                             BorderBrush="#F8FAFC"
@@ -191,7 +187,7 @@
                         </StackPanel>
                     </Border>
                 </Grid>
-            </Grid>
+            </WrapPanel>
 
             <StackPanel DockPanel.Dock="Bottom" Margin="2,14,2,2">
                 <WrapPanel Orientation="Horizontal" Margin="0,0,0,6">
